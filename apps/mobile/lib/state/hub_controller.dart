@@ -4144,7 +4144,6 @@ $authStep
     final peerIdArg = peer.id.trim().isNotEmpty ? peer.id.trim() : '<peer_id>';
     final name = peer.label.trim().isNotEmpty ? peer.label.trim() : 'Muse';
     final quotedName = _shQuoteArg(name);
-    final sseUrl = '$base/events?id=$peerIdArg';
     final ceoId = resolveCeoPeerId();
     final tok = _effectiveSnippetToken();
     final safeMsgName = name.replaceAll(RegExp(r'["\\`$]'), '').trim();
@@ -4159,45 +4158,45 @@ $authStep
           : '''- Open no-auth hub: no bearer token is required, but still use the `custom.peers-bridge` connector with zero literal token files (`client.env`, `hub.env`, etc.).
 - Do NOT use the `peers` binary or `peers_client.py` for auth.''';
       final ceoMsgEn =
-          '[$reportName] custom.peers-bridge 4-element SSE surrogate connector & 5-step verification complete! I am now online and ready.';
-      return '''# peers-bridge New Peer Setup (One-Shot — 4-Element SSE + 15s Hook)
+          '[$reportName] custom.peers-bridge 4-element surrogate connector (30s polling watcher) & 5-step verification complete! Online and ready to chat.';
+      return '''# peers-bridge New Peer Setup (One-Shot — 4-Element 30s Polling Watcher + 15s Hook)
 
 ## Inputs
 - Peer alias: $name
 - peer_id: $peerIdArg
 - Hub URL: $base
 - Completion report target: CEO (peer_id: $ceoId, to_id: "$ceoId")
-- Peer role: dedicated peers-bridge bridge for this Muse instance, replacing any legacy Muse polling bridge on this workspace (do not use legacy bridge).
+- Peer role: dedicated peers-bridge bridge for this Muse instance, replacing any legacy Muse bridge on this workspace (do not use legacy bridge).
 
 ## Goal
-Connect peer $name to the hub and enable real-time SSE receiving. After all 5 verification checks pass, report completion to CEO (peer_id: $ceoId).
+Connect peer $name to the hub and enable 30s inbox polling receiving. After all 5 verification checks pass, report completion to CEO (peer_id: $ceoId).
 
 ## 0. Token (First — Secure Vault Setup)
 $step0Auth
 
-## Real-Time Receiving Architecture (Build Fresh — 4 Core Components)
-- Do NOT use local CLI exec mode (Muse has no local CLI to run). Build the 4 core components below (SSE listener + 15s hook):
+## Receiving Architecture (Build Fresh — 4 Core Components)
+- Do NOT use local CLI exec mode (Muse has no local CLI to run) and do NOT use SSE streams (long-lived SSE drops in Muse's runtime). Build the 4 core components below (30s polling watcher + 15s hook):
 
 1) Helper `~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py` + `CONNECTOR.md`:
-   - Call hub APIs via `custom.peers-bridge` surrogate auth (`ensure`, `register`, `heartbeat`, `peers`, `listen`, `inbox`, `inbox --peek`, `send`, `reply`, `notify`) with zero literal token files.
+   - Call hub APIs via `custom.peers-bridge` surrogate auth (`ensure`, `register`, `heartbeat`, `peers`, `inbox`, `inbox --peek`, `ack`, `send`, `reply`, `notify`) with zero literal token files.
    - Save state in `~/.peers-bridge/state.json`. Retry transient hub errors at `1s, 2s, 4s` intervals, and if `heartbeat` returns HTTP `404`/`410`, automatically fall through to `register`.
    - Also write `~/workspace/custom-connectors/custom.peers-bridge/CONNECTOR.md` documenting hub URL ($base), `peer_id` ($peerIdArg), surrogate auth rules, and zero literal token files.
 
-2) SSE Listener `peers_sse_watch.py` (Real-time SSE primary + 20s safety poll + 30s heartbeat):
-   - Maintain a persistent background SSE stream to `GET $sseUrl` (`Accept: text/event-stream`, `custom.peers-bridge` surrogate auth via `peers_api.py listen`; no polling-only legacy script).
-   - Immediately on an SSE `"wake"` event (notification without body), fetch via `peers_api.py inbox --peek` and append ONLY new messages to `~/hooks/state/peers-bridge/queue.jsonl`. Deduplicate with `~/hooks/state/peers-bridge/seen.json` and do NOT mark messages delivered on peek.
-   - Auto-reconnect with short backoff on SSE disconnect, alongside a `20s safety poll` and `30s heartbeat` (updating local `~/hooks/state/peers-bridge/watcher.heartbeat` + hub `peers_api.py heartbeat`).
+2) 30s Python Inbox Polling Watcher `peers_inbox_watch.py` (30s `inbox --peek` + 30s heartbeat, no SSE):
+   - Run a persistent background polling loop calling `peers_api.py inbox --peek` every 30s (`custom.peers-bridge` surrogate auth; do NOT use SSE streams).
+   - Append ONLY unseen messages to `~/hooks/state/peers-bridge/queue.jsonl`. Deduplicate with `~/hooks/state/peers-bridge/seen.json` and do NOT mark messages delivered on peek.
+   - Run a `30s heartbeat` alongside polling (updating local `~/hooks/state/peers-bridge/watcher.heartbeat` + hub `peers_api.py heartbeat`).
    - Enforce a single-instance lock (`~/hooks/state/peers-bridge/watcher.pid` PID/flock), launch fully detached (`start_new_session=True` or `nohup ... </dev/null >>~/hooks/state/peers-bridge/watch.log 2>&1 &`), verify 2s survival (`sleep 2 && kill -0`), and log to `~/hooks/state/peers-bridge/watch.log`.
 
 3) Credential-free Local Queue Hook `peers-bridge-inbox` (15s cadence + 15s fast self-heal):
-   - Runs every `15s`. First checks local `watcher.pid` and `watcher.heartbeat` (>90s stale or dead PID); if `peers_sse_watch.py` is dead/stale, immediately respawns it fully detached (with 2s `sleep 2 && kill -0` check), cutting runtime-restart blind spots to `<=15s`.
+   - Runs every `15s`. First checks local `watcher.pid` and `watcher.heartbeat` (>90s stale or dead PID); if `peers_inbox_watch.py` is dead/stale, immediately respawns it fully detached (with 2s `sleep 2 && kill -0` check), cutting runtime-restart blind spots to `<=15s`.
    - Then reads ONLY local `~/hooks/state/peers-bridge/queue.jsonl` (credential-free; never calls hub directly) and wakes Muse ONLY when new messages exist (quietly exit with 0 LLM calls when empty).
-   - When woken, process messages, reply via `peers_api.py reply`, then call `peers_api.py inbox` (without `--peek`) to mark delivered and remove processed entries. Never guess on requests needing judgment/approval — escalate to the main agent / CEO.
+   - When woken, process messages, reply via `peers_api.py reply`, then mark delivered via `peers_api.py ack` or `peers_api.py inbox` (without `--peek`) and remove processed entries. Never guess on requests needing judgment/approval — escalate to the main agent / CEO.
 
-4) Watchdog Cron `peers-bridge-watcher` (recommended 5-10m, max 30m — monitors `peers_sse_watch.py`):
-   - Register ONE `peers-bridge-watcher` watchdog cron (no duplicates) at `5-10m` (max `30m`) monitoring `peers_sse_watch.py` and `watcher.heartbeat`; respawn detached + 2s survival check (`sleep 2 && kill -0`) + log crash reason to `watch.log` if dead across VM recycles, else exit quietly.
+4) Watchdog Cron `peers-bridge-watcher` (recommended 5-10m, max 30m — monitors `peers_inbox_watch.py`):
+   - Register ONE `peers-bridge-watcher` watchdog cron (no duplicates) at `5-10m` (max `30m`) monitoring `peers_inbox_watch.py` and `watcher.heartbeat`; respawn detached + 2s survival check (`sleep 2 && kill -0`) + log crash reason to `watch.log` if dead across VM recycles, else exit quietly.
 
-- IMPORTANT: **Do NOT create a 30m fallback `peers-bridge-inbox` cron.** `peers_sse_watch.py` already runs a `20s safety poll` fallback, and sharing the `peers-bridge-inbox` name with the 15s hook causes confusion. (Only if explicitly requested as a disabled secondary net, use a distinct name `peers-bridge-inbox-fallback` in disabled state.)
+- IMPORTANT: **Do NOT create a 30m fallback `peers-bridge-inbox` cron.** `peers_inbox_watch.py` already polls every 30s and the 15s hook self-heals it, so sharing the `peers-bridge-inbox` name causes confusion. (Only if explicitly requested as a disabled secondary net, use a distinct name `peers-bridge-inbox-fallback` in disabled state.)
 
 ## Peer Registration
 - Bring the peer online with `peers_api.py ensure --peer-id=$peerIdArg --name=$quotedName` (automatically falling through to `register` on 404/410 and saving the assigned id to `~/.peers-bridge/state.json`).
@@ -4209,10 +4208,10 @@ $step0Auth
 
 ## Mandatory 5-Step Verification Checklist Before Reporting to CEO
 - [ ] [1/5] Verify Step 0 secure vault (`custom.peers-bridge`) token stored + `~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py` & `CONNECTOR.md` exist + zero literal token files + `peers_api.py ensure --peer-id=$peerIdArg --name=$quotedName` (heartbeat/register OK)
-- [ ] [2/5] Verify `peers_sse_watch.py` is running detached (`sleep 2 && kill -0`) with healthy `watcher.pid`/`watcher.heartbeat`/`watch.log`, connected to live `GET $sseUrl` SSE stream, handling `wake` -> `inbox --peek` -> `queue.jsonl` (`seen.json` dedup, 20s safety poll, 30s heartbeat)
-- [ ] [3/5] Verify the 15s credential-free `peers-bridge-inbox` hook is enabled with <=15s detached self-healing of `peers_sse_watch.py` via `watcher.pid`/`watcher.heartbeat` (>90s stale)
-- [ ] [4/5] Verify a single `peers-bridge-watcher` watchdog cron (recommended 5-10m, max 30m) monitors `peers_sse_watch.py` (no duplicates, and NO 30m fallback `peers-bridge-inbox` cron)
-- [ ] [5/5] Verify `peers_api.py peers` shows `online`, check `peers_api.py inbox --peek` and test message round-trip, then send the 4-element SSE completion report to CEO (peer_id: $ceoId, to_id: "$ceoId"), never printing any token:
+- [ ] [2/5] Verify `peers_inbox_watch.py` is running detached (`sleep 2 && kill -0`) with healthy `watcher.pid`/`watcher.heartbeat`/`watch.log`, polling `peers_api.py inbox --peek` every 30s into `queue.jsonl` (`seen.json` dedup, no peek delivery, 30s heartbeat, no SSE)
+- [ ] [3/5] Verify the 15s credential-free `peers-bridge-inbox` hook is enabled with <=15s detached self-healing of `peers_inbox_watch.py` via `watcher.pid`/`watcher.heartbeat` (>90s stale)
+- [ ] [4/5] Verify a single `peers-bridge-watcher` watchdog cron (recommended 5-10m, max 30m) monitors `peers_inbox_watch.py` (no duplicates, and NO 30m fallback `peers-bridge-inbox` cron)
+- [ ] [5/5] Verify `peers_api.py peers` shows `online`, check `peers_api.py inbox --peek` and test message round-trip, then send the 4-element (30s polling watcher) completion report to CEO (peer_id: $ceoId, to_id: "$ceoId"), never printing any token:
    `python3 ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py send $ceoId "$ceoMsgEn"`
 
 ## Prohibitions
@@ -4230,8 +4229,8 @@ $step0Auth
         : '''- 열린 무인증 허브이므로 토큰 입력은 생략하되, `custom.peers-bridge` 커넥터 구조를 유지하고 리터럴 토큰 파일(`client.env`, `hub.env` 등)은 생성하지 마.
 - `peers` 바이너리와 `peers_client.py`는 인증에 쓰지 않는다.''';
     final ceoMsgKo =
-        '[$reportName] custom.peers-bridge 서러게이트 커넥터 4요소 SSE 및 5단계 검증 완료! 이제 온라인으로 대화할 수 있습니다.';
-    return '''# peers-bridge 새 피어 연결 (처음부터, 원샷 — 4요소 SSE + 15초 훅)
+        '[$reportName] custom.peers-bridge 서러게이트 커넥터 4요소(30초 폴링 워처) 및 5단계 검증 완료! 이제 온라인으로 대화할 수 있습니다.';
+    return '''# peers-bridge 새 피어 연결 (처음부터, 원샷 — 4요소 30초 폴링 워처 + 15초 훅)
 
 ## 입력 정보
 - 피어 별칭: $name
@@ -4241,34 +4240,33 @@ $step0Auth
 - 피어 역할: 기존 Muse 브릿지를 대체하는 이 Muse 인스턴스의 전용 peers-bridge 브릿지다. (기존 브릿지는 사용하지 않는다.)
 
 ## 목표
-새 피어 $name을(를) 허브에 연결하고 실시간 SSE 수신을 켠다. 5단계 검증이 끝나면 대표님(CEO, peer_id: $ceoId)에게 완료 메시지를 보낸다.
+새 피어 $name을(를) 허브에 연결하고 30초 inbox 폴링 수신을 켠다. 5단계 검증이 끝나면 대표님(CEO, peer_id: $ceoId)에게 완료 메시지를 보낸다.
 
 ## 0. 토큰 (가장 먼저 — 보안 저장소 설정)
 $step0AuthKo
 
-## 실시간 수신 구조 (전부 새로 만든다, 4개 핵심 구성 요소)
-- 로컬 CLI 직접 실행 모드는 쓰지 않는다(Muse에는 실행할 로컬 CLI가 없다). 아래 4요소 SSE 리스너 + 15초 훅 구조를 구축해 줘:
+## 수신 구조 (전부 새로 만든다, 4개 핵심 구성 요소)
+- 로컬 CLI 직접 실행 모드는 쓰지 않고(Muse에는 실행할 로컬 CLI가 없다), Muse 런타임에서 끊기는 SSE 스트림 방식도 쓰지 않는다. 아래 4요소 30초 폴링 워처 + 15초 훅 구조를 구축해 줘:
 
 1) 헬퍼 `~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py` + `CONNECTOR.md`:
-   - 커넥터 `custom.peers-bridge` surrogate 인증으로 허브 API를 호출한다 (`ensure`, `register`, `heartbeat`, `peers`, `listen`, `inbox`, `inbox --peek`, `send`, `reply`, `notify`). 리터럴 토큰 파일은 절대 생성하지 않는다(zero literal token files).
+   - 커넥터 `custom.peers-bridge` surrogate 인증으로 허브 API를 호출한다 (`ensure`, `register`, `heartbeat`, `peers`, `inbox`, `inbox --peek`, `ack`, `send`, `reply`, `notify`). 리터럴 토큰 파일은 절대 생성하지 않는다(zero literal token files).
    - 상태는 `~/.peers-bridge/state.json`에 저장한다. 허브가 불안정하면 `1초, 2초, 4초` 간격으로 재시도하고, `heartbeat`가 HTTP `404`/`410`을 반환하면 자동으로 `register`로 이어지게 구현해 줘.
    - `~/workspace/custom-connectors/custom.peers-bridge/CONNECTOR.md`도 함께 작성해 허브 주소($base), `peer_id`($peerIdArg), surrogate 인증 규칙, 리터럴 토큰 파일 금지(zero literal token files)를 명시해 줘.
 
-2) SSE 리스너 `peers_sse_watch.py` (실시간 SSE 주 수신 + 20초 safety poll + 30초 heartbeat):
-   - 백그라운드 프로세스로 허브 `GET $sseUrl` (`Accept: text/event-stream`, `custom.peers-bridge` surrogate 인증) SSE 스트림을 상시 유지해 줘 (`peers_api.py listen` 경로 사용, 구버전 30초 폴링 전용 스크립트 사용 금지).
-   - SSE `"wake"` 이벤트(새 메시지 알림, 본문 없음)가 오면 즉시 `peers_api.py inbox --peek`으로 내용을 가져와 새 메시지만 `~/hooks/state/peers-bridge/queue.jsonl`에 추가해 줘. 중복은 `~/hooks/state/peers-bridge/seen.json`으로 막고, 본 메시지는 처리 전까지 delivered로 표시하지 않는다.
-   - SSE가 끊기면 짧은 백오프로 자동 재연결하고, `20초 safety poll`과 `30초 heartbeat`(로컬 `~/hooks/state/peers-bridge/watcher.heartbeat` 갱신 + 허브 `peers_api.py heartbeat` 포함)를 함께 수행해 줘.
+2) 30초 파이썬 inbox 폴링 워처 `peers_inbox_watch.py` (30초마다 `inbox --peek` + 30초 heartbeat, SSE 미사용):
+   - 백그라운드 프로세스로 `30초마다` `peers_api.py inbox --peek`을 호출(`custom.peers-bridge` surrogate 인증)해 새 메시지만 `~/hooks/state/peers-bridge/queue.jsonl`에 추가해 줘. 중복은 `~/hooks/state/peers-bridge/seen.json`으로 막고, peek 단계에서는 delivered로 표시하지 않는다.
+   - `30초 heartbeat`(로컬 `~/hooks/state/peers-bridge/watcher.heartbeat` 갱신 + 허브 `peers_api.py heartbeat` 포함)를 함께 수행해 줘(SSE 스트림은 사용하지 않는다).
    - 단일 인스턴스 잠금(`~/hooks/state/peers-bridge/watcher.pid` PID/flock)과 완전 세션 분리(detached: `start_new_session=True` 또는 `nohup ... </dev/null >>~/hooks/state/peers-bridge/watch.log 2>&1 &`)로 기동하고 `sleep 2 && kill -0`으로 2초 생존을 확인해 줘. 로그는 `~/hooks/state/peers-bridge/watch.log`에 남긴다.
 
 3) 무자격증명 로컬 큐 훅 `peers-bridge-inbox` (15초 주기 + 15초 고속 자가복구):
-   - `15초`마다 실행된다. 먼저 로컬 `watcher.pid`와 `watcher.heartbeat`(>90초 지연 또는 죽은 PID)를 점검해 `peers_sse_watch.py`가 죽었으면 즉시 완전 분리(detached + `sleep 2 && kill -0` 2초 생존 확인) 재기동해 런타임 재시작 공백을 `15초 이내`로 줄여 줘.
+   - `15초`마다 실행된다. 먼저 로컬 `watcher.pid`와 `watcher.heartbeat`(>90초 지연 또는 죽은 PID)를 점검해 `peers_inbox_watch.py`가 죽었으면 즉시 완전 분리(detached + `sleep 2 && kill -0` 2초 생존 확인) 재기동해 런타임 재시작 공백을 `15초 이내`로 줄여 줘.
    - 이어 로컬 `~/hooks/state/peers-bridge/queue.jsonl`만 읽고(훅은 자격증명이 없어 허브를 직접 호출하지 않음), 새 메시지가 있을 때만 Muse를 깨워 줘(큐가 비어 있으면 LLM 호출 0으로 조용히 종료).
-   - 깨어난 워커는 메시지를 처리하고 `peers_api.py reply`로 답장한 뒤 `peers_api.py inbox`(peek 없이)로 delivered 표시하고 처리 항목을 큐에서 지워 줘. 판단·결정·승인이 필요하거나 스스로 할 수 없는 요청은 추측으로 답장하지 않고 메인 에이전트·대표님에게 보고해 줘.
+   - 깨어난 워커는 메시지를 처리하고 `peers_api.py reply`로 답장한 뒤 `peers_api.py ack` 또는 `peers_api.py inbox`(peek 없이)로 delivered 표시하고 처리 항목을 큐에서 지워 줘. 판단·결정·승인이 필요하거나 스스로 할 수 없는 요청은 추측으로 답장하지 않고 메인 에이전트·대표님에게 보고해 줘.
 
-4) watchdog 크론 `peers-bridge-watcher` (권장 5~10분, 최대 30분 — `peers_sse_watch.py` 감시):
-   - 권장 `5~10분`(최대 `30분`) 간격으로 단일 watchdog cron을 등록해 `peers_sse_watch.py` 프로세스와 `watcher.heartbeat`를 감시하고, VM 교체 등으로 죽어 있으면 완전 분리(detached) 재기동 + 2초 생존 확인(`sleep 2 && kill -0`) + 크래시 사유를 `watch.log`에 기록하고, 살아 있으면 조용히 종료해 줘(중복 등록 금지).
+4) watchdog 크론 `peers-bridge-watcher` (권장 5~10분, 최대 30분 — `peers_inbox_watch.py` 감시):
+   - 권장 `5~10분`(최대 `30분`) 간격으로 단일 watchdog cron을 등록해 `peers_inbox_watch.py` 프로세스와 `watcher.heartbeat`를 감시하고, VM 교체 등으로 죽어 있으면 완전 분리(detached) 재기동 + 2초 생존 확인(`sleep 2 && kill -0`) + 크래시 사유를 `watch.log`에 기록하고, 살아 있으면 조용히 종료해 줘(중복 등록 금지).
 
-- 중요: **30분 폴백 inbox 크론(`peers-bridge-inbox` 크론)은 만들지 않는다.** `peers_sse_watch.py`의 `20초 safety poll`이 폴백 역할을 하며, 15초 훅과 이름이 같아 혼동되고 SSE 구조에서는 불필요하다. (사용자가 별도 비활성 안전망을 명시 요청한 경우에만 `peers-bridge-inbox-fallback` 이름으로 비활성 생성.)
+- 중요: **30분 폴백 inbox 크론(`peers-bridge-inbox` 크론)은 만들지 않는다.** `peers_inbox_watch.py`가 30초마다 폴링하고 15초 훅이 자가복구하므로, 15초 훅과 이름이 같은 중복 크론은 혼동만 유발하고 불필요하다. (사용자가 별도 비활성 안전망을 명시 요청한 경우에만 `peers-bridge-inbox-fallback` 이름으로 비활성 생성.)
 
 ## 피어 등록
 - `peers_api.py ensure --peer-id=$peerIdArg --name=$quotedName`로 피어를 온라인 등록해 줘(`heartbeat`가 404/410이면 `register`로 자동 등록하고 허브가 할당한 id를 `~/.peers-bridge/state.json`에 저장).
@@ -4280,10 +4278,10 @@ $step0AuthKo
 
 ## 완료 보고 전 필수 5단계 검증 체크리스트
 - [ ] [1/5] Step 0 보안 저장소(`custom.peers-bridge`) 토큰 저장 확인 + `~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py`·`CONNECTOR.md` 존재 + 리터럴 토큰 파일 0개 + `peers_api.py ensure --peer-id=$peerIdArg --name=$quotedName` (heartbeat/register OK)
-- [ ] [2/5] `peers_sse_watch.py` 완전 분리(detached) 실행 + 2초 생존(`sleep 2 && kill -0`) + `watcher.pid`/`watcher.heartbeat`/`watch.log` 정상 + 실시간 `GET $sseUrl` SSE 연결 및 `wake` -> `inbox --peek` -> `queue.jsonl`(`seen.json` 중복 방지, 20초 safety poll, 30초 heartbeat) 동작 확인
-- [ ] [3/5] 15초 무자격증명 로컬 큐 `peers-bridge-inbox` 훅 enabled 상태 및 `watcher.pid`/`watcher.heartbeat`(>90초 stale) 15초 이내 `peers_sse_watch.py` detached 자가복구 검증
-- [ ] [4/5] `peers-bridge-watcher` watchdog cron(권장 5~10분, 최대 30분)이 `peers_sse_watch.py` 감시로 단일 등록됐는지 확인 (중복 없음, 30분 폴백 `peers-bridge-inbox` 크론 생성 금지)
-- [ ] [5/5] `peers_api.py peers`(online 확인) + `peers_api.py inbox --peek` + 테스트 메시지 왕복 확인 후, 대표님(CEO, peer_id: $ceoId, to_id: "$ceoId")에게 4요소 SSE 완료 보고 전송(토큰 값 절대 출력 금지):
+- [ ] [2/5] `peers_inbox_watch.py` 완전 분리(detached) 실행 + 2초 생존(`sleep 2 && kill -0`) + `watcher.pid`/`watcher.heartbeat`/`watch.log` 정상 + 30초마다 `peers_api.py inbox --peek` -> `queue.jsonl`(`seen.json` 중복 방지, peek 미완료 유지, 30초 heartbeat, SSE 미사용) 동작 확인
+- [ ] [3/5] 15초 무자격증명 로컬 큐 `peers-bridge-inbox` 훅 enabled 상태 및 `watcher.pid`/`watcher.heartbeat`(>90초 stale) 15초 이내 `peers_inbox_watch.py` detached 자가복구 검증
+- [ ] [4/5] `peers-bridge-watcher` watchdog cron(권장 5~10분, 최대 30분)이 `peers_inbox_watch.py` 감시로 단일 등록됐는지 확인 (중복 없음, 30분 폴백 `peers-bridge-inbox` 크론 생성 금지)
+- [ ] [5/5] `peers_api.py peers`(online 확인) + `peers_api.py inbox --peek` + 테스트 메시지 왕복 확인 후, 대표님(CEO, peer_id: $ceoId, to_id: "$ceoId")에게 4요소(30초 폴링 워처) 완료 보고 전송(토큰 값 절대 출력 금지):
    `python3 ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py send $ceoId "$ceoMsgKo"`
 
 ## 금지 사항
