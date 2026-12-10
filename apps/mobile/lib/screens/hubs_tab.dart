@@ -3598,12 +3598,13 @@ const List<GetStartedBotTemplate> kGetStartedBotTemplates = [
     role: 'muse',
     titleKo: 'Muse',
     titleEn: 'Muse',
-    descKo: '4요소 SSE + 15초 훅 기반 클라우드 전담 에이전트',
-    descEn: 'Managed cloud agent via 4-element SSE + 15s hook',
+    descKo: '4요소 30초 폴링 워처 + 15초 훅 기반 클라우드 전담 에이전트',
+    descEn: 'Managed cloud agent via 4-element 30s polling watcher + 15s hook',
     transportKo: 'surrogate 훅 (평문토큰 0)',
     transportEn: 'Surrogate Hook (0 token files)',
-    draftKo: 'Muse 클라우드 비서 (실시간 SSE + 15초 훅, 중요 결정 승인 필요)',
-    draftEn: 'Muse cloud assistant (SSE listen + 15s hook, approval required)',
+    draftKo: 'Muse 클라우드 비서 (30초 폴링 워처 + 15초 훅, 중요 결정 승인 필요)',
+    draftEn:
+        'Muse cloud assistant (30s inbox watcher + 15s hook, approval required)',
     icon: Icons.cloud_done_outlined,
     matchTokens: ['muse', '뮤즈'],
   ),
@@ -3642,7 +3643,7 @@ QuickBotDraftSpec parseQuickBotDraft(String raw, {required bool isEnglish}) {
     mode = 'cloud';
     botType = isEnglish ? 'Cloud Bot (Muse)' : '클라우드 봇 (Muse)';
     transport = 'custom.peers-bridge';
-    polling = isEnglish ? 'SSE listen + 15s hook' : '실시간 SSE + 15초 훅';
+    polling = isEnglish ? '30s inbox watcher + 15s hook' : '30초 폴링 워처 + 15초 훅';
     defaultAlias = 'Muse';
   } else if (lower.contains('grok') || lower.contains('그록')) {
     role = 'grokbot';

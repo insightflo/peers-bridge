@@ -467,26 +467,37 @@ void main() {
       );
       final prompt = copies.last;
       expect(prompt, contains('cloud-1'));
-      expect(prompt, contains('4요소 SSE + 15초 훅'));
+      expect(prompt, contains('4요소 30초 폴링 워처 + 15초 훅'));
       expect(
         prompt,
         contains('~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py'),
       );
       expect(prompt, contains('CONNECTOR.md'));
       expect(prompt, contains('ensure --peer-id=cloud-1 --name=Muse'));
-      expect(prompt, contains('peers_sse_watch.py'));
+      expect(prompt, contains('peers_inbox_watch.py'));
+      expect(prompt, isNot(contains('peers_' 'sse_watch.py')));
       expect(prompt, isNot(contains('peers_watch.py')));
+      expect(prompt, isNot(contains('peers_api.py listen')));
+      expect(prompt, isNot(contains('/events?id=')));
+      expect(prompt, isNot(contains('text/event-stream')));
+      expect(prompt, isNot(contains('20초 safety poll')));
+      expect(prompt, contains('30초마다'));
       expect(prompt, contains('inbox --peek'));
       expect(prompt, contains('~/hooks/state/peers-bridge/queue.jsonl'));
       expect(prompt, contains('~/hooks/state/peers-bridge/seen.json'));
       expect(prompt, contains('~/hooks/state/peers-bridge/watch.log'));
       expect(prompt, contains('15초'));
-      expect(prompt, contains('20초 safety poll'));
+      expect(prompt, contains('30초 heartbeat'));
       expect(prompt, contains('peers-bridge-inbox'));
       expect(prompt, contains('peers-bridge-watcher'));
       expect(prompt, contains('peer_id: operator'));
       expect(prompt, contains('peers_api.py send operator'));
-      expect(prompt, contains('4요소 SSE 및 5단계 검증 완료'));
+      expect(
+        prompt,
+        contains(
+          '[Muse] custom.peers-bridge 서러게이트 커넥터 4요소(30초 폴링 워처) 및 5단계 검증 완료! 이제 온라인으로 대화할 수 있습니다.',
+        ),
+      );
       expect(prompt, contains('완료 보고 전 필수 5단계 검증 체크리스트'));
       expect(prompt, contains('자기 채팅창에만 묻지 말고'));
       expect(prompt, contains('[선택지]'));
@@ -502,6 +513,10 @@ void main() {
       expect(prompt, isNot(contains('~/.peers-bridge/client.env')));
       expect(
         find.textContaining('4요소 custom.peers-bridge surrogate 구조'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('30초 폴링 워처 peers_inbox_watch.py'),
         findsOneWidget,
       );
       expect(prompt, isNot(contains('strong-secret-99')));
@@ -1243,6 +1258,10 @@ void main() {
         findsOneWidget,
       );
       expect(
+        find.textContaining('30s polling watcher peers_inbox_watch.py'),
+        findsOneWidget,
+      );
+      expect(
         find.textContaining(
           'once the bot sends a setup-complete message to the CEO',
         ),
@@ -1253,7 +1272,7 @@ void main() {
         const ValueKey('connect-cloud-prompt-copy-btn'),
       );
       final cloudPrompt = copies.last;
-      expect(cloudPrompt, contains('4-Element SSE + 15s Hook'));
+      expect(cloudPrompt, contains('4-Element 30s Polling Watcher + 15s Hook'));
       expect(cloudPrompt, contains('peer_id: operator'));
       expect(
         cloudPrompt,
@@ -1261,14 +1280,20 @@ void main() {
       );
       expect(cloudPrompt, contains('CONNECTOR.md'));
       expect(cloudPrompt, contains('ensure --peer-id=muse-en --name=Muse'));
-      expect(cloudPrompt, contains('peers_sse_watch.py'));
+      expect(cloudPrompt, contains('peers_inbox_watch.py'));
+      expect(cloudPrompt, isNot(contains('peers_' 'sse_watch.py')));
       expect(cloudPrompt, isNot(contains('peers_watch.py')));
+      expect(cloudPrompt, isNot(contains('peers_api.py listen')));
+      expect(cloudPrompt, isNot(contains('/events?id=')));
+      expect(cloudPrompt, isNot(contains('text/event-stream')));
+      expect(cloudPrompt, isNot(contains('20s safety poll')));
+      expect(cloudPrompt, contains('every 30s'));
       expect(cloudPrompt, contains('inbox --peek'));
       expect(cloudPrompt, contains('~/hooks/state/peers-bridge/queue.jsonl'));
       expect(cloudPrompt, contains('~/hooks/state/peers-bridge/seen.json'));
       expect(cloudPrompt, contains('~/hooks/state/peers-bridge/watch.log'));
       expect(cloudPrompt, contains('15s'));
-      expect(cloudPrompt, contains('20s safety poll'));
+      expect(cloudPrompt, contains('30s heartbeat'));
       expect(cloudPrompt, contains('peers-bridge-inbox'));
       expect(cloudPrompt, contains('peers-bridge-watcher'));
       expect(cloudPrompt, contains('Mandatory 5-Step Verification Checklist'));
@@ -1294,7 +1319,7 @@ void main() {
         cloudPrompt,
         contains(
           'python3 ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py send operator '
-          '"[Muse] custom.peers-bridge 4-element SSE surrogate connector & 5-step verification complete! I am now online and ready."',
+          '"[Muse] custom.peers-bridge 4-element surrogate connector (30s polling watcher) & 5-step verification complete! Online and ready to chat."',
         ),
       );
       expect(cloudPrompt, isNot(contains('strong-secret-99')));
