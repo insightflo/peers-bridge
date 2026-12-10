@@ -149,10 +149,12 @@ func (a *GrokBotAgent) ownerRoute() (to, room string) {
 	a.mu.Lock()
 	to, room = a.lastHumanTo, a.lastHumanRoom
 	a.mu.Unlock()
+	to = strings.TrimSpace(to)
+	room = strings.TrimSpace(room)
 	if to == "" {
 		to = "human"
 	}
-	if room == "" {
+	if room == "" || strings.HasPrefix(room, "grp:") {
 		room = "direct:" + a.Hub.PeerID()
 	}
 	return to, room
