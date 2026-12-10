@@ -763,5 +763,128 @@ void main() {
         expect(textFocus.hasFocus, isFalse);
       },
     );
+
+    testWidgets(
+      'ChatRoomScreen composer shares EditableText TapRegion so Paste toolbar and selection handles keep focus and insert clipboard text while outside tap still unfocuses',
+      (tester) async {
+        const pastedText = '붙여넣기 테스트 텍스트';
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (MethodCall methodCall) async {
+            if (methodCall.method == 'Clipboard.hasStrings') {
+              return const <String, dynamic>{'value': true};
+            }
+            if (methodCall.method == 'Clipboard.getData') {
+              return const <String, dynamic>{'text': pastedText};
+            }
+            return null;
+          },
+        );
+        addTearDown(() {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          );
+        });
+
+        final hub = _FakeMobileHub();
+        final controller = await _initFakeController(hub);
+        addTearDown(() async {
+          controller.dispose();
+          await hub.dispose();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildDarkTheme(),
+            home: ChatRoomScreen(
+              controller: controller,
+              roomId: 'direct:b1',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final composerField = find.byType(TextField).last;
+        final composerWidget = tester.widget<TextField>(composerField);
+        final textFocus = composerWidget.focusNode!;
+        final textCtrl = composerWidget.controller!;
+
+        // Composer must use Flutter's official EditableText TapRegion groupId.
+        expect(composerWidget.groupId, EditableText);
+
+        // Focus composer TextField.
+        await tester.tap(composerField);
+        await tester.pumpAndSettle();
+        expect(textFocus.hasFocus, isTrue);
+
+        // Show native selection toolbar (Paste) in the app Overlay.
+        final editableState = tester.state<EditableTextState>(
+          find.descendant(
+            of: composerField,
+            matching: find.byType(EditableText),
+          ),
+        );
+        editableState.showToolbar();
+        await tester.pumpAndSettle();
+
+        // Paste button must render inside the overlay toolbar.
+        final pasteButton = find.text('Paste');
+        expect(pasteButton, findsOneWidget);
+
+        // Tapping Paste must NOT dismiss focus and MUST insert clipboard text.
+        await tester.tap(pasteButton);
+        await tester.pumpAndSettle();
+        expect(textFocus.hasFocus, isTrue);
+        expect(textCtrl.text, pastedText);
+
+        // Tapping an overlay TextFieldTapRegion (simulating selection handle /
+        // context menu) must also preserve composer focus.
+        var handleTapped = false;
+        final overlayEntry = OverlayEntry(
+          builder: (_) => Positioned(
+            top: 140,
+            left: 48,
+            child: TextFieldTapRegion(
+              child: Material(
+                child: GestureDetector(
+                  key: const ValueKey('mock-selection-handle'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => handleTapped = true,
+                  child: const SizedBox(width: 48, height: 48),
+                ),
+              ),
+            ),
+          ),
+        );
+        Overlay.of(tester.element(composerField)).insert(overlayEntry);
+        addTearDown(() {
+          if (overlayEntry.mounted) {
+            overlayEntry.remove();
+          }
+        });
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('mock-selection-handle')));
+        await tester.pumpAndSettle();
+        expect(handleTapped, isTrue);
+        expect(textFocus.hasFocus, isTrue);
+
+        overlayEntry.remove();
+        await tester.pumpAndSettle();
+
+        // Tapping outside the composer (message list) must STILL unfocus cleanly.
+        await tester.tap(
+          find
+              .descendant(
+                of: find.byType(ListView).first,
+                matching: find.text('초안 검토 부탁드립니다.'),
+              )
+              .first,
+        );
+        await tester.pumpAndSettle();
+        expect(textFocus.hasFocus, isFalse);
+      },
+    );
   });
 }
