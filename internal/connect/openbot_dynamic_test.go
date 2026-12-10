@@ -243,8 +243,8 @@ func TestDynamicOpenBotHostRegistrationServedDispatchAndEnvelope(t *testing.T) {
 		t.Fatalf("child delivery=%+v", child)
 	}
 	for _, want := range []string{
-		"self_alias: Alpha-Bot", "room_id: room-1", "from_alias: CEO", "from_id: human-1", "child task",
-		`Reply command: peers send "CEO" "<your reply>" --name "Alpha-Bot" --room "room-1" --reply-to 101`,
+		"self_alias: Alpha-Bot", "self_peer_id: child-1", "room_id: room-1", "from_alias: CEO", "from_id: human-1", "child task",
+		`Reply command: peers send --from "child-1" "human-1" "<your reply>" --room "room-1" --reply-to 101`,
 		"Attachments:\n- ",
 	} {
 		if !strings.Contains(child.text, want) {
@@ -623,4 +623,36 @@ func TestDynamicOpenBotRemoteProbeAndRestartZeroUnregister(t *testing.T) {
 			t.Fatalf("/unregister calls=%d want 0", got)
 		}
 	})
+}
+
+func TestDynamicOpenBotFirstAgentTargetRejectsMultiAgentAmbiguity(t *testing.T) {
+	hc := hub.New(config.Config{BrokerURL: "http://127.0.0.1:1", Name: "OpenBot-Mac", StateDir: t.TempDir()})
+	if err := hc.SavePeerID("host-1"); err != nil {
+		t.Fatal(err)
+	}
+	host := NewDynamicOpenBotHost(hc, nil, "")
+	host.mu.Lock()
+	host.agents = []openBotAgentInfo{
+		{ID: "agent-a", Name: "헌터"},
+		{ID: "agent-b", Name: "시스"},
+	}
+	host.mu.Unlock()
+
+	if target, err := host.firstAgentTarget(); err == nil {
+		t.Fatalf("expected ambiguity error for multi-agent host, got target=%+v", target)
+	} else if !strings.Contains(err.Error(), "ambiguous host target") {
+		t.Fatalf("unexpected error=%v", err)
+	}
+
+	// Single-agent host continues to work cleanly.
+	host.mu.Lock()
+	host.agents = []openBotAgentInfo{{ID: "agent-only", Name: "오대표"}}
+	host.mu.Unlock()
+	target, err := host.firstAgentTarget()
+	if err != nil {
+		t.Fatalf("single-agent host failed: %v", err)
+	}
+	if target.AgentRef != "agent-only" || target.SelfAlias != "OpenBot-Mac" || target.PeerID != "host-1" {
+		t.Fatalf("single-agent target=%+v", target)
+	}
 }

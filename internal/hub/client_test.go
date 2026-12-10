@@ -948,3 +948,136 @@ func TestSSEReconnectRequestedPayload(t *testing.T) {
 		t.Fatal("no reconnect sse event")
 	}
 }
+
+func TestAdoptPeerByAliasKindAndAmbiguityGuards(t *testing.T) {
+	t.Run("skips mismatched kind across all kinds", func(t *testing.T) {
+		var hbCalls int32
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/list-peers":
+				fmt.Fprint(w, `[{"id":"o53btbz5","alias":"시스","kind":"openbot","status":"online"}]`)
+			case "/heartbeat":
+				atomic.AddInt32(&hbCalls, 1)
+				fmt.Fprint(w, `{"ok":true}`)
+			default:
+				w.WriteHeader(404)
+			}
+		}))
+		defer ts.Close()
+
+		for _, clientKind := range []string{"peer", "openbot-host"} {
+			c := testClient(ts.URL)
+			c.Kind = clientKind
+			c.Name = "시스"
+			got := c.AdoptPeerByAlias(context.Background())
+			c.close()
+			if got != "" {
+				t.Fatalf("kind=%q unexpectedly adopted openbot child %q", clientKind, got)
+			}
+		}
+		if atomic.LoadInt32(&hbCalls) != 0 {
+			t.Fatalf("mismatched kind triggered %d heartbeat(s)", hbCalls)
+		}
+	})
+
+	t.Run("refuses ambiguous duplicate alias candidates", func(t *testing.T) {
+		var hbCalls int32
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/list-peers":
+				fmt.Fprint(w, `[{"id":"p-1","alias":"DupBot","kind":"peer"},{"id":"p-2","alias":"DupBot","kind":"peer"}]`)
+			case "/heartbeat":
+				atomic.AddInt32(&hbCalls, 1)
+				fmt.Fprint(w, `{"ok":true}`)
+			default:
+				w.WriteHeader(404)
+			}
+		}))
+		defer ts.Close()
+
+		c := testClient(ts.URL)
+		defer c.close()
+		c.Kind = "peer"
+		c.Name = "DupBot"
+		if got := c.AdoptPeerByAlias(context.Background()); got != "" {
+			t.Fatalf("ambiguous alias adopted %q want empty", got)
+		}
+		if atomic.LoadInt32(&hbCalls) != 0 {
+			t.Fatalf("ambiguous alias triggered %d heartbeat(s)", hbCalls)
+		}
+	})
+
+	t.Run("prefers unique exact kind match over untyped candidate", func(t *testing.T) {
+		var hbID string
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/list-peers":
+				fmt.Fprint(w, `[{"id":"legacy-1","alias":"HostBot"},{"id":"host-1","alias":"HostBot","kind":"openbot-host"}]`)
+			case "/heartbeat":
+				var body map[string]any
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				hbID, _ = body["id"].(string)
+				fmt.Fprint(w, `{"ok":true}`)
+			default:
+				w.WriteHeader(404)
+			}
+		}))
+		defer ts.Close()
+
+		c := testClient(ts.URL)
+		defer c.close()
+		c.Kind = "openbot-host"
+		c.Name = "HostBot"
+		if got := c.AdoptPeerByAlias(context.Background()); got != "host-1" || hbID != "host-1" {
+			t.Fatalf("got=%q hbID=%q want host-1", got, hbID)
+		}
+	})
+}
+
+func TestReplyToAsDoesNotMutateStateOrRegister(t *testing.T) {
+	var registerCalls, heartbeatCalls int32
+	var sendPayload map[string]any
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/register":
+			atomic.AddInt32(&registerCalls, 1)
+			fmt.Fprint(w, `{"id":"reg"}`)
+		case "/heartbeat":
+			atomic.AddInt32(&heartbeatCalls, 1)
+			fmt.Fprint(w, `{"ok":true}`)
+		case "/list-peers":
+			fmt.Fprint(w, `[{"id":"child-7","alias":"ChildSeven"}]`)
+		case "/send-message":
+			_ = json.NewDecoder(r.Body).Decode(&sendPayload)
+			fmt.Fprint(w, `{"ok":true,"id":91}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer ts.Close()
+
+	c := testClient(ts.URL)
+	defer c.close()
+	stateFile := filepath.Join(c.dir, "state.json")
+	orig := `{"peer_id":"orig-id","alias":"tester"}`
+	if err := os.WriteFile(stateFile, []byte(orig), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(c.dir, "inbox_routes.json"), []byte(`{"12":{"from_id":"human-1","room_id":"room-12"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.ReplyToAs(context.Background(), "ChildSeven", 12, "reply text", nil)
+	if err != nil || res["ok"] != true {
+		t.Fatalf("ReplyToAs res=%v err=%v", res, err)
+	}
+	if registerCalls != 0 || heartbeatCalls != 0 {
+		t.Fatalf("ReplyToAs called register=%d heartbeat=%d", registerCalls, heartbeatCalls)
+	}
+	b, err := os.ReadFile(stateFile)
+	if err != nil || string(b) != orig {
+		t.Fatalf("state.json modified: %q err=%v", string(b), err)
+	}
+	if sendPayload["from_id"] != "child-7" || sendPayload["to_id"] != "human-1" || sendPayload["room_id"] != "room-12" || sendPayload["reply_to_id"].(float64) != 12 {
+		t.Fatalf("sendPayload=%v", sendPayload)
+	}
+}

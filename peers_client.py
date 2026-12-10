@@ -163,8 +163,59 @@ def _atomic_write_verified(target: Path, data: bytes, *, expected_sha256: str, v
 
 
 def slugify(name: str) -> str:
-    s = re.sub(r"[^a-zA-Z0-9._-]+", "-", name.strip().lower()).strip("-")
-    return s or "agent"
+    normalized = name.strip().lower()
+    has_non_ascii = any(ord(ch) > 127 for ch in normalized)
+    s = re.sub(r"[^a-zA-Z0-9._-]+", "-", normalized).strip("-")
+    out = s or "agent"
+    if has_non_ascii:
+        digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:8]
+        out = f"{out}-{digest}"
+    return out
+
+
+_SAFE_TERMINAL_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+
+
+def _is_safe_terminal_id(tid: str) -> bool:
+    return bool(tid) and tid not in (".", "..") and bool(_SAFE_TERMINAL_ID_RE.match(tid))
+
+
+def _resolve_herdr_terminal_state() -> tuple[Path | None, str]:
+    home = Path.home()
+    for key in ("HC_TERMINAL_ID", "HERDR_TERMINAL_ID"):
+        tid = os.environ.get(key, "").strip()
+        if not _is_safe_terminal_id(tid):
+            continue
+        candidate = home / ".peers-bridge" / "herdr-state" / "children" / tid
+        state_file = candidate / "state.json"
+        if not state_file.is_file():
+            continue
+        alias = ""
+        try:
+            data = json.loads(state_file.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                alias = str(data.get("alias") or "").strip()
+        except Exception:
+            pass
+        return candidate, alias
+    return None, ""
+
+
+def _resolve_default_state_dir(name: str) -> Path:
+    env_state = (os.environ.get("PEERS_STATE_DIR") or os.environ.get("CLAUDE_PEERS_STATE_DIR") or "").strip()
+    if env_state:
+        return Path(env_state).expanduser()
+    clean_name = name.strip()
+    herdr_dir, herdr_alias = _resolve_herdr_terminal_state()
+    if herdr_dir is not None:
+        if not clean_name or not herdr_alias or clean_name.lower() == herdr_alias.lower():
+            return herdr_dir
+    if not clean_name:
+        agent_id = (os.environ.get("OPENBOT_AGENT_ID") or os.environ.get("PEERS_BRIDGE_AGENT_ID") or "").strip()
+        if agent_id:
+            return Path.home() / ".peers-bridge" / "agents" / slugify(agent_id)
+        return Path.home() / ".peers-bridge" / "client"
+    return Path.home() / ".peers-bridge" / "client" / slugify(clean_name)
 
 
 def load_env_file(path: str | None) -> None:
@@ -215,14 +266,15 @@ class PeersClient:
             for a in (agents or [])
             if a and a.strip()
         ]
-        base_state = state_dir or Path(
-            os.environ.get("PEERS_STATE_DIR") or (Path.home() / ".peers-bridge" / "client" / slugify(self.name))
-        ).expanduser()
+        base_state = Path(state_dir).expanduser() if state_dir is not None else _resolve_default_state_dir(self.name)
         self.state_dir = base_state
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self.state_file = self.state_dir / "state.json"
         self.attachments_dir = self.state_dir / "attachments"
         self.state: dict[str, Any] = self._load_state()
+        if not self.name and str(self.state.get("alias") or "").strip():
+            self.name = str(self.state["alias"]).strip()
+            self.summary = summary.strip() or f"{self.name} cloud-agent peer"
         fallback_peer_id = (peer_id or os.environ.get("PEERS_BRIDGE_PEER_ID") or "").strip()
         if fallback_peer_id and not str(self.state.get("peer_id") or "").strip():
             self.state["peer_id"] = fallback_peer_id
@@ -242,7 +294,7 @@ class PeersClient:
                     continue
                 if path != self.state_file:
                     saved_alias = str(data.get("alias") or "").strip().lower()
-                    if saved_alias and saved_alias != self.name.strip().lower():
+                    if not saved_alias or saved_alias != self.name.strip().lower():
                         continue
                     if not str(data.get("peer_id") or "").strip():
                         continue
@@ -315,18 +367,19 @@ class PeersClient:
                 raise
         return self.request_json(method, fallback_path, payload)
 
-    def upload_file(self, file_path: Path) -> str:
+    def upload_file(self, file_path: Path, from_id: str = "") -> str:
         if not file_path.is_file():
             raise FileNotFoundError(f"Attachment not found: {file_path}")
         boundary = f"----PeersClient{uuid.uuid4().hex}"
         mime = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
         raw = file_path.read_bytes()
         parts: list[bytes] = []
-        if self.peer_id:
+        sender_id = from_id.strip() or self.peer_id
+        if sender_id:
             parts.append(
                 f"--{boundary}\r\n"
                 f'Content-Disposition: form-data; name="from_id"\r\n\r\n'
-                f"{self.peer_id}\r\n".encode("utf-8")
+                f"{sender_id}\r\n".encode("utf-8")
             )
         safe_name = file_path.name.replace('"', "_")
         parts.append(
@@ -441,19 +494,51 @@ class PeersClient:
         except Exception:
             return ""
         want = self.name.strip().lower()
-        for peer in peers if isinstance(peers, list) else []:
-            alias = str(peer.get("alias") or peer.get("logical_name") or "").strip().lower()
+        if not want:
+            return ""
+        want_kind = "openbot-host" if self.is_host else "peer"
+        peer_list = peers if isinstance(peers, list) else list(peers.get("peers") or []) if isinstance(peers, dict) else []
+        exact_matches: list[dict[str, Any]] = []
+        compat_matches: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        for peer in peer_list:
+            if not isinstance(peer, dict):
+                continue
             pid = str(peer.get("id") or "").strip()
-            if pid and alias == want:
-                hb_payload: dict[str, Any] = {"id": pid, "bridge_mode": "cloud"}
-                if self.is_host and self.agents:
-                    hb_payload["agents"] = self.agents
-                try:
-                    hb = self.request_json("POST", "/heartbeat", hb_payload)
-                    if hb.get("ok"):
-                        return pid
-                except Exception:
-                    continue
+            if not pid or pid in seen_ids:
+                continue
+            alias = str(
+                peer.get("alias")
+                or peer.get("logical_name")
+                or peer.get("display_name")
+                or peer.get("agent_name")
+                or ""
+            ).strip().lower()
+            if alias != want:
+                continue
+            peer_kind = str(peer.get("kind") or "").strip().lower()
+            if peer_kind == "openbot":
+                continue
+            if peer_kind and peer_kind != want_kind:
+                continue
+            seen_ids.add(pid)
+            if peer_kind == want_kind:
+                exact_matches.append(peer)
+            else:
+                compat_matches.append(peer)
+        candidates = exact_matches or compat_matches
+        if len(candidates) != 1:
+            return ""
+        pid = str(candidates[0].get("id") or "").strip()
+        hb_payload: dict[str, Any] = {"id": pid, "bridge_mode": "cloud"}
+        if self.is_host and self.agents:
+            hb_payload["agents"] = self.agents
+        try:
+            hb = self.request_json("POST", "/heartbeat", hb_payload)
+            if hb.get("ok") and not hb.get("reregister"):
+                return pid
+        except Exception:
+            return ""
         return ""
 
     def set_activity(self, state: str, detail: str = "") -> dict[str, Any]:
@@ -585,16 +670,28 @@ class PeersClient:
         reply_to_id: int | None = None,
         files: list[str] | None = None,
         proactive: bool = False,
+        from_id: str = "",
     ) -> dict[str, Any]:
-        pid = self.ensure_online()
-        att_ids = [self.upload_file(Path(f).expanduser()) for f in (files or [])]
-        body: dict[str, Any] = {
-            "from_id": pid,
-            "from_pid": os.getpid(),
-            "to_id": to_id,
-            "text": text,
-            "bridge_mode": "cloud",
-        }
+        explicit_from = str(from_id or "").strip()
+        if explicit_from:
+            pid = self.resolve_peer_id(explicit_from)
+            att_ids = [self.upload_file(Path(f).expanduser(), from_id=pid) for f in (files or [])]
+            body: dict[str, Any] = {
+                "from_id": pid,
+                "to_id": to_id,
+                "text": text,
+                "bridge_mode": "cloud",
+            }
+        else:
+            pid = self.ensure_online()
+            att_ids = [self.upload_file(Path(f).expanduser()) for f in (files or [])]
+            body = {
+                "from_id": pid,
+                "from_pid": os.getpid(),
+                "to_id": to_id,
+                "text": text,
+                "bridge_mode": "cloud",
+            }
         if room_id:
             body["room_id"] = room_id
         if reply_to_id is not None:
@@ -611,6 +708,7 @@ class PeersClient:
         room_id: str = "",
         files: list[str] | None = None,
         to_id: str = "human",
+        from_id: str = "",
     ) -> dict[str, Any]:
         """Proactively send an unprompted report/alert to the hub's human operator."""
         return self.send_message(
@@ -619,6 +717,7 @@ class PeersClient:
             room_id=room_id,
             files=files,
             proactive=True,
+            from_id=from_id,
         )
 
     def approval_request(
@@ -694,7 +793,13 @@ class PeersClient:
             body["priority"] = priority
         return self.request_json("POST", "/update-task", body)
 
-    def reply_to(self, msg_id: int, text: str, files: list[str] | None = None) -> dict[str, Any]:
+    def reply_to(
+        self,
+        msg_id: int,
+        text: str,
+        files: list[str] | None = None,
+        from_id: str = "",
+    ) -> dict[str, Any]:
         route = (self.state.get("inbox_index") or {}).get(str(msg_id))
         if not route or not route.get("from_id"):
             raise KeyError(f"Message ID {msg_id} not found in local inbox index. Run `inbox` first or use `send <to> <text>`.")
@@ -704,6 +809,7 @@ class PeersClient:
             room_id=route.get("room_id") or "",
             reply_to_id=msg_id,
             files=files,
+            from_id=from_id,
         )
 
     def self_update(
@@ -926,7 +1032,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--env-file", default=os.environ.get("PEERS_ENV_FILE", ""), help="Optional env file")
     p.add_argument("--broker-url", default="", help="Broker URL (or CLAUDE_PEERS_BROKER_URL)")
     p.add_argument("--broker-auth", default="", help="Broker token (or CLAUDE_PEERS_BROKER_AUTH)")
-    p.add_argument("--name", default="", help="Peer alias (or CLAUDE_PEERS_NAME)")
+    p.add_argument("--name", "--as", dest="name", default="", help="Peer alias (or CLAUDE_PEERS_NAME / PEERS_BRIDGE_NAME)")
     p.add_argument("--summary", default="", help="Peer summary")
     p.add_argument("--state-dir", default="", help="Persistent state directory")
     p.add_argument("--peer-id", default="", help="Durable peer ID fallback (or PEERS_BRIDGE_PEER_ID)")
@@ -952,6 +1058,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_send = sub.add_parser("send", help="Send a message to a peer")
     p_send.add_argument("to", help="Recipient alias, peer ID, or 'human' for the human operator")
     p_send.add_argument("text", help="Message text (pass '-' to read stdin)")
+    p_send.add_argument("--from", dest="from_id", default="", help="Optional sender peer ID or alias (does not modify state.json)")
     p_send.add_argument("--room", default="", help="Optional room_id")
     p_send.add_argument("--reply-to", type=int, default=None, help="Optional reply_to_id")
     p_send.add_argument("--proactive", action="store_true", help="Route proactively to this bot's 1:1 room with human")
@@ -959,6 +1066,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_notify = sub.add_parser("notify", help="Proactively message the human operator (for routines/cron/alerts)")
     p_notify.add_argument("text", help="Report/alert text (pass '-' to read stdin)")
+    p_notify.add_argument("--from", dest="from_id", default="", help="Optional sender peer ID or alias (does not modify state.json)")
     p_notify.add_argument("--to", default="human", help="Optional target human alias/ID (default: 'human')")
     p_notify.add_argument("--room", default="", help="Optional target room_id (default: this bot's 1:1 direct room)")
     p_notify.add_argument("--file", action="append", default=[], help="Attach file path (repeatable)")
@@ -972,6 +1080,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_reply = sub.add_parser("reply", help="Reply to an inbox message ID in its original room")
     p_reply.add_argument("msg_id", type=int, help="Message ID from `inbox`")
     p_reply.add_argument("text", help="Reply text (pass '-' to read stdin)")
+    p_reply.add_argument("--from", dest="from_id", default="", help="Optional sender peer ID or alias (does not modify state.json)")
     p_reply.add_argument("--file", action="append", default=[], help="Attach file path (repeatable)")
 
     p_ack = sub.add_parser("ack", help="Mark inbox message IDs as delivered after a --peek poll")
@@ -1020,7 +1129,12 @@ def main(argv: list[str] | None = None) -> int:
     load_env_file(args.env_file or None)
     broker_url = (args.broker_url or os.environ.get("CLAUDE_PEERS_BROKER_URL") or DEFAULT_BROKER_URL).strip()
     broker_auth = (args.broker_auth or os.environ.get("CLAUDE_PEERS_BROKER_AUTH") or "").strip()
-    name = (args.name or os.environ.get("CLAUDE_PEERS_NAME") or "").strip()
+    name = (
+        args.name
+        or os.environ.get("CLAUDE_PEERS_NAME")
+        or os.environ.get("PEERS_BRIDGE_NAME")
+        or ""
+    ).strip()
     if args.cmd == "update":
         client = PeersClient(
             broker_url=broker_url,
@@ -1043,7 +1157,13 @@ def main(argv: list[str] | None = None) -> int:
         res = client.interrupt_peer(args.target, room_id=args.room, reason=args.reason)
         print(json.dumps(res, ensure_ascii=False))
         return 0
-    if not name:
+    explicit_from = str(getattr(args, "from_id", "") or "").strip() if args.cmd in ("send", "notify", "reply") else ""
+    if not name and not explicit_from:
+        if not args.state_dir and not (os.environ.get("PEERS_STATE_DIR") or os.environ.get("CLAUDE_PEERS_STATE_DIR") or "").strip():
+            herdr_dir, herdr_alias = _resolve_herdr_terminal_state()
+            if herdr_dir is not None:
+                name = herdr_alias or f"herdr-{herdr_dir.name}"
+    if not name and not explicit_from:
         print("Error: --name (or CLAUDE_PEERS_NAME) is required", file=sys.stderr)
         return 2
     raw_agents = [a.strip() for a in (args.agents or os.environ.get("PEERS_SUB_AGENTS", "")).split(",") if a.strip()]
@@ -1111,6 +1231,7 @@ def main(argv: list[str] | None = None) -> int:
             reply_to_id=args.reply_to,
             files=args.file,
             proactive=args.proactive,
+            from_id=args.from_id,
         )
         print(json.dumps(res, ensure_ascii=False))
         return 0
@@ -1125,12 +1246,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "notify":
         text_val = sys.stdin.read() if args.text == "-" else args.text
-        res = client.notify_human(text_val, room_id=args.room, files=args.file, to_id=args.to)
+        res = client.notify_human(text_val, room_id=args.room, files=args.file, to_id=args.to, from_id=args.from_id)
         print(json.dumps(res, ensure_ascii=False))
         return 0
     if args.cmd == "reply":
         text_val = sys.stdin.read() if args.text == "-" else args.text
-        res = client.reply_to(args.msg_id, text_val, files=args.file)
+        res = client.reply_to(args.msg_id, text_val, files=args.file, from_id=args.from_id)
         print(json.dumps(res, ensure_ascii=False))
         return 0
     if args.cmd == "ack":

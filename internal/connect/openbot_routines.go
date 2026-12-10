@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"unicode"
 
 	"github.com/insightflo/peers-bridge/internal/config"
+	"github.com/insightflo/peers-bridge/internal/hub"
 	_ "modernc.org/sqlite"
 )
 
@@ -24,6 +26,7 @@ type openBotRoutineRun struct {
 	RoutineID   string
 	RoutineName string
 	AgentID     string
+	AgentName   string
 	DeliveryID  string
 	Status      string
 	Output      string
@@ -243,6 +246,10 @@ func readCompletedRoutineRunsContext(ctx context.Context, automationDir string, 
 	if rrCols["routine_name"] {
 		selRoutineName = "routine_name"
 	}
+	selAgentName := "''"
+	if rrCols["agent_name"] {
+		selAgentName = "agent_name"
+	}
 	selDeliveryID := "NULL"
 	if rrCols["delivery_id"] {
 		selDeliveryID = "delivery_id"
@@ -266,7 +273,7 @@ func readCompletedRoutineRunsContext(ctx context.Context, automationDir string, 
 		orderExpr = "COALESCE(updated_at, created_at)"
 	}
 
-	query := "SELECT run_id, " + selRoutineID + ", " + selRoutineName + ", agent_id, " +
+	query := "SELECT run_id, " + selRoutineID + ", " + selRoutineName + ", agent_id, " + selAgentName + ", " +
 		selDeliveryID + ", status, " + selError + ", " + selUpdated + ", " + selCreated +
 		" FROM projection_routine_runs WHERE status IN ('succeeded', 'failed', 'error') ORDER BY " + orderExpr + " DESC, rowid DESC LIMIT ?"
 	rows, err := db.QueryContext(ctx, query, limit)
@@ -274,12 +281,12 @@ func readCompletedRoutineRunsContext(ctx context.Context, automationDir string, 
 		return empty
 	}
 	type routineRow struct {
-		runID, routineID, routineName, agentID, deliveryID, status, runErr, updatedAt, createdAt sql.NullString
+		runID, routineID, routineName, agentID, agentName, deliveryID, status, runErr, updatedAt, createdAt sql.NullString
 	}
 	scanned := []routineRow{}
 	for rows.Next() {
 		var row routineRow
-		if err := rows.Scan(&row.runID, &row.routineID, &row.routineName, &row.agentID, &row.deliveryID, &row.status, &row.runErr, &row.updatedAt, &row.createdAt); err != nil {
+		if err := rows.Scan(&row.runID, &row.routineID, &row.routineName, &row.agentID, &row.agentName, &row.deliveryID, &row.status, &row.runErr, &row.updatedAt, &row.createdAt); err != nil {
 			rows.Close()
 			return empty
 		}
@@ -341,6 +348,7 @@ func readCompletedRoutineRunsContext(ctx context.Context, automationDir string, 
 			RoutineID:   nullStringValue(row.routineID),
 			RoutineName: routineName,
 			AgentID:     agentID,
+			AgentName:   strings.TrimSpace(nullStringValue(row.agentName)),
 			DeliveryID:  deliveryID,
 			Status:      status,
 			Output:      outputText,
@@ -496,6 +504,10 @@ func (h *DynamicOpenBotHost) markRoutineReportedLocked(runID string) {
 }
 
 func (h *DynamicOpenBotHost) resolveRoutineSender(agentID string) (string, string) {
+	return h.resolveRoutineSenderWithName(agentID, "")
+}
+
+func (h *DynamicOpenBotHost) resolveRoutineSenderWithName(agentID, agentName string) (string, string) {
 	if h == nil || h.Hub == nil {
 		return "", ""
 	}
@@ -504,25 +516,66 @@ func (h *DynamicOpenBotHost) resolveRoutineSender(agentID string) (string, strin
 		return "", ""
 	}
 	agentID = strings.TrimSpace(agentID)
+	agentName = strings.TrimSpace(agentName)
 	h.mu.RLock()
-	served := make(map[string]string, len(h.served))
+	served := make(map[string]hub.ServedPeer, len(h.served))
+	servedIDs := make([]string, 0, len(h.served))
 	for childID, peer := range h.served {
-		served[childID] = peer.AgentID
+		served[childID] = peer
+		servedIDs = append(servedIDs, childID)
 	}
 	agents := append([]openBotAgentInfo(nil), h.agents...)
 	h.mu.RUnlock()
-	for childID, servedAgentID := range served {
-		if agentID != "" && strings.TrimSpace(servedAgentID) == agentID {
-			return childID, ""
+
+	sort.Strings(servedIDs)
+
+	subAgent := agentName
+	if subAgent == "" && agentID != "" {
+		for _, agent := range agents {
+			if strings.EqualFold(strings.TrimSpace(agent.ID), agentID) {
+				subAgent = strings.TrimSpace(agent.Name)
+				break
+			}
 		}
 	}
-	subAgent := ""
-	for _, agent := range agents {
-		if agent.ID == agentID {
-			subAgent = strings.TrimSpace(agent.Name)
-			break
+
+	// 1. Exact served.AgentID == run.AgentID (case-insensitive)
+	if agentID != "" {
+		for _, childID := range servedIDs {
+			peer := served[childID]
+			if strings.EqualFold(strings.TrimSpace(peer.AgentID), agentID) {
+				return childID, ""
+			}
 		}
 	}
+
+	matchName := subAgent
+	if matchName == "" {
+		matchName = agentID
+	}
+	if matchName != "" {
+		// 2. Exact served.Alias == run.AgentName (case-insensitive)
+		for _, childID := range servedIDs {
+			peer := served[childID]
+			if strings.EqualFold(strings.TrimSpace(peer.Alias), matchName) {
+				return childID, ""
+			}
+		}
+		// 3. Suffix match on served.Alias (e.g. "OpenBot-Mac-시스" ends with "-시스" or " 시스")
+		nameLower := strings.ToLower(matchName)
+		for _, childID := range servedIDs {
+			peer := served[childID]
+			aliasLower := strings.ToLower(strings.TrimSpace(peer.Alias))
+			if aliasLower == "" {
+				continue
+			}
+			if strings.HasSuffix(aliasLower, "-"+nameLower) || strings.HasSuffix(aliasLower, " "+nameLower) {
+				return childID, ""
+			}
+		}
+	}
+
+	// 4. Fall back to (hostID, subAgentLabel) only when no served child peer matches
 	if subAgent == "" {
 		subAgent = agentID
 	}
@@ -590,7 +643,7 @@ func (h *DynamicOpenBotHost) pollRoutineResults(ctx context.Context, automationD
 			h.markRoutineReportedLocked(runID)
 			continue
 		}
-		fromPeerID, subAgentLabel := h.resolveRoutineSender(run.AgentID)
+		fromPeerID, subAgentLabel := h.resolveRoutineSenderWithName(run.AgentID, run.AgentName)
 		if fromPeerID == "" {
 			continue
 		}

@@ -464,6 +464,10 @@ func promptQuote(s string) string {
 }
 
 func FormatOpenBotPeerPrompt(m hub.Message, selfAlias string) string {
+	return FormatOpenBotPeerPromptWithSelfID(m, selfAlias, "")
+}
+
+func FormatOpenBotPeerPromptWithSelfID(m hub.Message, selfAlias, selfPeerID string) string {
 	fromID := strings.TrimSpace(m.FromID)
 	if fromID == "" {
 		fromID = "unknown"
@@ -474,6 +478,7 @@ func FormatOpenBotPeerPrompt(m hub.Message, selfAlias string) string {
 	}
 	roomID := strings.TrimSpace(m.RoomID)
 	selfAlias = strings.TrimSpace(selfAlias)
+	selfPeerID = strings.TrimSpace(selfPeerID)
 	fromKind := strings.TrimSpace(m.FromKind)
 	if fromKind == "" {
 		fromKind = "peer"
@@ -482,6 +487,9 @@ func FormatOpenBotPeerPrompt(m hub.Message, selfAlias string) string {
 	b.WriteString("[peers-bridge] Incoming peer message\n")
 	if selfAlias != "" {
 		b.WriteString("self_alias: " + selfAlias + "\n")
+	}
+	if selfPeerID != "" {
+		b.WriteString("self_peer_id: " + selfPeerID + "\n")
 	}
 	if roomID != "" {
 		b.WriteString("room_id: " + roomID + "\n")
@@ -516,9 +524,18 @@ func FormatOpenBotPeerPrompt(m hub.Message, selfAlias string) string {
 	}
 	b.WriteString(m.Text)
 	b.WriteString("\n\n")
-	reply := "Reply command: peers send " + promptQuote(fromAlias) + " \"<your reply>\""
-	if selfAlias != "" {
-		reply += " --name " + promptQuote(selfAlias)
+	var reply string
+	if selfPeerID != "" {
+		recipient := fromID
+		if recipient == "" || recipient == "unknown" {
+			recipient = fromAlias
+		}
+		reply = "Reply command: peers send --from " + promptQuote(selfPeerID) + " " + promptQuote(recipient) + " \"<your reply>\""
+	} else {
+		reply = "Reply command: peers send " + promptQuote(fromAlias) + " \"<your reply>\""
+		if selfAlias != "" {
+			reply += " --name " + promptQuote(selfAlias)
+		}
 	}
 	if roomID != "" {
 		reply += " --room " + promptQuote(roomID)
@@ -661,7 +678,11 @@ func (a *OpenBotAgent) HandleMessages(ctx context.Context, msgs []hub.Message) e
 				continue
 			}
 		}
-		prompt := FormatOpenBotPeerPrompt(m, a.Alias)
+		selfPeerID := ""
+		if a.Hub != nil {
+			selfPeerID = a.Hub.PeerID()
+		}
+		prompt := FormatOpenBotPeerPromptWithSelfID(m, a.Alias, selfPeerID)
 		agentID, err := a.Client.Send(ctx, agentRef, prompt, fmt.Sprintf("peers-%d", m.ID))
 		if err != nil {
 			if isOpenBotBackendFailure(err) {
@@ -693,7 +714,7 @@ type openBotAgentInfo struct {
 }
 
 type openBotTarget struct {
-	AgentRef, SelfAlias string
+	AgentRef, SelfAlias, PeerID string
 }
 
 type DynamicOpenBotHost struct {
@@ -880,6 +901,9 @@ func (h *DynamicOpenBotHost) firstAgentTarget() (openBotTarget, error) {
 	if len(agents) == 0 {
 		return openBotTarget{}, errors.New("no OpenBot agents are available")
 	}
+	if len(agents) > 1 {
+		return openBotTarget{}, errors.New("ambiguous host target: multiple OpenBot agents exist; address a specific child peer")
+	}
 	selfAlias := strings.TrimSpace(h.Alias)
 	if selfAlias == "" && h.Hub != nil {
 		selfAlias = strings.TrimSpace(h.Hub.Name)
@@ -887,7 +911,11 @@ func (h *DynamicOpenBotHost) firstAgentTarget() (openBotTarget, error) {
 	if selfAlias == "" {
 		selfAlias = agents[0].Name
 	}
-	return openBotTarget{AgentRef: agents[0].ID, SelfAlias: selfAlias}, nil
+	peerID := ""
+	if h.Hub != nil {
+		peerID = strings.TrimSpace(h.Hub.PeerID())
+	}
+	return openBotTarget{AgentRef: agents[0].ID, SelfAlias: selfAlias, PeerID: peerID}, nil
 }
 
 func (h *DynamicOpenBotHost) servedTargetLocked(toID string) (openBotTarget, bool) {
@@ -904,7 +932,7 @@ func (h *DynamicOpenBotHost) servedTargetLocked(toID string) (openBotTarget, boo
 	if selfAlias == "" {
 		selfAlias = peer.AgentID
 	}
-	return openBotTarget{AgentRef: peer.AgentID, SelfAlias: selfAlias}, true
+	return openBotTarget{AgentRef: peer.AgentID, SelfAlias: selfAlias, PeerID: peer.ID}, true
 }
 
 func (h *DynamicOpenBotHost) resolveTarget(ctx context.Context, m hub.Message) (openBotTarget, error) {
@@ -967,7 +995,7 @@ func (h *DynamicOpenBotHost) HandleMessages(ctx context.Context, msgs []hub.Mess
 			continue
 		}
 		_, _ = h.Hub.SetActivity(ctx, "working", "OpenBot agent로 전달중")
-		prompt := FormatOpenBotPeerPrompt(m, target.SelfAlias)
+		prompt := FormatOpenBotPeerPromptWithSelfID(m, target.SelfAlias, target.PeerID)
 		_, err = h.Client.Send(ctx, target.AgentRef, prompt, fmt.Sprintf("peers-%d", m.ID))
 		if err != nil {
 			if isOpenBotBackendFailure(err) {
