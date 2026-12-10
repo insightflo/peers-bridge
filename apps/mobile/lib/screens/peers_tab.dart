@@ -10,13 +10,57 @@ import '../models/hub_models.dart';
 import '../services/voice_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_sheet.dart';
 import '../widgets/bot_avatar.dart';
 import '../widgets/bot_voice_picker_sheet.dart';
+import '../widgets/hub_auth_sheet.dart';
 import 'chat_room_screen.dart';
 
 const String _kPeersGroupByHostPrefKey = 'peers_bridge.peersGroupByHost';
 
 enum _PeerSort { status, name, queued, activity }
+
+enum _PeersErrorCategory { auth401, cloudflare403, networkTimeout, generic }
+
+_PeersErrorCategory _classifyPeersError(
+  String errorMessage,
+  AuthGateType authGate,
+) {
+  final lower = errorMessage.toLowerCase();
+  if (authGate == AuthGateType.cloudflareAccess ||
+      authGate == AuthGateType.customProxy ||
+      lower.contains('cloudflare') ||
+      lower.contains('cdn-cgi/access') ||
+      lower.contains('403') ||
+      lower.contains('forbidden') ||
+      lower.contains('접근 거부') ||
+      lower.contains('접근이 차단')) {
+    return _PeersErrorCategory.cloudflare403;
+  }
+  if (authGate == AuthGateType.basicAuth ||
+      lower.contains('401') ||
+      lower.contains('unauthorized') ||
+      lower.contains('token') ||
+      lower.contains('토큰') ||
+      lower.contains('인증 실패')) {
+    return _PeersErrorCategory.auth401;
+  }
+  if (lower.contains('timeout') ||
+      lower.contains('timed out') ||
+      lower.contains('시간 초과') ||
+      lower.contains('socket') ||
+      lower.contains('connection refused') ||
+      lower.contains('failed host lookup') ||
+      lower.contains('network') ||
+      lower.contains('네트워크') ||
+      lower.contains('502') ||
+      lower.contains('503') ||
+      lower.contains('504') ||
+      lower.contains('unreachable')) {
+    return _PeersErrorCategory.networkTimeout;
+  }
+  return _PeersErrorCategory.generic;
+}
 
 class _PeerHostGroup {
   const _PeerHostGroup({
@@ -325,6 +369,7 @@ class _PeersTabState extends State<PeersTab> {
     final created = await showModalBottomSheet<PeerInfo>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => _AddBotSheet(s: s, controller: controller),
     );
     if (created == null || !context.mounted) return;
@@ -507,13 +552,9 @@ class _PeersTabState extends State<PeersTab> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) {
-          final cliLauncher = controller.buildPcLauncherCommand(
-            cli: selectedCli,
-            peerLabel: peer.label,
-            includeToken: includeHubToken,
-          );
           final claudeMcpCommand = buildClaudeMcpCommand(
             includeToken: includeHubToken,
           );
@@ -540,31 +581,6 @@ class _PeersTabState extends State<PeersTab> {
           Widget noteText(String text) => Text(
             text,
             style: TextStyle(fontSize: 12.5, height: 1.4, color: mutedText),
-          );
-
-          Widget commandBox(String command, Key key) => Container(
-            width: double.infinity,
-            constraints: const BoxConstraints(maxHeight: 96),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            decoration: BoxDecoration(
-              color: isDark ? AppColors.darkPanel : AppColors.lightBg,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
-              ),
-            ),
-            child: SingleChildScrollView(
-              child: SelectableText(
-                command,
-                key: key,
-                style: TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 10.5,
-                  height: 1.35,
-                  color: monoAccent,
-                ),
-              ),
-            ),
           );
 
           Widget appbotSteps() => Column(
@@ -821,7 +837,9 @@ class _PeersTabState extends State<PeersTab> {
                               'connect-hermes-prereq-copy-btn',
                             ),
                             style: OutlinedButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
+                              minimumSize: const Size(48, 48),
+                              visualDensity: VisualDensity.standard,
+                              tapTargetSize: MaterialTapTargetSize.padded,
                             ),
                             onPressed: () => copy(
                               s.t('Hermes 사전 설정 명령', 'Hermes setup commands'),
@@ -855,48 +873,22 @@ class _PeersTabState extends State<PeersTab> {
                   '2 · Paste one line into the PC/server terminal',
                 ),
               ),
-              if (snippetToken != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          includeHubToken
-                              ? s.t('허브 토큰 자동 포함', 'Include hub token')
-                              : s.t(
-                                  '허브 토큰 자동 포함 (<YOUR_HUB_TOKEN> 표시)',
-                                  'Include hub token (using <YOUR_HUB_TOKEN>)',
-                                ),
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      Switch(
-                        key: const ValueKey('connect-pc-include-token-switch'),
-                        value: includeHubToken,
-                        onChanged: (val) =>
-                            setModalState(() => includeHubToken = val),
-                      ),
-                    ],
-                  ),
-                ),
-              commandBox(
-                cliLauncher,
-                const ValueKey('connect-cli-bot-command'),
-              ),
-              const SizedBox(height: 6),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  key: const ValueKey('connect-cli-bot-copy-btn'),
-                  onPressed: () =>
-                      copy(s.t('실행 명령', 'launcher command'), cliLauncher),
-                  icon: const Icon(Icons.copy, size: 16),
-                  label: Text(s.t('실행 명령 복사', 'Copy launcher command')),
-                ),
+              _ConnectPcCommandSection(
+                s: s,
+                controller: controller,
+                selectedCli: selectedCli,
+                peerLabel: peer.label,
+                hasToken: snippetToken != null,
+                initialIncludeToken: includeHubToken,
+                onIncludeTokenChanged: (val) {
+                  if (ctx.mounted) {
+                    setModalState(() => includeHubToken = val);
+                  } else {
+                    includeHubToken = val;
+                  }
+                },
+                onCopyCommand: (cmd) =>
+                    copy(s.t('실행 명령', 'launcher command'), cmd),
               ),
               const SizedBox(height: 6),
               Container(
@@ -936,10 +928,12 @@ class _PeersTabState extends State<PeersTab> {
                         OutlinedButton.icon(
                           key: const ValueKey('connect-pc-doctor-copy-btn'),
                           style: OutlinedButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
+                            minimumSize: const Size(48, 48),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
+                              horizontal: 10,
+                              vertical: 4,
                             ),
                           ),
                           onPressed: () => copy(
@@ -1023,6 +1017,11 @@ class _PeersTabState extends State<PeersTab> {
                     width: double.infinity,
                     child: OutlinedButton.icon(
                       key: const ValueKey('connect-claude-mcp-copy-btn'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        visualDensity: VisualDensity.standard,
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                      ),
                       onPressed: () => copy(
                         s.t('Claude MCP 명령', 'Claude MCP command'),
                         claudeMcpCommand,
@@ -1117,62 +1116,54 @@ class _PeersTabState extends State<PeersTab> {
             }
           }
 
-          return Padding(
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.viewInsetsOf(ctx).bottom,
-            ),
-            child: SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
+          return AppSheetSafeArea(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      s.t('🔌 ${peer.label} 연결하기', '🔌 Connect ${peer.label}'),
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    s.t(
+                      '사용 중인 AI 앱에 아래 내용을 복사해 붙여넣기만 하면 바로 연결됩니다.',
+                      'Paste the snippet below into your AI app to connect.',
+                    ),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.4,
+                      color: mutedText,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
                     children: [
-                      Semantics(
-                        header: true,
-                        child: Text(
-                          s.t('🔌 ${peer.label} 연결하기', '🔌 Connect ${peer.label}'),
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                          ),
+                      for (final entry in connectModes.entries)
+                        ChoiceChip(
+                          key: ValueKey('connect-mode-chip-${entry.key}'),
+                          label: Text(s.t(entry.value[0], entry.value[1])),
+                          selected: selectedMode == entry.key,
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (_) =>
+                              setModalState(() => selectedMode = entry.key),
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        s.t(
-                          '사용 중인 AI 앱에 아래 내용을 복사해 붙여넣기만 하면 바로 연결됩니다.',
-                          'Paste the snippet below into your AI app to connect.',
-                        ),
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          height: 1.4,
-                          color: mutedText,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          for (final entry in connectModes.entries)
-                            ChoiceChip(
-                              key: ValueKey('connect-mode-chip-${entry.key}'),
-                              label: Text(s.t(entry.value[0], entry.value[1])),
-                              selected: selectedMode == entry.key,
-                              visualDensity: VisualDensity.compact,
-                              onSelected: (_) =>
-                                  setModalState(() => selectedMode = entry.key),
-                            ),
-                        ],
-                      ),
-                      activeSteps(),
-                      const SizedBox(height: 12),
                     ],
                   ),
-                ),
+                  activeSteps(),
+                  const SizedBox(height: 12),
+                ],
               ),
             ),
           );
@@ -1990,83 +1981,126 @@ class _PeersTabState extends State<PeersTab> {
                 ),
               ],
             ),
-            if (showSkeleton)
-              _buildPeersSkeletonList(context, s)
-            else if (showErrorCard)
-              _buildPeersErrorCard(context, s, errMsg)
-            else if (bots.isEmpty && hosts.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 48),
-                child: Semantics(
-                  liveRegion: true,
-                  child: Center(
-                    child: Text(
-                      s.t('아직 등록된 봇이 없습니다.', 'No bots registered yet.'),
-                    ),
-                  ),
-                ),
-              )
-            else if (!hasAnyVisible)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 44),
-                child: Column(
-                  children: [
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        s.t(
-                          '조건에 맞는 봇이 없습니다.',
-                          'No bots match the current filter.',
-                        ),
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: cs.onSurface.withValues(
-                            alpha: isDark ? 0.76 : 0.72,
-                          ),
-                        ),
+            AnimatedSwitcher(
+              key: const ValueKey('peers-body-switcher'),
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 150),
+              switchInCurve: Curves.easeOut,
+              switchOutCurve: Curves.easeIn,
+              layoutBuilder: (currentChild, previousChildren) => Stack(
+                alignment: Alignment.topCenter,
+                children: [
+                  ...previousChildren,
+                  ?currentChild,
+                ],
+              ),
+              child: showSkeleton
+                  ? KeyedSubtree(
+                      key: const ValueKey('peers-skeleton-branch'),
+                      child: _buildPeersSkeletonList(context, s),
+                    )
+                  : showErrorCard
+                  ? KeyedSubtree(
+                      key: const ValueKey('peers-error-branch'),
+                      child: _buildPeersErrorCard(context, s, errMsg),
+                    )
+                  : KeyedSubtree(
+                      key: const ValueKey('peers-content-branch'),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (bots.isEmpty && hosts.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 48),
+                              child: Semantics(
+                                liveRegion: true,
+                                child: Center(
+                                  child: Text(
+                                    s.t(
+                                      '아직 등록된 봇이 없습니다.',
+                                      'No bots registered yet.',
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            )
+                          else if (!hasAnyVisible)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 44),
+                              child: Column(
+                                children: [
+                                  Semantics(
+                                    liveRegion: true,
+                                    child: Text(
+                                      s.t(
+                                        '조건에 맞는 봇이 없습니다.',
+                                        'No bots match the current filter.',
+                                      ),
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: cs.onSurface.withValues(
+                                          alpha: isDark ? 0.76 : 0.72,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  OutlinedButton.icon(
+                                    key: const ValueKey(
+                                      'peers-reset-filters-btn',
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      minimumSize: const Size(48, 48),
+                                      visualDensity: VisualDensity.standard,
+                                    ),
+                                    onPressed: () {
+                                      setState(() => _metricFilter = 'total');
+                                    },
+                                    icon: const Icon(
+                                      Icons.filter_alt_off,
+                                      size: 17,
+                                    ),
+                                    label: Text(
+                                      s.t('필터 초기화', 'Reset filters'),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else if (!effectiveGroupByHost) ...[
+                            for (final bot in filteredBots)
+                              _buildPeerCard(context, s, bot),
+                          ] else ...[
+                            for (final group in hostGroups) ...[
+                              _buildHostGroupHeader(
+                                context,
+                                s,
+                                group,
+                                isCollapsed: _collapsedHostKeys.contains(
+                                  group.key,
+                                ),
+                                onToggle: () => setState(() {
+                                  if (!_collapsedHostKeys.remove(group.key)) {
+                                    _collapsedHostKeys.add(group.key);
+                                  }
+                                }),
+                              ),
+                              if (!_collapsedHostKeys.contains(group.key))
+                                for (final child in group.bots)
+                                  Padding(
+                                    padding: EdgeInsets.only(
+                                      left: group.isStandalone ? 0 : 10,
+                                    ),
+                                    child: _buildPeerCard(context, s, child),
+                                  ),
+                            ],
+                          ],
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    OutlinedButton.icon(
-                      key: const ValueKey('peers-reset-filters-btn'),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(48, 48),
-                        visualDensity: VisualDensity.standard,
-                      ),
-                      onPressed: () {
-                        setState(() => _metricFilter = 'total');
-                      },
-                      icon: const Icon(Icons.filter_alt_off, size: 17),
-                      label: Text(s.t('필터 초기화', 'Reset filters')),
-                    ),
-                  ],
-                ),
-              )
-            else if (!effectiveGroupByHost) ...[
-              for (final bot in filteredBots) _buildPeerCard(context, s, bot),
-            ] else ...[
-              for (final group in hostGroups) ...[
-                _buildHostGroupHeader(
-                  context,
-                  s,
-                  group,
-                  isCollapsed: _collapsedHostKeys.contains(group.key),
-                  onToggle: () => setState(() {
-                    if (!_collapsedHostKeys.remove(group.key)) {
-                      _collapsedHostKeys.add(group.key);
-                    }
-                  }),
-                ),
-                if (!_collapsedHostKeys.contains(group.key))
-                  for (final child in group.bots)
-                    Padding(
-                      padding: EdgeInsets.only(
-                        left: group.isStandalone ? 0 : 10,
-                      ),
-                      child: _buildPeerCard(context, s, child),
-                    ),
-              ],
-            ],
+            ),
           ],
         ),
       ),
@@ -2168,8 +2202,48 @@ class _PeersTabState extends State<PeersTab> {
     final errFg = isDark ? const Color(0xFFFDA4AF) : AppColors.roseLightText;
     final errBg = isDark ? const Color(0xFF2C131B) : const Color(0xFFFFF1F2);
     final errBorder = isDark
-        ? const Color(0xFF9F1239)
-        : const Color(0xFFFDA4AF);
+        ? const Color(0xFFFB7185)
+        : const Color(0xFFBE123C);
+    final pillBg = isDark
+        ? const Color(0xFF4C0519)
+        : const Color(0xFFFFE4E6);
+    final category = _classifyPeersError(errorMessage, controller.lastAuthGate);
+    final (IconData catIcon, String catBadge, String catCause) =
+        switch (category) {
+          _PeersErrorCategory.auth401 => (
+            Icons.key_off_rounded,
+            s.t('401 · 허브 토큰 확인 필요', '401 · Hub Token Check Needed'),
+            s.t(
+              '허브 토큰(HUB_TOKEN)이 일치하지 않거나 만료되었습니다. 인증 시트에서 토큰을 확인해 주세요.',
+              'Your hub token (HUB_TOKEN) is missing, invalid, or expired. Verify it in the Auth Sheet.',
+            ),
+          ),
+          _PeersErrorCategory.cloudflare403 => (
+            Icons.shield_outlined,
+            s.t('403 · Cloudflare Access 인증 필요', '403 · Cloudflare Access Sign-In'),
+            s.t(
+              'Cloudflare Access 또는 프록시 세션이 차단되었거나 만료되었습니다. 인증 시트에서 다시 로그인해 주세요.',
+              'Cloudflare Access or proxy session was blocked or expired. Sign in again via the Auth Sheet.',
+            ),
+          ),
+          _PeersErrorCategory.networkTimeout => (
+            Icons.wifi_off_rounded,
+            s.t('네트워크 · 연결 시간 초과', 'Network · Connection Timeout'),
+            s.t(
+              '허브 주소·Tailscale·방화벽 또는 허브 서버 실행 상태를 확인한 뒤 다시 시도해 주세요.',
+              'Check the hub URL, Tailscale/VPN, firewall, or hub process status, then retry.',
+            ),
+          ),
+          _PeersErrorCategory.generic => (
+            Icons.error_outline_rounded,
+            s.t('허브 연결 오류', 'Hub Connection Error'),
+            s.t(
+              '허브 응답을 받지 못했습니다. 다시 시도하거나 인증 시트에서 연결 설정을 점검해 주세요.',
+              'Could not reach the hub. Retry or review credentials in the Auth Sheet.',
+            ),
+          ),
+        };
+    final activeHub = controller.activeHub;
 
     return Padding(
       padding: const EdgeInsets.only(top: 12),
@@ -2180,7 +2254,7 @@ class _PeersTabState extends State<PeersTab> {
           color: errBg,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadius.lg),
-            side: BorderSide(color: errBorder),
+            side: BorderSide(color: errBorder.withValues(alpha: 0.65)),
           ),
           child: Padding(
             padding: const EdgeInsets.all(16),
@@ -2190,7 +2264,7 @@ class _PeersTabState extends State<PeersTab> {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.error_outline_rounded, size: 22, color: errFg),
+                    Icon(catIcon, size: 22, color: errFg),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
@@ -2208,12 +2282,46 @@ class _PeersTabState extends State<PeersTab> {
                             ),
                           ),
                           const SizedBox(height: 6),
+                          Container(
+                            key: const ValueKey('peers-error-category-badge'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: pillBg,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: errBorder.withValues(alpha: 0.55),
+                              ),
+                            ),
+                            child: Text(
+                              catBadge,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: errFg,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
                           Text(
-                            errorMessage,
+                            catCause,
+                            key: const ValueKey('peers-error-category-guidance'),
                             style: TextStyle(
                               fontSize: 12.5,
                               height: 1.4,
-                              color: cs.onSurface.withValues(alpha: 0.88),
+                              fontWeight: FontWeight.w500,
+                              color: cs.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            errorMessage,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.35,
+                              color: cs.onSurface.withValues(alpha: 0.78),
                             ),
                           ),
                         ],
@@ -2222,19 +2330,44 @@ class _PeersTabState extends State<PeersTab> {
                   ],
                 ),
                 const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    key: const ValueKey('peers-error-retry-btn'),
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      visualDensity: VisualDensity.standard,
-                      tapTargetSize: MaterialTapTargetSize.padded,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton.icon(
+                      key: const ValueKey('peers-error-retry-btn'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        visualDensity: VisualDensity.standard,
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                      ),
+                      onPressed: () => unawaited(controller.refresh()),
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: Text(s.t('다시 시도', 'Retry')),
                     ),
-                    onPressed: () => unawaited(controller.refresh()),
-                    icon: const Icon(Icons.refresh_rounded, size: 18),
-                    label: Text(s.t('다시 시도', 'Retry')),
-                  ),
+                    OutlinedButton.icon(
+                      key: const ValueKey('peers-error-auth-sheet-btn'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        visualDensity: VisualDensity.standard,
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                        foregroundColor: errFg,
+                        side: BorderSide(color: errBorder),
+                      ),
+                      onPressed: activeHub == null
+                          ? null
+                          : () => unawaited(
+                              showHubAuthSheet(
+                                context,
+                                controller,
+                                activeHub,
+                                detectedGate: controller.lastAuthGate,
+                              ),
+                            ),
+                      icon: const Icon(Icons.lock_open_rounded, size: 18),
+                      label: Text(s.t('인증 시트 열기', 'Open Auth Sheet')),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -3895,157 +4028,224 @@ class _AddBotSheetState extends State<_AddBotSheet> {
     final s = widget.s;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final errorColor = theme.colorScheme.error;
+    final errorColor = isDark ? const Color(0xFFFDA4AF) : AppColors.roseLightText;
     final mutedColor = theme.colorScheme.onSurface.withValues(alpha: 0.72);
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+    final calloutBg = isDark
+        ? AppColors.darkCard
+        : const Color(0xFFF0FDFA);
+    final calloutBorder = isDark
+        ? AppColors.primaryBorder
+        : const Color(0xFF0F766E).withValues(alpha: 0.45);
+    final badgeBg = isDark
+        ? AppColors.livePillBg
+        : const Color(0xFFCCFBF1);
+    final badgeFg = isDark
+        ? AppColors.livePillText
+        : const Color(0xFF0A4F48);
+    final secondaryFg = isDark
+        ? AppColors.darkSoft
+        : AppColors.slateLightText;
+
+    return AppSheetSafeArea(
+      padding: const EdgeInsets.all(20),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                s.t('새 봇 추가', 'Add New Bot'),
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const ValueKey('add-bot-alias-field'),
+              controller: _aliasCtrl,
+              enabled: !_submitting,
+              textInputAction: TextInputAction.next,
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              decoration: InputDecoration(
+                labelText: s.t('봇 이름 (한글 가능)', 'Bot Name'),
+                hintText: s.t(
+                  '예: 피클, 부이, 뮤즈, 맥비서',
+                  'e.g. Pickle, Bui, Muse, Mac Assistant',
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('add-bot-summary-field'),
+              controller: _summaryCtrl,
+              enabled: !_submitting,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _submitting ? null : _submit(),
+              decoration: InputDecoration(
+                labelText: s.t('역할 요약 (선택)', 'Summary (Optional)'),
+                hintText: s.t(
+                  '예: 리서치·일정 정리 봇',
+                  'e.g. Research & scheduling bot',
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
               children: [
-                Semantics(
-                  header: true,
-                  child: Text(
-                    s.t('새 봇 추가', 'Add New Bot'),
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  key: const ValueKey('add-bot-alias-field'),
-                  controller: _aliasCtrl,
-                  enabled: !_submitting,
-                  textInputAction: TextInputAction.next,
-                  onChanged: (_) {
-                    if (_error != null) setState(() => _error = null);
-                  },
-                  decoration: InputDecoration(
-                    labelText: s.t('봇 이름 (한글 가능)', 'Bot Name'),
-                    hintText: s.t(
-                      '예: 피클, 부이, 뮤즈, 맥비서',
-                      'e.g. Pickle, Bui, Muse, Mac Assistant',
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  key: const ValueKey('add-bot-summary-field'),
-                  controller: _summaryCtrl,
-                  enabled: !_submitting,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => _submitting ? null : _submit(),
-                  decoration: InputDecoration(
-                    labelText: s.t('역할 요약 (선택)', 'Summary (Optional)'),
-                    hintText: s.t(
-                      '예: 리서치·일정 정리 봇',
-                      'e.g. Research & scheduling bot',
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    for (final entry in _botTypes.entries)
-                      ChoiceChip(
-                        key: ValueKey('add-bot-type-chip-${entry.key}'),
-                        label: entry.key == 'cli'
-                            ? Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    s.t(entry.value[0], entry.value[1]),
-                                    softWrap: true,
-                                  ),
-                                  Text(
-                                    s.t(
-                                      'OpenBot · Hermes · CLI',
-                                      'OpenBot · Hermes · CLI',
-                                    ),
-                                    style: TextStyle(
-                                      fontSize: 10.5,
-                                      color: mutedColor,
-                                    ),
-                                  ),
-                                ],
-                              )
-                            : Text(s.t(entry.value[0], entry.value[1])),
-                        selected: _role == entry.key,
-                        onSelected: _submitting
-                            ? null
-                            : (_) => setState(() => _role = entry.key),
-                      ),
-                  ],
-                ),
-                if (_role == 'cli') ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    key: const ValueKey('add-bot-host-explainer'),
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isDark ? AppColors.darkPanel : AppColors.lightBg,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: isDark
-                            ? AppColors.darkBorder
-                            : AppColors.lightBorder,
-                      ),
-                    ),
-                    child: Text(
-                      s.t(
-                        '호스트(내 PC·서버)는 대상 기기에서 peers connect를 실행하면 자동 등록되며, 하위 봇들이 그 아래 연결됩니다. 별도 호스트 추가 폼은 필요 없습니다.',
-                        'A Host (PC/Server) registers automatically when you run peers connect on that machine; child bots attach underneath it. No separate Add Host form is needed.',
-                      ),
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.4,
-                        color: theme.colorScheme.onSurface,
-                      ),
-                    ),
-                  ),
-                ],
-                if (_error != null) ...[
-                  const SizedBox(height: 10),
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      _error!,
-                      style: TextStyle(fontSize: 12.5, color: errorColor),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    key: const ValueKey('add-bot-submit-btn'),
-                    onPressed: _submitting ? null : _submit,
-                    child: _submitting
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                for (final entry in _botTypes.entries)
+                  ChoiceChip(
+                    key: ValueKey('add-bot-type-chip-${entry.key}'),
+                    label: entry.key == 'cli'
+                        ? Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                s.t(entry.value[0], entry.value[1]),
+                                softWrap: true,
+                              ),
+                              Text(
+                                s.t(
+                                  'OpenBot · Hermes · CLI',
+                                  'OpenBot · Hermes · CLI',
+                                ),
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: mutedColor,
+                                ),
+                              ),
+                            ],
                           )
-                        : Text(s.t('등록하고 연결 방법 보기', 'Register & Connect')),
+                        : Text(s.t(entry.value[0], entry.value[1])),
+                    selected: _role == entry.key,
+                    onSelected: _submitting
+                        ? null
+                        : (_) => setState(() => _role = entry.key),
                   ),
-                ),
               ],
             ),
-          ),
+            if (_role == 'cli') ...[
+              const SizedBox(height: 10),
+              Container(
+                key: const ValueKey('add-bot-host-explainer'),
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: calloutBg,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: calloutBorder),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: badgeBg,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(
+                        Icons.dns_rounded,
+                        size: 17,
+                        color: badgeFg,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            key: const ValueKey('add-bot-auto-host-badge'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: badgeBg,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              s.t('호스트 자동 등록', 'Auto-Host Registration'),
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: badgeFg,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            s.t(
+                              '별도 호스트 등록 없이 peers connect로 자동 연결',
+                              'No Add-Host form needed — peers connect registers your host',
+                            ),
+                            style: TextStyle(
+                              fontSize: 12.2,
+                              height: 1.35,
+                              fontWeight: FontWeight.w600,
+                              color: theme.colorScheme.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            s.t(
+                              '하위 OpenBot · Hermes · CLI 봇이 해당 PC·서버 아래 자동으로 묶입니다.',
+                              'Child OpenBot · Hermes · CLI bots attach automatically under that machine.',
+                            ),
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.35,
+                              color: secondaryFg,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  _error!,
+                  style: TextStyle(fontSize: 12.5, color: errorColor),
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                key: const ValueKey('add-bot-submit-btn'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  visualDensity: VisualDensity.standard,
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                ),
+                onPressed: _submitting ? null : _submit,
+                child: _submitting
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(s.t('등록하고 연결 방법 보기', 'Register & Connect')),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -5199,6 +5399,272 @@ class _HostCliDaemonSheetState extends State<_HostCliDaemonSheet> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Dedicated StatefulWidget owning the 12-second hub-token auto-remask timer
+/// for the PC/server launcher command inside the Connect modal sheet.
+///
+/// The timer starts ONLY when the user explicitly toggles
+/// `connect-pc-include-token-switch` from OFF -> ON (or taps "Show again"),
+/// and is ALWAYS cancelled in [dispose] so closing the sheet never leaks a
+/// pending timer or invokes `setState` after unmount.
+class _ConnectPcCommandSection extends StatefulWidget {
+  const _ConnectPcCommandSection({
+    required this.s,
+    required this.controller,
+    required this.selectedCli,
+    required this.peerLabel,
+    required this.hasToken,
+    required this.initialIncludeToken,
+    required this.onIncludeTokenChanged,
+    required this.onCopyCommand,
+  });
+
+  final AppStrings s;
+  final HubController controller;
+  final String selectedCli;
+  final String peerLabel;
+  final bool hasToken;
+  final bool initialIncludeToken;
+  final ValueChanged<bool> onIncludeTokenChanged;
+  final ValueChanged<String> onCopyCommand;
+
+  @override
+  State<_ConnectPcCommandSection> createState() =>
+      _ConnectPcCommandSectionState();
+}
+
+class _ConnectPcCommandSectionState extends State<_ConnectPcCommandSection> {
+  static const Duration _kAutoRemaskDuration = Duration(seconds: 12);
+
+  late bool _includeHubToken;
+  bool _autoRemasked = false;
+  Timer? _remaskTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _includeHubToken = widget.initialIncludeToken;
+  }
+
+  @override
+  void dispose() {
+    _remaskTimer?.cancel();
+    _remaskTimer = null;
+    super.dispose();
+  }
+
+  void _startRemaskTimer() {
+    _remaskTimer?.cancel();
+    _remaskTimer = Timer(_kAutoRemaskDuration, () {
+      if (!mounted) return;
+      setState(() {
+        _includeHubToken = false;
+        _autoRemasked = true;
+      });
+      widget.onIncludeTokenChanged(false);
+    });
+  }
+
+  void _handleTokenSwitchChanged(bool next) {
+    final wasOff = !_includeHubToken;
+    if (!next) {
+      _remaskTimer?.cancel();
+      _remaskTimer = null;
+      setState(() {
+        _includeHubToken = false;
+        _autoRemasked = false;
+      });
+      widget.onIncludeTokenChanged(false);
+      return;
+    }
+    if (wasOff) {
+      _startRemaskTimer();
+    }
+    setState(() {
+      _includeHubToken = true;
+      _autoRemasked = false;
+    });
+    widget.onIncludeTokenChanged(true);
+  }
+
+  void _revealTokenAgain() {
+    _startRemaskTimer();
+    setState(() {
+      _includeHubToken = true;
+      _autoRemasked = false;
+    });
+    widget.onIncludeTokenChanged(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final monoAccent = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final subtleFg = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+    final remaskBg = isDark
+        ? const Color(0xFF1A2436)
+        : const Color(0xFFF1F5F9);
+    final remaskBorder = isDark
+        ? AppColors.darkBorder
+        : AppColors.lightBorder;
+    final timerActive = _includeHubToken && (_remaskTimer?.isActive ?? false);
+
+    final cliLauncher = widget.controller.buildPcLauncherCommand(
+      cli: widget.selectedCli,
+      peerLabel: widget.peerLabel,
+      includeToken: _includeHubToken,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (widget.hasToken)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _includeHubToken
+                            ? s.t('허브 토큰 자동 포함', 'Include hub token')
+                            : s.t(
+                                '허브 토큰 자동 포함 (<YOUR_HUB_TOKEN> 표시)',
+                                'Include hub token (using <YOUR_HUB_TOKEN>)',
+                              ),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (timerActive)
+                        Text(
+                          s.t(
+                            '보안을 위해 12초 후 자동 마스킹됩니다.',
+                            'Auto-masks after 12s for safety.',
+                          ),
+                          style: TextStyle(fontSize: 11, color: subtleFg),
+                        ),
+                    ],
+                  ),
+                ),
+                Switch(
+                  key: const ValueKey('connect-pc-include-token-switch'),
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
+                  value: _includeHubToken,
+                  onChanged: _handleTokenSwitchChanged,
+                ),
+              ],
+            ),
+          ),
+        if (widget.hasToken && _autoRemasked) ...[
+          Semantics(
+            liveRegion: true,
+            child: Container(
+              key: const ValueKey('connect-pc-remask-notice'),
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: remaskBg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: remaskBorder),
+              ),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                alignment: WrapAlignment.spaceBetween,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.visibility_off_outlined,
+                        size: 16,
+                        color: subtleFg,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          s.t(
+                            '12초가 지나 허브 토큰을 자동 마스킹했습니다.',
+                            'Hub token auto-masked after 12s.',
+                          ),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                            color: theme.colorScheme.onSurface,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  OutlinedButton.icon(
+                    key: const ValueKey('connect-pc-remask-reveal-btn'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      visualDensity: VisualDensity.standard,
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                      foregroundColor: monoAccent,
+                      side: BorderSide(color: monoAccent),
+                    ),
+                    onPressed: _revealTokenAgain,
+                    icon: const Icon(Icons.visibility_outlined, size: 16),
+                    label: Text(s.t('다시 표시', 'Show again')),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(maxHeight: 96),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            color: isDark ? AppColors.darkPanel : AppColors.lightBg,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+            ),
+          ),
+          child: SingleChildScrollView(
+            child: SelectableText(
+              cliLauncher,
+              key: const ValueKey('connect-cli-bot-command'),
+              style: TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 10.5,
+                height: 1.35,
+                color: monoAccent,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 6),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            key: const ValueKey('connect-cli-bot-copy-btn'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              visualDensity: VisualDensity.standard,
+              tapTargetSize: MaterialTapTargetSize.padded,
+            ),
+            onPressed: () => widget.onCopyCommand(cliLauncher),
+            icon: const Icon(Icons.copy, size: 16),
+            label: Text(s.t('실행 명령 복사', 'Copy launcher command')),
+          ),
+        ),
+      ],
     );
   }
 }
