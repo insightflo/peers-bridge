@@ -1808,6 +1808,7 @@ interface Message {
   sent_at: string;
   delivered: boolean;
   replied_at?: string | null;
+  unanswered_cleared_at?: string | null;
 }
 
 interface RegisterRequest {
@@ -2019,7 +2020,16 @@ if (!hasColumn("messages", "replied_at")) {
   db.run("ALTER TABLE messages ADD COLUMN replied_at TEXT");
   db.run("UPDATE messages SET replied_at = sent_at WHERE delivered = 1");
 }
-db.run("CREATE INDEX IF NOT EXISTS idx_messages_unanswered ON messages(to_id, sent_at) WHERE delivered = 1 AND replied_at IS NULL");
+if (!hasColumn("messages", "unanswered_cleared_at")) {
+  db.run("ALTER TABLE messages ADD COLUMN unanswered_cleared_at TEXT");
+}
+const unansweredIdxRow = db.query(
+  "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'idx_messages_unanswered'",
+).get() as { sql: string | null } | null;
+if (unansweredIdxRow && (!unansweredIdxRow.sql || !unansweredIdxRow.sql.includes("unanswered_cleared_at"))) {
+  db.run("DROP INDEX IF EXISTS idx_messages_unanswered");
+}
+db.run("CREATE INDEX IF NOT EXISTS idx_messages_unanswered ON messages(to_id, sent_at) WHERE delivered = 1 AND replied_at IS NULL AND unanswered_cleared_at IS NULL");
 db.run("UPDATE messages SET delivered = 1 WHERE delivered = 0 AND replied_at IS NOT NULL");
 for (const [column, definition] of [
   ["kind", "TEXT NOT NULL DEFAULT 'peer'"],
@@ -3108,6 +3118,7 @@ function handleDecideHumanApproval(id: number, body: Record<string, unknown>, re
     [],
     `direct:${approval.requester_id}`,
     approval.relay_message_id,
+    decidedAt,
   );
   notifyMessage(approval.requester_id, replyId);
   return Response.json({ ok: true, approval, message_id: replyId });
@@ -3758,8 +3769,8 @@ const selectPeersByGitRoot = db.prepare(`
 `);
 
 const insertMessage = db.prepare(`
-  INSERT INTO messages (from_id, to_id, text, sent_at, delivered, from_alias, from_kind, attachments, room_id, reply_to_id)
-  VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
+  INSERT INTO messages (from_id, to_id, text, sent_at, delivered, from_alias, from_kind, attachments, room_id, reply_to_id, unanswered_cleared_at)
+  VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
 `);
 
 const insertAttachment = db.prepare(`
@@ -3918,11 +3929,11 @@ function toMessage(row: MessageRow): MessageWithAttachments {
 
 function insertMessageRow(fromId: string, toId: string, text: string, fromAlias: string | null,
   fromKind: string, attachments: AttachmentRef[], roomId: string | null = null,
-  replyToId: number | null = null): number {
+  replyToId: number | null = null, unansweredClearedAt: string | null = null): number {
   const normalizedText = normalizeLiteralNewlines(text);
   const now = new Date().toISOString();
   const inserted = insertMessage.run(fromId, toId, normalizedText, now, fromAlias, fromKind,
-    attachments.length ? JSON.stringify(attachments) : null, roomId, replyToId);
+    attachments.length ? JSON.stringify(attachments) : null, roomId, replyToId, unansweredClearedAt);
   const messageId = Number(inserted.lastInsertRowid);
   if (fromKind !== "system") {
     if (replyToId != null) {
@@ -6233,6 +6244,117 @@ function handleAckMessages(body: Record<string, unknown>): { ok: true; acked: nu
   return { ok: true, acked: ackedIds.length, ids: ackedIds };
 }
 
+function handleClearUnanswered(body: Record<string, unknown>): Response {
+  const ids: number[] = [];
+  if (body.ids !== undefined && body.ids !== null) {
+    if (!Array.isArray(body.ids)) {
+      throw new RequestValidationError("ids must be an array of message IDs");
+    }
+    if (body.ids.length > 500) {
+      throw new RequestValidationError("ids must contain at most 500 message IDs");
+    }
+    const seen = new Set<number>();
+    for (const rawId of body.ids) {
+      if (!Number.isInteger(rawId) || Number(rawId) <= 0) {
+        throw new RequestValidationError("each message id must be a positive integer");
+      }
+      const id = Number(rawId);
+      if (!seen.has(id)) {
+        seen.add(id);
+        ids.push(id);
+      }
+    }
+  }
+
+  let peerId = "";
+  if (body.peer_id !== undefined && body.peer_id !== null) {
+    if (typeof body.peer_id !== "string") {
+      throw new RequestValidationError("peer_id must be a string");
+    }
+    const rawPeerId = body.peer_id.trim();
+    if (rawPeerId) {
+      const resolved = resolvePeer(rawPeerId) ?? getPeer(rawPeerId);
+      peerId = resolved?.id ?? rawPeerId;
+    }
+  }
+
+  const roomId = normalizeRoomId(body.room_id);
+
+  if (body.all !== undefined && body.all !== null && typeof body.all !== "boolean") {
+    throw new RequestValidationError("all must be a boolean");
+  }
+  const clearAll = body.all === true;
+
+  if (!clearAll && ids.length === 0 && !peerId && !roomId) {
+    return Response.json({ ok: false, error: "scope_required" }, { status: 400 });
+  }
+
+  const whereParts: string[] = [
+    "replied_at IS NULL",
+    "unanswered_cleared_at IS NULL",
+  ];
+  const params: (string | number)[] = [];
+
+  if (ids.length > 0) {
+    whereParts.push(`id IN (${ids.map(() => "?").join(", ")})`);
+    params.push(...ids);
+  }
+
+  if (peerId) {
+    whereParts.push("to_id = ?");
+    params.push(peerId);
+  }
+
+  if (roomId) {
+    if (roomId.startsWith("direct:")) {
+      const rawDirectId = roomId.slice("direct:".length).trim();
+      const resolvedDirect = rawDirectId ? (resolvePeer(rawDirectId) ?? getPeer(rawDirectId)) : null;
+      const directPeerId = resolvedDirect?.id ?? rawDirectId;
+      if (directPeerId) {
+        const canonicalDirectRoom = `direct:${directPeerId}`;
+        if (canonicalDirectRoom !== roomId) {
+          whereParts.push(
+            "(COALESCE(room_id, '') = ? OR COALESCE(room_id, '') = ? OR (to_id = ? AND (COALESCE(room_id, '') = '' OR room_id = ?)))",
+          );
+          params.push(roomId, canonicalDirectRoom, directPeerId, canonicalDirectRoom);
+        } else {
+          whereParts.push(
+            "(COALESCE(room_id, '') = ? OR (to_id = ? AND (COALESCE(room_id, '') = '' OR room_id = ?)))",
+          );
+          params.push(roomId, directPeerId, canonicalDirectRoom);
+        }
+      } else {
+        whereParts.push("COALESCE(room_id, '') = ?");
+        params.push(roomId);
+      }
+    } else if (roomId.startsWith("peer:")) {
+      const parts = roomId.slice("peer:".length).split(":").map((s) => s.trim()).filter(Boolean);
+      if (parts.length === 2 && parts[0] !== parts[1]) {
+        const revRoom = `peer:${parts[1]}:${parts[0]}`;
+        whereParts.push("(COALESCE(room_id, '') = ? OR COALESCE(room_id, '') = ?)");
+        params.push(roomId, revRoom);
+      } else {
+        whereParts.push("COALESCE(room_id, '') = ?");
+        params.push(roomId);
+      }
+    } else {
+      whereParts.push("COALESCE(room_id, '') = ?");
+      params.push(roomId);
+    }
+  }
+
+  const now = new Date().toISOString();
+  const res = db.run(
+    `UPDATE messages SET unanswered_cleared_at = ? WHERE ${whereParts.join(" AND ")}`,
+    [now, ...params],
+  );
+  const cleared = Number(res.changes) || 0;
+  if (cleared > 0) {
+    broadcastSnapshot();
+  }
+  return Response.json({ ok: true, cleared, cleared_at: now });
+}
+
 function handleUnregister(body: { id: string; bridge_mode?: string }): void {
   const peer = getPeer(body.id);
   if (peer) {
@@ -6273,7 +6395,7 @@ function unansweredStatsByPeer(): Map<string, { count: number; oldest: string | 
   const rows = db.query(
     `SELECT to_id, COUNT(*) AS cnt, MIN(sent_at) AS oldest
      FROM messages
-     WHERE delivered = 1 AND replied_at IS NULL
+     WHERE delivered = 1 AND replied_at IS NULL AND unanswered_cleared_at IS NULL
        AND COALESCE(from_kind, '') != 'system'
        AND NOT (
          COALESCE(room_id, '') GLOB 'peer:*'
@@ -6408,7 +6530,7 @@ function dashboardPeers() {
 }
 
 const messageProjection = `SELECT m.id, m.from_id, m.from_alias, m.from_kind,
-  m.to_id, p.alias AS to_alias, m.text, m.sent_at, m.delivered, m.replied_at, m.attachments, m.room_id,
+  m.to_id, p.alias AS to_alias, m.text, m.sent_at, m.delivered, m.replied_at, m.unanswered_cleared_at, m.attachments, m.room_id,
   m.reply_to_id, r.from_id AS reply_to_from_id, COALESCE(rp.alias, r.from_alias) AS reply_to_alias,
   SUBSTR(r.text, 1, 200) AS reply_to_text
   FROM messages m
@@ -10630,7 +10752,8 @@ async function route(req: Request, url: URL): Promise<Response> {
     ((method === "GET" || method === "POST") && path === "/approvals") ||
     (method === "POST" && /^\/peers\/[^/]+\/interrupt$/.test(path)) ||
     (method === "GET" && path === "/tasks") ||
-    (method === "POST" && path === "/ack-messages")
+    (method === "POST" && path === "/ack-messages") ||
+    (method === "POST" && path === "/messages/clear-unanswered")
   ) ? path : null;
   if (clientDirectAlias) {
     if (path === "/bundle/manifest" || path.startsWith("/bundle/")) {
@@ -10641,6 +10764,8 @@ async function route(req: Request, url: URL): Promise<Response> {
       path = "/api/tasks";
     } else if (path === "/ack-messages") {
       path = "/api/ack-messages";
+    } else if (path === "/messages/clear-unanswered") {
+      path = "/api/messages/clear-unanswered";
     } else if (path.startsWith("/peers/")) {
       path = `/api/peers/${path.slice("/peers/".length)}`;
     }
@@ -11412,6 +11537,8 @@ async function route(req: Request, url: URL): Promise<Response> {
           if (marked) broadcastSnapshot();
           return Response.json({ ok: true, marked });
         }
+        case "/api/messages/clear-unanswered":
+          return handleClearUnanswered(body);
         case "/api/voice/token":
           return mintLiveKitSttToken(body);
         case "/api/voice/call/token":
