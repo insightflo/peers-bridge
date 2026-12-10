@@ -7001,6 +7001,7 @@ function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Reco
     ``,
     `## 에스컬레이션 규칙`,
     `- 다른 봇 지시나 작업을 보안·승인 사유로 보류하거나 대표님(CEO) 결정이 필요하면, 자체 채팅창에만 묻지 말고 반드시 \`peers_api.py notify\` 또는 \`peers_api.py send ${ceoPeerId}\`로 \`[선택지]\`를 포함해 대표님(CEO, peer_id: ${ceoPeerId})에게 에스컬레이션해 줘(예: \`python3 ~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py notify "<사유와 [선택지]>"\`).`,
+    `- [필수] 승인/확인 요청 및 완료 보고는 반드시 peers-bridge 대화방으로 보낼 것. 자체 채팅창이나 로컬 UI에만 남기지 말 것.`,
     ``,
     `## 금지`,
     `- 토큰 값을 채팅·로그·env 파일(리터럴 토큰 파일)에 출력하거나 저장하지 마.`,

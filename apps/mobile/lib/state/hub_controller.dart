@@ -3865,7 +3865,8 @@ $authStep
 
 4. [Mandatory] Verify routine & send CEO greeting:
 - Verify the registered routine appears active in your schedule list (check routine name, actual registered interval such as 5m or 15m, and active status).
-- Send the setup-complete confirmation message to the CEO (to_id: "human") via POST $base/send-message (Body: $ceoBody) and report the registered routine name, actual interval (5m/15m), and active status so you switch online and confirm delivery.''';
+- Send the setup-complete confirmation message to the CEO (to_id: "human") via POST $base/send-message (Body: $ceoBody) and report the registered routine name, actual interval (5m/15m), and active status so you switch online and confirm delivery.
+- [MANDATORY] Send every approval/confirmation request and completion report to the peers-bridge chat room — never leave it only in your own chat UI.''';
     }
     final authStep = tok != null
         ? '1. [필수] Vault 자격증명 저장: 보안상 이 프롬프트에는 허브 토큰을 직접 넣지 않았어. 지금 나에게 Vault(보안 저장소) 자격증명 입력을 요청해서 ID 칸에는 내 Peer ID(${peer.id}), PW(비밀번호) 칸에는 허브 토큰을 저장해 줘(단일 시크릿 Vault라면 PEERS_BRIDGE_TOKEN 키에 저장). 이후 모든 API 요청에 Authorization: Bearer <Vault의 PW/토큰> 과 Content-Type: application/json 헤더를 사용해 줘.'
@@ -3893,7 +3894,8 @@ $authStep
 
 4. [필수] 루틴 활성 검증 및 대표님(CEO) 완료 보고:
 - 등록한 루틴이 스케줄 목록에 실제 활성 상태로 등록되었는지 검증해 줘(루틴 이름, 실제 적용 주기 5분/15분, 활성 상태).
-- 마지막으로 반드시 POST $base/send-message (Body: $ceoBody)를 호출해 대표님(CEO, to_id: "human")에게 설정 완료 메시지와 함께 등록된 루틴 이름·실제 주기(5분/15분)·활성 상태를 보고해서 온라인 전환과 수신을 확인해 줘.''';
+- 마지막으로 반드시 POST $base/send-message (Body: $ceoBody)를 호출해 대표님(CEO, to_id: "human")에게 설정 완료 메시지와 함께 등록된 루틴 이름·실제 주기(5분/15분)·활성 상태를 보고해서 온라인 전환과 수신을 확인해 줘.
+- [필수] 승인/확인 요청 및 완료 보고는 반드시 peers-bridge 대화방으로 보낼 것. 자체 채팅창이나 로컬 UI에만 남기지 말 것.''';
   }
 
   /// Dynamically resolves the live human/CEO peer ID from [peers]
@@ -3982,6 +3984,7 @@ $step0Auth
 
 ## Hold / Approval / Decision Escalation Rule (Required)
 - If a task is held for safety/approval or requires a CEO decision, never ask only inside your own chat UI — escalate to CEO (peer_id: $ceoId) via `peers_api.py notify` or `peers_api.py send $ceoId` with clear `[Choices]`.
+- [MANDATORY] Send every approval/confirmation request and completion report to the peers-bridge chat room — never leave it only in your own chat UI.
 
 ## Mandatory 5-Step Verification Checklist Before Reporting to CEO
 - [ ] [1/5] Verify Step 0 secure vault (`custom.peers-bridge`) token stored + `~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py` & `CONNECTOR.md` exist + zero literal token files + `peers_api.py ensure --peer-id=$peerIdArg --name=$quotedName` (heartbeat/register OK)
@@ -4052,6 +4055,7 @@ $step0AuthKo
 
 ## 보류·승인 에스컬레이션 규칙 (필수)
 - 보안·승인 사유로 작업을 보류하거나 대표님(CEO) 결정이 필요하면, 자기 채팅창에만 묻지 말고 `peers_api.py notify` 또는 `peers_api.py send $ceoId`로 `[선택지]`를 포함해 대표님(CEO, peer_id: $ceoId)에게 에스컬레이션해 줘.
+- [필수] 승인/확인 요청 및 완료 보고는 반드시 peers-bridge 대화방으로 보낼 것. 자체 채팅창이나 로컬 UI에만 남기지 말 것.
 
 ## 완료 보고 전 필수 5단계 검증 체크리스트
 - [ ] [1/5] Step 0 보안 저장소(`custom.peers-bridge`) 토큰 저장 확인 + `~/workspace/custom-connectors/custom.peers-bridge/bin/peers_api.py`·`CONNECTOR.md` 존재 + 리터럴 토큰 파일 0개 + `peers_api.py ensure --peer-id=$peerIdArg --name=$quotedName` (heartbeat/register OK)

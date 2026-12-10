@@ -290,6 +290,12 @@ void main() {
       expect(prompt, contains('room_id'));
       expect(prompt, contains('reply_to_id'));
       expect(prompt, contains('5분/15분'));
+      expect(
+        prompt,
+        contains(
+          '- [필수] 승인/확인 요청 및 완료 보고는 반드시 peers-bridge 대화방으로 보낼 것. 자체 채팅창이나 로컬 UI에만 남기지 말 것.',
+        ),
+      );
       expect(prompt, isNot(contains('strong-secret-99')));
       expect(prompt, isNot(contains('Bearer <HUB_TOKEN>')));
       expect(
@@ -484,6 +490,12 @@ void main() {
       expect(prompt, contains('완료 보고 전 필수 5단계 검증 체크리스트'));
       expect(prompt, contains('자기 채팅창에만 묻지 말고'));
       expect(prompt, contains('[선택지]'));
+      expect(
+        prompt,
+        contains(
+          '- [필수] 승인/확인 요청 및 완료 보고는 반드시 peers-bridge 대화방으로 보낼 것. 자체 채팅창이나 로컬 UI에만 남기지 말 것.',
+        ),
+      );
       expect(prompt, isNot(contains('install.sh')));
       expect(prompt, isNot(contains('peers_client.py listen --exec')));
       expect(prompt, isNot(contains('~/.peers-bridge/hub.env')));
@@ -1206,6 +1218,12 @@ void main() {
       expect(appbotPrompt, contains('room_id'));
       expect(appbotPrompt, contains('reply_to_id'));
       expect(appbotPrompt, contains('5m/15m'));
+      expect(
+        appbotPrompt,
+        contains(
+          '- [MANDATORY] Send every approval/confirmation request and completion report to the peers-bridge chat room — never leave it only in your own chat UI.',
+        ),
+      );
       expect(appbotPrompt, isNot(contains('strong-secret-99')));
       expect(RegExp(r'[\uac00-\ud7a3]').hasMatch(appbotPrompt), isFalse);
 
@@ -1265,6 +1283,12 @@ void main() {
       expect(
         cloudPrompt,
         contains('escalate to CEO (peer_id: operator)'),
+      );
+      expect(
+        cloudPrompt,
+        contains(
+          '- [MANDATORY] Send every approval/confirmation request and completion report to the peers-bridge chat room — never leave it only in your own chat UI.',
+        ),
       );
       expect(
         cloudPrompt,

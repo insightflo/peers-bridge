@@ -203,6 +203,10 @@ console.log(JSON.stringify({{
                     self.assertIn("30s heartbeat", prompt)
                     self.assertIn("Do NOT create a 30m fallback `peers-bridge-inbox` cron", prompt)
                     self.assertIn("4-element SSE", prompt)
+                    self.assertIn(
+                        "- [MANDATORY] Send every approval/confirmation request and completion report to the peers-bridge chat room — never leave it only in your own chat UI.",
+                        prompt,
+                    )
                 else:
                     self.assertIn("0. 토큰 (가장 먼저 — 보안 저장소 설정)", prompt)
                     self.assertIn("1초, 2초, 4초", prompt)
@@ -210,6 +214,10 @@ console.log(JSON.stringify({{
                     self.assertIn("30초 heartbeat", prompt)
                     self.assertIn("30분 폴백 inbox 크론(`peers-bridge-inbox` 크론)은 만들지 않는다", prompt)
                     self.assertIn("4요소 SSE", prompt)
+                    self.assertIn(
+                        "- [필수] 승인/확인 요청 및 완료 보고는 반드시 peers-bridge 대화방으로 보낼 것. 자체 채팅창이나 로컬 UI에만 남기지 말 것.",
+                        prompt,
+                    )
 
                 step1_line = next((line for line in prompt.splitlines() if "[1/5]" in line), "")
                 self.assertIn("ensure --peer-id=muse-1", step1_line)
@@ -252,6 +260,10 @@ console.log(JSON.stringify({{
         self.assertIn("15분", ko_p)
         self.assertIn("활성", ko_p)
         self.assertIn('to_id: "human"', ko_p)
+        self.assertIn(
+            "- [필수] 승인/확인 요청 및 완료 보고는 반드시 peers-bridge 대화방으로 보낼 것. 자체 채팅창이나 로컬 UI에만 남기지 말 것.",
+            ko_p,
+        )
 
         # EN mandatory independent step + pre-completion gate
         self.assertNotIn("super-secret-tok123", en_p)
@@ -265,6 +277,10 @@ console.log(JSON.stringify({{
         self.assertIn("5m/15m", en_p)
         self.assertIn("active status", en_p)
         self.assertIn('to_id: "human"', en_p)
+        self.assertIn(
+            "- [MANDATORY] Send every approval/confirmation request and completion report to the peers-bridge chat room — never leave it only in your own chat UI.",
+            en_p,
+        )
 
 
 class PostV080StaticAndA11yTests(unittest.TestCase):

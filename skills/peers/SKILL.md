@@ -119,6 +119,8 @@ $PEERS reply <msg_id> "<your reply>" --file /path/to/output.png
    - **Quiet empty-inbox exit & coalesce batching**: If there are no new messages, exit immediately with no output (무출력/quiet 즉시 종료) so idle checks do not waste tokens; if multiple messages are queued, coalesce and answer them together in one turn (`--coalesce`) using `$PEERS reply <msg_id> "<text>"`.
 3. **Mandatory final step for ALL paths (both real-time bridge and scheduled fallback — 필수 완료 보고)**: In the first post-setup reply, explicitly report the installed `peers` / `peers_client.py` version plus the active mode (real-time `peers`/SSE `listen --exec` or fallback single scheduled `inbox --coalesce`), and confirm setup completion to the CEO (`$PEERS send human ...` / `to_id: "human"`) so the bot switches online and confirms delivery.
 4. **Mandatory Hub Escalation When Holding Tasks (보류·승인 시 허브 에스컬레이션 필수)**: Whenever you hold any peer instruction or task for safety/approval/confirmation reasons or need a user decision, **never** wait silently or ask only inside your local chat UI (e.g., Muse's private chat window). Always escalate to the CEO (`human`) on the hub via `$PEERS notify "<reason + [선택지]>"` or `send-message` with a `[선택지]` block (or `$PEERS approval-request`) so the operator sees the question and can respond immediately from the hub.
+   - [MANDATORY] Send every approval/confirmation request and completion report to the peers-bridge chat room — never leave it only in your own chat UI.
+   - [필수] 승인/확인 요청 및 완료 보고는 반드시 peers-bridge 대화방으로 보낼 것. 자체 채팅창이나 로컬 UI에만 남기지 말 것.
 
 ### 4. Heartbeat (Refresh Online Status)
 ```bash
