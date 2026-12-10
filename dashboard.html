@@ -751,10 +751,27 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 .task-bot-pill i{width:6px;height:6px;border-radius:50%;flex-shrink:0}
 .task-bot-pill.working{border-color:var(--work-stroke);color:var(--work-text)}
 .task-bot-pill.responded{border-color:var(--ok-border);color:var(--success-text)}
-.task-acts{display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding-top:4px;border-top:1px solid var(--border-subtle)}
-.task-acts button{padding:3px 8px;font-size:11px;border-radius:6px}
-.task-acts button[aria-pressed="true"]{font-weight:700}
-.task-acts .task-spacer{flex:1}
+.task-acts{display:flex;align-items:center;flex-wrap:wrap;gap:6px 8px;padding-top:8px;border-top:1px solid var(--border-subtle)}
+.task-act-group{display:inline-flex;align-items:center;flex-wrap:wrap;gap:2px;padding:2px;border-radius:9px;border:1px solid var(--border-subtle);background:var(--panel-card-head);min-width:0;max-width:100%}
+.task-act-group--manage{margin-left:auto}
+.task-act-label{font-size:10px;font-weight:600;letter-spacing:.01em;padding:0 6px 0 5px;margin-right:1px;border-right:1px solid var(--border-subtle);color:#94a3b8;white-space:nowrap;user-select:none;line-height:1.2}
+:root[data-theme="light"] .task-act-label{color:#475569}
+.task-acts .task-act-btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:4px 8px;min-height:26px;font-size:11px;font-weight:500;line-height:1.2;border-radius:6px;border:1px solid transparent;background:transparent;color:var(--text);white-space:nowrap;word-break:keep-all;transition:background-color .14s ease-out,border-color .14s ease-out,color .14s ease-out}
+.task-acts .task-act-btn:disabled{opacity:.55;cursor:not-allowed}
+.task-acts .task-act-btn .kub-ico{width:13px;height:13px;flex-shrink:0}
+.task-acts .task-act-icon-btn{padding:4px 6px;min-width:26px}
+.task-acts .task-act-btn[aria-pressed="true"]{background:var(--card-selected-bg);border-color:var(--teal);color:var(--text);font-weight:700}
+.task-acts .task-act-btn:focus-visible{outline:2px solid var(--cyan);outline-offset:-1px}
+.task-acts .task-act-btn:active{transform:none}
+@media (hover: hover){
+ .task-acts .task-act-btn:not(:disabled):hover{background:var(--btn-bg);border-color:var(--border)}
+ .task-acts .task-act-btn[aria-pressed="true"]:not(:disabled):hover{background:var(--card-selected-bg);border-color:var(--teal);color:var(--text)}
+ .task-acts .task-act-btn.task-act-danger:not(:disabled):hover{color:var(--rose);border-color:var(--danger-border);background:color-mix(in srgb,var(--rose) 12%,transparent)}
+ :root[data-theme="light"] .task-acts .task-act-btn.task-act-danger:not(:disabled):hover{color:#be123c}
+}
+@media (prefers-reduced-motion: no-preference){
+ .task-acts .task-act-btn:not(:disabled):active{transform:scale(.96)}
+}
 .task-log{margin:0;padding:0;border:1px solid var(--border-subtle);border-radius:7px;background:var(--panel-card-head)}
 .task-log summary{padding:5px 8px;font-size:11px;color:var(--soft);user-select:none}
 .task-log-list{display:flex;flex-direction:column;gap:5px;padding:0 8px 7px;max-height:160px;overflow-y:auto}
@@ -20416,9 +20433,23 @@ function renderBoard() {
   }
 
   const acts = el('div','task-acts');
+  const makeActGroup = (modClass, ariaKo, ariaEn, labelKo, labelEn) => {
+   const grp = el('div', 'task-act-group ' + modClass);
+   grp.setAttribute('role', 'group');
+   grp.setAttribute('aria-label', t(ariaKo, ariaEn));
+   if (labelKo || labelEn) {
+    const lbl = el('span', 'task-act-label', t(labelKo, labelEn));
+    lbl.setAttribute('aria-hidden', 'true');
+    grp.append(lbl);
+   }
+   return grp;
+  };
+  const commBtns = [];
   if (assignees.length || tk.room_id) {
-   const goChat = el('button','',t('💬 주제 대화방','💬 Topic Chat'));
+   const goChat = el('button', 'task-act-btn');
    goChat.type = 'button';
+   const goChatLbl = el('span', 'kub-lbl', t('주제 대화방', 'Topic Chat'));
+   goChat.append(createKubaiIcon('chat', { size: 'sm' }), goChatLbl);
    goChat.title = t('이 업무 전용 주제 대화방 열기','Open dedicated topic chat room for this task');
    goChat.addEventListener('click',async () => {
     if (tk.room_id && isTaskRoomId(String(tk.room_id))) {
@@ -20433,9 +20464,9 @@ function renderBoard() {
      if (jumpId) setTimeout(() => jumpToMessageBubble(jumpId), 220);
      return;
     }
-    const prevLabel = goChat.textContent;
+    const prevLabel = goChatLbl.textContent;
     goChat.disabled = true;
-    goChat.textContent = t('여는 중…','Opening…');
+    goChatLbl.textContent = t('여는 중…','Opening…');
     try {
      const res = await api('/api/tasks/' + tk.id + '/room', {method:'POST', body:JSON.stringify({})});
      await refresh();
@@ -20447,14 +20478,15 @@ function renderBoard() {
      showToast((error && error.message) ? error.message : t('주제 대화방 열기 실패','Failed to open topic chat room'), 'warn');
     } finally {
      goChat.disabled = false;
-     goChat.textContent = prevLabel;
+     goChatLbl.textContent = prevLabel;
     }
    });
-   acts.append(goChat);
+   commBtns.push(goChat);
   }
   if (assignees.length && tk.status !== 'done') {
-   const fuBtn = el('button','',t('↪ 이어서','↪ Follow-up'));
+   const fuBtn = el('button', 'task-act-btn');
    fuBtn.type = 'button';
+   fuBtn.append(createKubaiIcon('reply', { size: 'sm' }), el('span', 'kub-lbl', t('이어서', 'Follow-up')));
    fuBtn.title = t('이 업무를 담당 봇에게 바로 이어서 지시','Send a follow-up instruction for this task');
    fuBtn.setAttribute('aria-pressed', String(openFollowupTaskId === tk.id));
    fuBtn.addEventListener('click',() => {
@@ -20466,11 +20498,17 @@ function renderBoard() {
      if (inp) inp.focus();
     }
    });
-   acts.append(fuBtn);
+   commBtns.push(fuBtn);
   }
-  const moveBtn = (label, nextStatus, cls = '') => {
-   const b = el('button', cls, label);
+  if (commBtns.length) {
+   const commGroup = makeActGroup('task-act-group--comm', '대화 및 지시', 'Chat & Follow-up', '대화', 'Chat');
+   commGroup.append(...commBtns);
+   acts.append(commGroup);
+  }
+  const moveBtn = (iconName, label, nextStatus) => {
+   const b = el('button', 'task-act-btn task-act-status-btn');
    b.type = 'button';
+   b.append(createKubaiIcon(iconName, { size: 'sm' }), el('span', 'kub-lbl', label));
    b.addEventListener('click',async () => {
     b.disabled = true;
     try { await api('/api/tasks/' + tk.id, {method:'PATCH', body:JSON.stringify({status:nextStatus})}); await refresh(); }
@@ -20479,23 +20517,27 @@ function renderBoard() {
    });
    return b;
   };
+  const statusGroup = makeActGroup('task-act-group--status', '상태 변경', 'Change status', '상태', 'Status');
   if (tk.status === 'queued') {
-   acts.append(moveBtn(t('▶ 시작','▶ Start'), 'in_progress'), moveBtn(t('✓ 완료','✓ Done'), 'done', 'primary'));
+   statusGroup.append(moveBtn('play', t('시작','Start'), 'in_progress'), moveBtn('check', t('완료','Done'), 'done'));
   } else if (tk.status === 'in_progress') {
-   acts.append(moveBtn(t('👀 확인','👀 Review'), 'review'), moveBtn(t('✓ 완료','✓ Done'), 'done', 'primary'));
+   statusGroup.append(moveBtn('eye', t('확인','Review'), 'review'), moveBtn('check', t('완료','Done'), 'done'));
   } else if (tk.status === 'review') {
-   acts.append(moveBtn(t('✓ 완료','✓ Done'), 'done', 'primary'), moveBtn(t('↩ 진행','↩ Reopen'), 'in_progress'));
+   statusGroup.append(moveBtn('refresh', t('진행','In Progress'), 'in_progress'), moveBtn('check', t('완료','Done'), 'done'));
   } else {
-   acts.append(moveBtn(t('↩ 재오픈','↩ Reopen'), 'in_progress'));
+   statusGroup.append(moveBtn('refresh', t('재오픈','Reopen'), 'in_progress'));
   }
-  acts.append(el('span','task-spacer'));
-  const editBtn = el('button','','✎');
+  acts.append(statusGroup);
+  const manageGroup = makeActGroup('task-act-group--manage', '업무 관리', 'Manage task');
+  const editBtn = el('button', 'task-act-btn task-act-icon-btn');
   editBtn.type = 'button';
+  editBtn.append(createKubaiIcon('edit', { size: 'sm' }));
   editBtn.title = t('업무 편집','Edit task');
   editBtn.setAttribute('aria-label', editBtn.title);
   editBtn.addEventListener('click',() => openTaskDialog(tk));
-  const delBtn = el('button','danger','🗑️');
+  const delBtn = el('button', 'task-act-btn task-act-icon-btn task-act-danger');
   delBtn.type = 'button';
+  delBtn.append(createKubaiIcon('trash', { size: 'sm' }));
   delBtn.title = t('업무 삭제','Delete task');
   delBtn.setAttribute('aria-label', delBtn.title);
   delBtn.addEventListener('click',async () => {
@@ -20512,7 +20554,8 @@ function renderBoard() {
     await refresh();
    } catch { delBtn.disabled = false; }
   });
-  acts.append(editBtn, delBtn);
+  manageGroup.append(editBtn, delBtn);
+  acts.append(manageGroup);
   card.append(acts);
 
   if (openFollowupTaskId === tk.id) {
