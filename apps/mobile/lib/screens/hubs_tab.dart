@@ -11,7 +11,9 @@ import '../services/hub_api_client.dart';
 import '../services/notification_service.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_sheet.dart';
 import '../widgets/hub_auth_sheet.dart';
+import '../widgets/pure_qr_painter.dart';
 import '../widgets/telephony_settings_sheet.dart';
 import '../widgets/voice_settings_sheet.dart';
 import 'onboarding_screen.dart';
@@ -66,13 +68,25 @@ class HubPairingParseResult {
   bool get ok => payload != null;
 }
 
+String _normalizePairingInput(String raw) {
+  var cleaned = raw.replaceAll(RegExp(r'[\r\n\t]+'), '').trim();
+  while (cleaned.length >= 2 &&
+      ((cleaned.startsWith('<') && cleaned.endsWith('>')) ||
+          (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+          (cleaned.startsWith("'") && cleaned.endsWith("'")))) {
+    cleaned = cleaned.substring(1, cleaned.length - 1).trim();
+  }
+  return cleaned;
+}
+
 /// Parses a `#fragment`-only pairing deep link (e.g.
-/// `peersbridge://pair#url=https%3A%2F%2Fhub.example&name=Main&token=abc`).
+/// `peersbridge://pair#url=https%3A%2F%2Fhub.example` or
+/// `https://hub.example/dashboard#name=Main` with optional fragment token).
 ///
-/// Strictly rejects any `?token=` query parameter to prevent token leakage in
-/// HTTP server logs, browser history, or proxy referrers.
+/// Strictly rejects any query-string token parameter to prevent token leakage
+/// in HTTP server logs, browser history, or proxy referrers.
 HubPairingParseResult parseHubPairingFragmentUri(String raw) {
-  final trimmed = raw.trim();
+  final trimmed = _normalizePairingInput(raw);
   if (trimmed.isEmpty) {
     return const HubPairingParseResult.err('Pairing link is empty.');
   }
@@ -100,9 +114,21 @@ HubPairingParseResult parseHubPairingFragmentUri(String raw) {
   } catch (_) {
     return const HubPairingParseResult.err('Malformed #fragment payload.');
   }
-  final rawUrl = (params['url'] ?? '').trim();
+  var rawUrl = (params['url'] ?? '').trim();
   if (rawUrl.isEmpty) {
-    return const HubPairingParseResult.err('Missing hub url in #fragment.');
+    final outerScheme = uri.scheme.toLowerCase();
+    if ((outerScheme == 'http' || outerScheme == 'https') &&
+        uri.host.trim().isNotEmpty) {
+      rawUrl = Uri(
+        scheme: outerScheme,
+        userInfo: uri.userInfo,
+        host: uri.host,
+        port: uri.hasPort ? uri.port : null,
+        path: uri.path,
+      ).toString();
+    } else {
+      return const HubPairingParseResult.err('Missing hub url in #fragment.');
+    }
   }
   final parsedHub = Uri.tryParse(rawUrl);
   if (parsedHub == null ||
@@ -267,8 +293,11 @@ class HubsTab extends StatefulWidget {
 }
 
 class _HubsTabState extends State<HubsTab> {
+  final GlobalKey _notificationsSectionKey = GlobalKey();
+  final Map<String, DateTime> _lastAuthAtByHubId = <String, DateTime>{};
   bool _onboardingDismissed = false;
   bool _onboardingLoaded = false;
+  bool _enteringDemo = false;
 
   HubController get controller => widget.controller;
   UrlLauncher get _launch => widget.launcher ?? _defaultLaunchExternal;
@@ -308,6 +337,104 @@ class _HubsTabState extends State<HubsTab> {
     final hub = controller.activeHub;
     if (hub == null) return;
     await _launch(Uri.parse('${hub.url}/dashboard'));
+  }
+
+  String _formatAuthTimestamp(DateTime dt) {
+    final local = dt.toLocal();
+    final y = local.year.toString().padLeft(4, '0');
+    final mo = local.month.toString().padLeft(2, '0');
+    final d = local.day.toString().padLeft(2, '0');
+    final h = local.hour.toString().padLeft(2, '0');
+    final mi = local.minute.toString().padLeft(2, '0');
+    return '$y-$mo-$d $h:$mi';
+  }
+
+  Future<void> _openHubAuthSheetFor(HubProfile hub) async {
+    final saved = await showHubAuthSheet(context, controller, hub);
+    if (saved && mounted) {
+      setState(() {
+        _lastAuthAtByHubId[hub.id] = DateTime.now();
+      });
+    }
+  }
+
+  Future<void> _confirmRemoveHub(AppStrings s, HubProfile hub) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('hub-delete-confirm-dialog'),
+        title: Text(
+          s.t('허브 삭제', 'Remove Hub'),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        content: Text(
+          s.t(
+            "'${hub.name}' 허브를 저장 목록에서 삭제할까요?\n${hub.url}",
+            "Remove '${hub.name}' from saved hubs?\n${hub.url}",
+          ),
+          style: const TextStyle(fontSize: 13.5, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('hub-delete-cancel-btn'),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              visualDensity: VisualDensity.standard,
+              tapTargetSize: MaterialTapTargetSize.padded,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(s.t('취소', 'Cancel')),
+          ),
+          FilledButton(
+            key: const ValueKey('hub-delete-confirm-btn'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              visualDensity: VisualDensity.standard,
+              tapTargetSize: MaterialTapTargetSize.padded,
+              backgroundColor: AppColors.roseLightText,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(s.t('삭제', 'Delete')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await controller.removeHub(hub.id);
+    }
+  }
+
+  void _openAddHubOnboarding() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => OnboardingScreen(
+          controller: controller,
+          isModal: true,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _enterDemoFromEmptyState() async {
+    if (_enteringDemo) return;
+    setState(() => _enteringDemo = true);
+    try {
+      await controller.enterDemoMode();
+    } finally {
+      if (mounted) setState(() => _enteringDemo = false);
+    }
+  }
+
+  void _scrollToNotificationsSection() {
+    final targetCtx = _notificationsSectionKey.currentContext;
+    if (targetCtx != null) {
+      Scrollable.ensureVisible(
+        targetCtx,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      );
+    }
   }
 
   Future<void> _openPairingImportDialog(AppStrings s) async {
@@ -476,6 +603,35 @@ class _HubsTabState extends State<HubsTab> {
               children: [
                 Semantics(
                   button: true,
+                  label: s.t('앱 언어 전환 (한국어/영어)', 'Toggle language (KO/EN)'),
+                  child: Tooltip(
+                    message: s.t('한국어 / English 전환', 'Switch KO / EN'),
+                    child: OutlinedButton(
+                      key: const ValueKey('hubs-language-toggle'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        visualDensity: VisualDensity.standard,
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                      ),
+                      onPressed: () => controller.setAppLanguage(
+                        s.isEnglish ? AppLanguage.ko : AppLanguage.en,
+                      ),
+                      child: Text(
+                        s.isEnglish ? '🌐 KO' : '🌐 EN',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Semantics(
+                  button: true,
                   label: s.t('시작 가이드 열기', 'Open Get Started onboarding guide'),
                   child: Tooltip(
                     message: s.t('시작 가이드', 'Get Started'),
@@ -514,16 +670,7 @@ class _HubsTabState extends State<HubsTab> {
                       vertical: 8,
                     ),
                   ),
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => OnboardingScreen(
-                          controller: controller,
-                          isModal: true,
-                        ),
-                      ),
-                    );
-                  },
+                  onPressed: _openAddHubOnboarding,
                   icon: const Icon(Icons.add_rounded, size: 17),
                   label: Text(
                     s.t('허브 추가', 'Add Hub'),
@@ -535,6 +682,99 @@ class _HubsTabState extends State<HubsTab> {
           ],
         ),
         const SizedBox(height: 10),
+        if (controller.hubs.isEmpty) ...[
+          Card(
+            key: const ValueKey('hubs-empty-state-card'),
+            margin: const EdgeInsets.only(bottom: 10),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.hub_outlined,
+                        size: 20,
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? AppColors.teal
+                            : AppColors.chatUnreadLight,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          s.t(
+                            '연결된 허브가 아직 없습니다',
+                            'No hubs connected yet',
+                          ),
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    s.t(
+                      '내 허브를 추가하거나 서버 없이 데모 허브를 바로 체험해 보세요.',
+                      'Add your hub or try the interactive demo right away — no server required.',
+                    ),
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.35,
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? AppColors.darkSoft
+                          : AppColors.slateLightText,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      Semantics(
+                        button: true,
+                        label: s.t('허브 추가', 'Add Hub'),
+                        child: FilledButton.icon(
+                          key: const ValueKey('hubs-empty-add-hub-btn'),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                          ),
+                          onPressed: _openAddHubOnboarding,
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                          label: Text(s.t('허브 추가', 'Add Hub')),
+                        ),
+                      ),
+                      Semantics(
+                        button: true,
+                        label: s.t('데모 체험', 'Try Demo'),
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('hubs-empty-try-demo-btn'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                          ),
+                          onPressed:
+                              _enteringDemo ? null : _enterDemoFromEmptyState,
+                          icon: const Icon(
+                            Icons.play_circle_outline_rounded,
+                            size: 18,
+                          ),
+                          label: Text(s.t('데모 체험', 'Try Demo')),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
         for (final hub in controller.hubs)
           Card(
             margin: const EdgeInsets.only(bottom: 10),
@@ -559,6 +799,11 @@ class _HubsTabState extends State<HubsTab> {
                   if (hub.id != '__demo_hub__')
                     IconButton(
                       key: ValueKey('hub-auth-btn-${hub.id}'),
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        visualDensity: VisualDensity.standard,
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                      ),
                       tooltip: s.t('인증 · 재로그인', 'Auth & Re-Login'),
                       icon: Icon(
                         Icons.vpn_key_outlined,
@@ -566,16 +811,21 @@ class _HubsTabState extends State<HubsTab> {
                             ? AppColors.amber
                             : cs.primary,
                       ),
-                      onPressed: () =>
-                          showHubAuthSheet(context, controller, hub),
+                      onPressed: () => _openHubAuthSheetFor(hub),
                     ),
                   IconButton(
+                    key: ValueKey('hub-delete-btn-${hub.id}'),
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      visualDensity: VisualDensity.standard,
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
                     tooltip: s.t('삭제', 'Delete'),
                     icon: const Icon(
                       Icons.delete_outline,
                       color: AppColors.rose,
                     ),
-                    onPressed: () => controller.removeHub(hub.id),
+                    onPressed: () => _confirmRemoveHub(s, hub),
                   ),
                 ],
               ),
@@ -584,59 +834,112 @@ class _HubsTabState extends State<HubsTab> {
           ),
         if (active != null && !controller.isDemoMode) ...[
           const SizedBox(height: 6),
-          Card(
-            shape: controller.needsReauth
-                ? RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: const BorderSide(color: AppColors.amber, width: 1.4),
+          () {
+            final isDark = Theme.of(context).brightness == Brightness.dark;
+            final roseFg = isDark ? AppColors.rose : AppColors.roseLightText;
+            final mutedFg = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+            final savedAuthAt = _lastAuthAtByHubId[active.id];
+            final addedAt = DateTime.tryParse(active.addedAt ?? '');
+            final timeText = savedAuthAt != null
+                ? s.t(
+                    '최근 인증: ${_formatAuthTimestamp(savedAuthAt)}',
+                    'Last auth: ${_formatAuthTimestamp(savedAuthAt)}',
                   )
-                : null,
-            child: ListTile(
-              key: const ValueKey('hubs-reauth-tile'),
-              leading: Icon(
-                Icons.lock_open_rounded,
-                color: controller.needsReauth ? AppColors.amber : cs.primary,
-              ),
-              title: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      s.t('허브 인증 · 재로그인', 'Hub Auth & Re-Login'),
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                  if (controller.needsReauth)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.amber.withValues(alpha: 0.18),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
+                : (addedAt != null
+                      ? s.t(
+                          '최근 확인: ${_formatAuthTimestamp(addedAt)}',
+                          'Last check: ${_formatAuthTimestamp(addedAt)}',
+                        )
+                      : s.t('최근 확인: 기록 없음', 'Last check: not recorded'));
+            final errReason = controller.lastError?.trim() ?? '';
+            return Card(
+              shape: controller.needsReauth
+                  ? RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      side: const BorderSide(color: AppColors.amber, width: 1.4),
+                    )
+                  : null,
+              child: ListTile(
+                key: const ValueKey('hubs-reauth-tile'),
+                leading: Icon(
+                  Icons.lock_open_rounded,
+                  color: controller.needsReauth ? AppColors.amber : cs.primary,
+                ),
+                title: Row(
+                  children: [
+                    Expanded(
                       child: Text(
-                        s.t('인증 필요', 'Auth needed'),
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.amber,
+                        s.t('허브 인증 · 재로그인', 'Hub Auth & Re-Login'),
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    if (controller.needsReauth)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFF2B2108)
+                              : const Color(0xFFFEF3C7),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          s.t('인증 필요', 'Auth needed'),
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: isDark
+                                ? const Color(0xFFFCD34D)
+                                : const Color(0xFF92400E),
+                          ),
                         ),
                       ),
-                    ),
-                ],
-              ),
-              subtitle: Text(
-                s.t(
-                  'Cloudflare 웹 로그인 · 허브 토큰 · 서비스 인증 갱신',
-                  'Refresh Cloudflare web sign-in, hub token, or proxy auth',
+                  ],
                 ),
-                style: const TextStyle(fontSize: 12),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      s.t(
+                        'Cloudflare 웹 로그인 · 허브 토큰 · 서비스 인증 갱신',
+                        'Refresh Cloudflare web sign-in, hub token, or proxy auth',
+                      ),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      timeText,
+                      key: const ValueKey('hubs-reauth-last-time'),
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: mutedFg,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                    if (errReason.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        s.t('최근 오류: $errReason', 'Last error: $errReason'),
+                        key: const ValueKey('hubs-reauth-last-error'),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: roseFg,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                trailing: const Icon(Icons.chevron_right, size: 18),
+                onTap: () => _openHubAuthSheetFor(active),
               ),
-              trailing: const Icon(Icons.chevron_right, size: 18),
-              onTap: () => showHubAuthSheet(context, controller, active),
-            ),
-          ),
+            );
+          }(),
         ],
         if (active != null) ...[
           const SizedBox(height: 6),
@@ -655,105 +958,18 @@ class _HubsTabState extends State<HubsTab> {
             ),
           ),
         ],
-        const SizedBox(height: 6),
-        Card(
-          key: const ValueKey('hubs-pairing-card'),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.qr_code_2_rounded,
-                      size: 18,
-                      color: Theme.of(context).brightness == Brightness.dark
-                          ? AppColors.teal
-                          : AppColors.chatUnreadLight,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        s.t('보안 페어링 링크 (#fragment)', 'Secure Pairing Link (#fragment)'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  s.t(
-                    '토큰은 #fragment에만 포함되며 ?token= 쿼리 링크는 보안상 차단됩니다.',
-                    'Tokens stay strictly inside #fragment; ?token= query links are rejected.',
-                  ),
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Theme.of(context).brightness == Brightness.dark
-                        ? AppColors.darkSoft
-                        : AppColors.slateLightText,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    Semantics(
-                      button: true,
-                      label: s.t('페어링 링크 붙여넣기', 'Import pairing link'),
-                      child: Tooltip(
-                        message: s.t('페어링 링크 가져오기', 'Import pairing link'),
-                        child: FilledButton.tonalIcon(
-                          key: const ValueKey('hubs-pairing-import-btn'),
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size(48, 48),
-                            visualDensity: VisualDensity.standard,
-                            tapTargetSize: MaterialTapTargetSize.padded,
-                          ),
-                          onPressed: () => _openPairingImportDialog(s),
-                          icon: const Icon(Icons.link_rounded, size: 18),
-                          label: Text(s.t('링크 가져오기', 'Import Link')),
-                        ),
-                      ),
-                    ),
-                    if (active != null && !controller.isDemoMode)
-                      Semantics(
-                        button: true,
-                        label: s.t('현재 허브 페어링 링크 복사', 'Share active hub pairing link'),
-                        child: Tooltip(
-                          message: s.t('페어링 링크 공유/복사', 'Copy pairing link'),
-                          child: OutlinedButton.icon(
-                            key: const ValueKey('hubs-pairing-share-btn'),
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(48, 48),
-                              visualDensity: VisualDensity.standard,
-                              tapTargetSize: MaterialTapTargetSize.padded,
-                            ),
-                            onPressed: () => _openPairingShareDialog(s, active),
-                            icon: const Icon(Icons.share_outlined, size: 18),
-                            label: Text(s.t('페어링 링크 공유', 'Share Link')),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (_onboardingLoaded && !_onboardingDismissed) ...[
+        if (controller.hubs.isNotEmpty) ...[
           const SizedBox(height: 6),
-          _buildOnboardingChecklistCard(context, s),
+          _buildPairingCard(context, s, active),
+          if (_onboardingLoaded && !_onboardingDismissed) ...[
+            const SizedBox(height: 6),
+            _buildOnboardingChecklistCard(context, s),
+          ],
         ],
         const SizedBox(height: 12),
         Text(
           s.t('알림 · 푸시', 'Notifications & Push'),
+          key: _notificationsSectionKey,
           style: const TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w700,
@@ -961,6 +1177,14 @@ class _HubsTabState extends State<HubsTab> {
             ],
           ),
         ),
+        if (controller.hubs.isEmpty) ...[
+          if (_onboardingLoaded && !_onboardingDismissed) ...[
+            const SizedBox(height: 10),
+            _buildOnboardingChecklistCard(context, s),
+          ],
+          const SizedBox(height: 10),
+          _buildPairingCard(context, s, active),
+        ],
         const SizedBox(height: 18),
         Text(
           s.t('워크스페이스 환경설정', 'Workspace Preferences'),
@@ -1551,15 +1775,20 @@ class _HubsTabState extends State<HubsTab> {
                     const SizedBox(height: 10),
                     SizedBox(
                       width: double.infinity,
-                      child: SegmentedButton<AppLanguage>(
-                        key: const ValueKey('hubs-language-selector'),
-                        showSelectedIcon: false,
-                        style: const ButtonStyle(
-                          padding: WidgetStatePropertyAll(
-                            EdgeInsets.symmetric(horizontal: 4),
+                      child: Semantics(
+                        label: s.t('앱 언어 선택', 'Select app language'),
+                        child: SegmentedButton<AppLanguage>(
+                          key: const ValueKey('hubs-language-selector'),
+                          showSelectedIcon: false,
+                          style: const ButtonStyle(
+                            minimumSize: WidgetStatePropertyAll(Size(48, 48)),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                            padding: WidgetStatePropertyAll(
+                              EdgeInsets.symmetric(horizontal: 4),
+                            ),
                           ),
-                        ),
-                        segments: [
+                          segments: [
                           ButtonSegment(
                             value: AppLanguage.system,
                             label: FittedBox(
@@ -1600,6 +1829,7 @@ class _HubsTabState extends State<HubsTab> {
                         selected: {controller.appLanguage},
                         onSelectionChanged: (sel) =>
                             controller.setAppLanguage(sel.first),
+                        ),
                       ),
                     ),
                   ],
@@ -1730,38 +1960,183 @@ class _HubsTabState extends State<HubsTab> {
     );
   }
 
+  Widget _buildPairingCard(
+    BuildContext context,
+    AppStrings s,
+    HubProfile? active,
+  ) {
+    return Card(
+      key: const ValueKey('hubs-pairing-card'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.qr_code_2_rounded,
+                  size: 18,
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? AppColors.teal
+                      : AppColors.chatUnreadLight,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    s.t(
+                      '보안 페어링 링크 (#fragment)',
+                      'Secure Pairing Link (#fragment)',
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              s.t(
+                '토큰은 #fragment에만 포함되며 쿼리 문자열 토큰 링크는 보안상 차단됩니다.',
+                'Tokens stay strictly inside #fragment; query-string token links are rejected.',
+              ),
+              style: TextStyle(
+                fontSize: 12,
+                color: Theme.of(context).brightness == Brightness.dark
+                    ? AppColors.darkSoft
+                    : AppColors.slateLightText,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                Semantics(
+                  button: true,
+                  label: s.t('페어링 링크 붙여넣기', 'Import pairing link'),
+                  child: Tooltip(
+                    message: s.t('페어링 링크 가져오기', 'Import pairing link'),
+                    child: FilledButton.tonalIcon(
+                      key: const ValueKey('hubs-pairing-import-btn'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        visualDensity: VisualDensity.standard,
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                      ),
+                      onPressed: () => _openPairingImportDialog(s),
+                      icon: const Icon(Icons.link_rounded, size: 18),
+                      label: Text(s.t('링크 가져오기', 'Import Link')),
+                    ),
+                  ),
+                ),
+                if (active != null && !controller.isDemoMode)
+                  Semantics(
+                    button: true,
+                    label: s.t(
+                      '현재 허브 페어링 링크 복사',
+                      'Share active hub pairing link',
+                    ),
+                    child: Tooltip(
+                      message: s.t('페어링 링크 공유/복사', 'Copy pairing link'),
+                      child: OutlinedButton.icon(
+                        key: const ValueKey('hubs-pairing-share-btn'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          visualDensity: VisualDensity.standard,
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                        ),
+                        onPressed: () => _openPairingShareDialog(s, active),
+                        icon: const Icon(Icons.share_outlined, size: 18),
+                        label: Text(s.t('페어링 링크 공유', 'Share Link')),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildOnboardingChecklistCard(BuildContext context, AppStrings s) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
     final emeraldFg = isDark ? AppColors.emerald : AppColors.emeraldLightText;
     final mutedFg = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+    final borderCol = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final totalMessages = controller.messages.values.fold<int>(
+      0,
+      (acc, list) => acc + list.length,
+    );
 
-    final steps = <(bool, String)>[
+    final steps = <({
+      bool done,
+      String title,
+      VoidCallback onTap,
+    })>[
       (
-        controller.activeHub != null &&
+        done: controller.activeHub != null &&
             !controller.isDemoMode &&
             controller.connectionState == HubConnectionState.live,
-        s.t('허브 연결 완료', 'Connect a live hub'),
+        title: s.t('허브 연결 완료', 'Connect a live hub'),
+        onTap: _openAddHubOnboarding,
       ),
       (
-        controller.mePeer != null,
-        s.t('사람 운영자(나) 등록', 'Register human operator'),
+        done: controller.mePeer != null,
+        title: s.t('사람 운영자(나) 등록', 'Register human operator'),
+        onTap: () {
+          if (controller.activeHub != null) {
+            controller.ensureHumanOperatorExists();
+          } else {
+            _openAddHubOnboarding();
+          }
+        },
       ),
       (
-        controller.botPeers.isNotEmpty,
-        s.t('AI 봇 1대 이상 연결', 'Connect at least one AI bot'),
+        done: controller.botPeers.isNotEmpty,
+        title: s.t('AI 봇 1대 이상 연결', 'Connect at least one AI bot'),
+        onTap: () => showGetStartedOnboardingSheet(
+          context,
+          controller,
+          onOpenTab: widget.onOpenTab,
+          onDismissed: _dismissOnboarding,
+        ),
       ),
       (
-        controller.notificationsEnabled || controller.quietHoursEnabled,
-        s.t('알림 또는 방해금지 시간 설정', 'Configure alerts or Quiet Hours'),
+        done: totalMessages > 0,
+        title: s.t('첫 메시지 송수신', 'Send first message'),
+        onTap: () {
+          if (widget.onOpenTab != null) {
+            widget.onOpenTab!.call(0);
+          } else {
+            showGetStartedOnboardingSheet(
+              context,
+              controller,
+              onOpenTab: widget.onOpenTab,
+              onDismissed: _dismissOnboarding,
+            );
+          }
+        },
+      ),
+      (
+        done: controller.notificationsEnabled || controller.quietHoursEnabled,
+        title: s.t('알림 또는 방해금지 시간 설정', 'Configure alerts or Quiet Hours'),
+        onTap: _scrollToNotificationsSection,
       ),
     ];
-    final doneCount = steps.where((st) => st.$1).length;
+    final doneCount = steps.where((st) => st.done).length;
+    final nextIndex = steps.indexWhere((st) => !st.done);
 
     return Card(
       key: const ValueKey('hubs-onboarding-card'),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 6, 6, 10),
+        padding: const EdgeInsets.fromLTRB(14, 6, 6, 12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -1781,6 +2156,7 @@ class _HubsTabState extends State<HubsTab> {
                   ),
                 ),
                 Container(
+                  key: const ValueKey('hubs-onboarding-count-badge'),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
                     vertical: 2,
@@ -1820,13 +2196,25 @@ class _HubsTabState extends State<HubsTab> {
                 ),
               ],
             ),
-            const SizedBox(height: 2),
+            Padding(
+              padding: const EdgeInsets.only(right: 8, bottom: 8),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  key: const ValueKey('hubs-onboarding-progress-bar'),
+                  minHeight: 6,
+                  value: doneCount / 5.0,
+                  backgroundColor: borderCol.withValues(alpha: 0.65),
+                  valueColor: AlwaysStoppedAnimation<Color>(emeraldFg),
+                ),
+              ),
+            ),
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final useTwoColumns = constraints.maxWidth >= 520;
-                  const colSpacing = 12.0;
+                  const colSpacing = 8.0;
                   final itemWidth = useTwoColumns
                       ? (constraints.maxWidth - colSpacing) / 2
                       : constraints.maxWidth;
@@ -1834,36 +2222,129 @@ class _HubsTabState extends State<HubsTab> {
                     spacing: colSpacing,
                     runSpacing: 4,
                     children: [
-                      for (final step in steps)
-                        SizedBox(
-                          width: itemWidth,
-                          child: Row(
-                            children: [
-                              Icon(
-                                step.$1
-                                    ? Icons.check_circle_rounded
-                                    : Icons.radio_button_unchecked_rounded,
-                                size: 16,
-                                color: step.$1 ? emeraldFg : mutedFg,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  step.$2,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: step.$1
-                                        ? FontWeight.w600
-                                        : FontWeight.w400,
-                                    color: step.$1 ? null : mutedFg,
+                      for (var i = 0; i < steps.length; i++)
+                        () {
+                          final step = steps[i];
+                          final isNext = i == nextIndex;
+                          return SizedBox(
+                            width: itemWidth,
+                            child: Semantics(
+                              button: true,
+                              label:
+                                  '${step.title}${isNext ? ', ${s.t('다음 할 일', 'Next')}' : ''}',
+                              child: Material(
+                                color: isNext
+                                    ? accentFg.withValues(
+                                        alpha: isDark ? 0.14 : 0.08,
+                                      )
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(10),
+                                child: InkWell(
+                                  key: ValueKey('hubs-onboarding-step-$i'),
+                                  borderRadius: BorderRadius.circular(10),
+                                  onTap: step.onTap,
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      minHeight: 48,
+                                    ),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 8,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: isNext
+                                            ? Border.all(
+                                                color: accentFg.withValues(
+                                                  alpha: 0.55,
+                                                ),
+                                              )
+                                            : null,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            step.done
+                                                ? Icons.check_circle_rounded
+                                                : (isNext
+                                                      ? Icons
+                                                            .play_circle_filled_rounded
+                                                      : Icons
+                                                            .radio_button_unchecked_rounded),
+                                            size: 18,
+                                            color: step.done
+                                                ? emeraldFg
+                                                : (isNext ? accentFg : mutedFg),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              step.title,
+                                              maxLines: 2,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: step.done || isNext
+                                                    ? FontWeight.w600
+                                                    : FontWeight.w400,
+                                                color: step.done || isNext
+                                                    ? null
+                                                    : mutedFg,
+                                              ),
+                                            ),
+                                          ),
+                                          if (isNext) ...[
+                                            const SizedBox(width: 6),
+                                            Container(
+                                              key: const ValueKey(
+                                                'hubs-onboarding-next-pill',
+                                              ),
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 7,
+                                                    vertical: 2,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: isDark
+                                                    ? AppColors.primaryBg
+                                                    : const Color(0xFFE0F5F1),
+                                                borderRadius:
+                                                    BorderRadius.circular(999),
+                                                border: Border.all(
+                                                  color: accentFg.withValues(
+                                                    alpha: 0.45,
+                                                  ),
+                                                ),
+                                              ),
+                                              child: Text(
+                                                s.t('다음 할 일', 'Next'),
+                                                style: TextStyle(
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: isDark
+                                                      ? AppColors.primaryText
+                                                      : AppColors
+                                                            .chatUnreadLight,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                          const SizedBox(width: 2),
+                                          Icon(
+                                            Icons.chevron_right_rounded,
+                                            size: 17,
+                                            color: mutedFg,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
+                            ),
+                          );
+                        }(),
                     ],
                   );
                 },
@@ -1909,6 +2390,58 @@ class _PairingImportDialogState extends State<_PairingImportDialog> {
     final s = widget.s;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final roseFg = isDark ? AppColors.rose : AppColors.roseLightText;
+    final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final mutedFg = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+    final borderCol = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final amberFg = isDark ? const Color(0xFFFCD34D) : const Color(0xFF92400E);
+    final amberBg = isDark ? const Color(0xFF2B2108) : const Color(0xFFFEF3C7);
+    final amberBorder = isDark
+        ? const Color(0xFFB45309)
+        : const Color(0xFFF59E0B);
+
+    final livePreview = _ctrl.text.trim().isNotEmpty
+        ? parseHubPairingFragmentUri(_ctrl.text)
+        : null;
+    final previewPayload = livePreview?.payload;
+
+    Widget previewBadge({
+      required Key key,
+      required IconData icon,
+      required String label,
+      required Color fg,
+      required Color bg,
+      required Color border,
+    }) {
+      return Container(
+        key: key,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: border),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: fg),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: fg,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return AlertDialog(
       key: const ValueKey('hubs-pairing-import-dialog'),
       title: Text(
@@ -1922,8 +2455,8 @@ class _PairingImportDialogState extends State<_PairingImportDialog> {
           children: [
             Text(
               s.t(
-                'peersbridge://pair#url=...&name=...&token=... 형식의 #fragment 링크를 붙여넣으세요.',
-                'Paste a #fragment link such as peersbridge://pair#url=...&name=...&token=...',
+                'peersbridge://pair#... 또는 https://.../dashboard#... 형식의 #fragment 링크를 붙여넣으세요.',
+                'Paste a #fragment link such as peersbridge://pair#... or https://.../dashboard#...',
               ),
               style: const TextStyle(fontSize: 12.5),
             ),
@@ -1934,14 +2467,62 @@ class _PairingImportDialogState extends State<_PairingImportDialog> {
               autocorrect: false,
               maxLines: 3,
               minLines: 2,
-              onChanged: (_) {
-                if (_error != null) setState(() => _error = null);
-              },
+              onChanged: (_) => setState(() => _error = null),
               decoration: InputDecoration(
                 hintText: 'peersbridge://pair#url=https://...',
                 labelText: s.t('페어링 링크', 'Pairing URI'),
               ),
             ),
+            if (previewPayload != null) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                key: const ValueKey('hubs-pairing-preview-badges'),
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  previewBadge(
+                    key: const ValueKey('hubs-pairing-preview-url'),
+                    icon: Icons.link_rounded,
+                    label: previewPayload.url,
+                    fg: accentFg,
+                    bg: accentFg.withValues(alpha: isDark ? 0.14 : 0.10),
+                    border: accentFg.withValues(alpha: 0.45),
+                  ),
+                  previewBadge(
+                    key: const ValueKey('hubs-pairing-preview-name'),
+                    icon: Icons.label_outline_rounded,
+                    label: previewPayload.name.isNotEmpty
+                        ? previewPayload.name
+                        : deriveHubName(previewPayload.url),
+                    fg: Theme.of(context).colorScheme.onSurface,
+                    bg: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest
+                        .withValues(alpha: isDark ? 0.55 : 0.75),
+                    border: borderCol,
+                  ),
+                  previewBadge(
+                    key: const ValueKey('hubs-pairing-preview-token-badge'),
+                    icon: previewPayload.token.isNotEmpty
+                        ? Icons.vpn_key_rounded
+                        : Icons.vpn_key_off_outlined,
+                    label: previewPayload.token.isNotEmpty
+                        ? s.t('토큰 포함', 'Token Included')
+                        : s.t('토큰 미포함', 'Token Excluded'),
+                    fg: previewPayload.token.isNotEmpty ? amberFg : mutedFg,
+                    bg: previewPayload.token.isNotEmpty
+                        ? amberBg
+                        : Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHighest
+                              .withValues(alpha: 0.45),
+                    border: previewPayload.token.isNotEmpty
+                        ? amberBorder
+                        : borderCol,
+                  ),
+                ],
+              ),
+            ],
             if (_error != null) ...[
               const SizedBox(height: 8),
               Text(
@@ -1998,6 +2579,14 @@ class _PairingShareDialogState extends State<_PairingShareDialog> {
   @override
   Widget build(BuildContext context) {
     final s = widget.s;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final amberFg = isDark ? const Color(0xFFFCD34D) : const Color(0xFF92400E);
+    final amberBg = isDark ? const Color(0xFF2B2108) : const Color(0xFFFEF3C7);
+    final amberBorder = isDark
+        ? const Color(0xFFB45309)
+        : const Color(0xFFF59E0B);
+    final mutedFg = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+
     final uri = buildHubPairingFragmentUri(
       url: widget.hub.url,
       name: widget.hub.name,
@@ -2033,8 +2622,68 @@ class _PairingShareDialogState extends State<_PairingShareDialog> {
                 value: _includeToken,
                 onChanged: (v) => setState(() => _includeToken = v),
               ),
+              if (_includeToken) ...[
+                const SizedBox(height: 6),
+                Container(
+                  key: const ValueKey('hubs-pairing-secret-warning'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: amberBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: amberBorder),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 18,
+                        color: amberFg,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          s.t(
+                            '1회용 보안 링크 — 타인과 공유 금지',
+                            'One-time link — do not share publicly',
+                          ),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: amberFg,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ],
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
+            Center(
+              child: PureQrCodeView(
+                key: const ValueKey('hubs-pairing-qr-view'),
+                data: uri,
+                size: 176,
+                semanticLabel: s.t(
+                  '허브 페어링 QR 코드',
+                  'Hub pairing QR code',
+                ),
+                fallback: Text(
+                  s.t(
+                    '링크가 길어 QR 대신 아래 텍스트 링크를 복사해 사용하세요.',
+                    'Link exceeds QR size; copy the text link below instead.',
+                  ),
+                  key: const ValueKey('hubs-pairing-qr-fallback'),
+                  style: TextStyle(fontSize: 11.5, color: mutedFg),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(10),
@@ -3418,15 +4067,13 @@ class _GetStartedOnboardingSheetState
                   .where((t) => t.category == _selectedCategory)
                   .toList(growable: false);
 
-        final bottomInset = MediaQuery.of(context).viewInsets.bottom;
         final maxSheetHeight = MediaQuery.of(context).size.height * 0.90;
 
-        return SafeArea(
+        return AppSheetSafeArea(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
           child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: maxSheetHeight),
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(16, 12, 16, bottomInset + 16),
-              child: Column(
+            child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Row(
@@ -4152,7 +4799,6 @@ class _GetStartedOnboardingSheetState
                   ),
                 ],
               ),
-            ),
           ),
         );
       },

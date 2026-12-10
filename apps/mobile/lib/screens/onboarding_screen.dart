@@ -9,7 +9,182 @@ import '../models/hub_models.dart';
 import '../services/hub_api_client.dart';
 import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/hub_auth_sheet.dart';
 import '../widgets/post_auth_connect_dialog.dart';
+
+/// Result of live inline URL validation on [OnboardingScreen].
+class OnboardingUrlValidation {
+  const OnboardingUrlValidation({
+    required this.isEmpty,
+    required this.isValid,
+    required this.normalizedUrl,
+    this.autoNormalized = false,
+    this.error,
+  });
+
+  final bool isEmpty;
+  final bool isValid;
+  final String normalizedUrl;
+  final bool autoNormalized;
+  final String? error;
+}
+
+/// Validates and auto-normalizes a hub URL entered in [OnboardingScreen].
+///
+/// Bare hostnames (e.g. `hub.example.com`) are cleanly normalized to
+/// `https://hub.example.com` (or `http://` for local addresses like
+/// `localhost` / `127.0.0.1` / `192.168.*`), while unsupported schemes or
+/// malformed hosts return an inline validation error.
+OnboardingUrlValidation validateOnboardingHubUrl(String raw, AppStrings s) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) {
+    return const OnboardingUrlValidation(
+      isEmpty: true,
+      isValid: false,
+      normalizedUrl: '',
+    );
+  }
+  if (RegExp(r'\s').hasMatch(trimmed)) {
+    return OnboardingUrlValidation(
+      isEmpty: false,
+      isValid: false,
+      normalizedUrl: '',
+      error: s.t(
+        '주소에 공백을 포함할 수 없습니다.',
+        'Hub URL cannot contain spaces.',
+      ),
+    );
+  }
+  final schemeMatch = RegExp(r'^([a-zA-Z][a-zA-Z0-9+.-]*):').firstMatch(trimmed);
+  final hasExplicitScheme = schemeMatch != null &&
+      (trimmed.contains('://') ||
+          !RegExp(r'^[a-zA-Z0-9.-]+:\d+(/|$)').hasMatch(trimmed));
+  if (hasExplicitScheme) {
+    final scheme = schemeMatch.group(1)!.toLowerCase();
+    if (scheme != 'http' && scheme != 'https') {
+      return OnboardingUrlValidation(
+        isEmpty: false,
+        isValid: false,
+        normalizedUrl: '',
+        error: s.t(
+          'http:// 또는 https:// 주소만 지원합니다.',
+          'Only http:// and https:// hub URLs are supported.',
+        ),
+      );
+    }
+  }
+
+  final normalized = normalizeHubUrl(trimmed);
+  final parsed = Uri.tryParse(normalized);
+  if (parsed == null ||
+      (parsed.scheme != 'http' && parsed.scheme != 'https') ||
+      parsed.host.trim().isEmpty) {
+    return OnboardingUrlValidation(
+      isEmpty: false,
+      isValid: false,
+      normalizedUrl: '',
+      error: s.t(
+        '올바른 허브 주소(예: hub.example.com)를 입력해 주세요.',
+        'Enter a valid hub address (e.g. hub.example.com).',
+      ),
+    );
+  }
+
+  final host = parsed.host.toLowerCase();
+  final isIpOrLocal =
+      host == 'localhost' ||
+      RegExp(r'^\d{1,3}(\.\d{1,3}){3}$').hasMatch(host) ||
+      host.contains(':');
+  final hasValidDomainLabel =
+      host.contains('.') &&
+      !host.startsWith('.') &&
+      !host.endsWith('.') &&
+      !host.contains('..') &&
+      RegExp(r'^[a-z0-9.-]+$').hasMatch(host);
+  if (!isIpOrLocal && !hasValidDomainLabel) {
+    return OnboardingUrlValidation(
+      isEmpty: false,
+      isValid: false,
+      normalizedUrl: '',
+      error: s.t(
+        '도메인 형식을 확인해 주세요 (예: https://hub.example.com).',
+        'Check the domain format (e.g. https://hub.example.com).',
+      ),
+    );
+  }
+
+  final lower = trimmed.toLowerCase();
+  final autoNormalized =
+      !lower.startsWith('http://') && !lower.startsWith('https://');
+  return OnboardingUrlValidation(
+    isEmpty: false,
+    isValid: true,
+    normalizedUrl: normalized,
+    autoNormalized: autoNormalized,
+  );
+}
+
+/// Sanitizes a failed connection test error before copying to the clipboard so
+/// bearer tokens, cookies, proxy passwords, and service secrets are never
+/// exposed.
+String sanitizeConnectionErrorForCopy(
+  String rawMessage, {
+  String? hubUrl,
+  String? token,
+  String? cfSecret,
+  String? basicPass,
+  String? customHeaderValue,
+}) {
+  var sanitized = rawMessage.trim();
+  final secrets = <String>[
+    if (token != null) token.trim(),
+    if (cfSecret != null) cfSecret.trim(),
+    if (basicPass != null) basicPass.trim(),
+    if (customHeaderValue != null) customHeaderValue.trim(),
+  ];
+  for (final secret in secrets) {
+    if (secret.length >= 3) {
+      sanitized = sanitized.replaceAll(secret, '[REDACTED]');
+    }
+  }
+  sanitized = sanitized.replaceAll(
+    RegExp(r'\b(Bearer|Basic)\s+[A-Za-z0-9\-._~+/=]+', caseSensitive: false),
+    r'$1 [REDACTED]',
+  );
+  sanitized = sanitized.replaceAll(
+    RegExp(r'(CF_Authorization\s*=\s*)[^\s;,\x27"]+', caseSensitive: false),
+    r'$1[REDACTED]',
+  );
+  sanitized = sanitized.replaceAll(
+    RegExp(
+      r'(CF-Access-Client-Secret\s*[:=]\s*)[^\s;,\x27"]+',
+      caseSensitive: false,
+    ),
+    r'$1[REDACTED]',
+  );
+  sanitized = sanitized.replaceAll(
+    RegExp(
+      r'\b(token|secret|password|apikey|api_key|cookie)\s*[:=]\s*[^\s&;,#\x27"]+',
+      caseSensitive: false,
+    ),
+    r'$1=[REDACTED]',
+  );
+
+  final safeOrigin = () {
+    final trimmedUrl = (hubUrl ?? '').trim();
+    if (trimmedUrl.isEmpty) return '';
+    final normalized = normalizeHubUrl(trimmedUrl);
+    final uri = Uri.tryParse(normalized);
+    if (uri == null || uri.host.isEmpty) return '';
+    final port = uri.hasPort ? ':${uri.port}' : '';
+    return '${uri.scheme}://${uri.host}$port';
+  }();
+
+  if (safeOrigin.isNotEmpty) {
+    return 'Hub: $safeOrigin\nError: $sanitized';
+  }
+  return sanitized;
+}
 
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({
@@ -178,12 +353,27 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 
   Future<void> _runTest() async {
+    final s = AppStrings.of(context, widget.controller);
+    final validation = validateOnboardingHubUrl(_urlCtrl.text, s);
+    if (!validation.isValid) {
+      setState(() {
+        _testResult = ConnectionTestResult(
+          ok: false,
+          message: validation.error ??
+              s.t('허브 주소를 입력해 주세요.', 'Please enter a hub URL.'),
+        );
+      });
+      return;
+    }
+    if (validation.autoNormalized) {
+      _urlCtrl.text = validation.normalizedUrl;
+    }
     setState(() {
       _testing = true;
       _testResult = null;
     });
     final res = await widget.controller.testHubConnection(
-      _urlCtrl.text,
+      validation.normalizedUrl,
       _tokenCtrl.text,
       cfAccessClientId: _cfIdCtrl.text,
       cfAccessClientSecret: _cfSecretCtrl.text,
@@ -200,16 +390,21 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 
   Future<void> _connect() async {
-    final normalized = normalizeHubUrl(_urlCtrl.text);
-    if (normalized.isEmpty) {
-      final s = AppStrings.of(context, widget.controller);
+    final s = AppStrings.of(context, widget.controller);
+    final validation = validateOnboardingHubUrl(_urlCtrl.text, s);
+    if (!validation.isValid) {
       setState(() {
         _testResult = ConnectionTestResult(
           ok: false,
-          message: s.t('허브 주소를 입력해 주세요.', 'Please enter a hub URL.'),
+          message: validation.error ??
+              s.t('허브 주소를 입력해 주세요.', 'Please enter a hub URL.'),
         );
       });
       return;
+    }
+    final normalized = validation.normalizedUrl;
+    if (validation.autoNormalized) {
+      _urlCtrl.text = normalized;
     }
     setState(() {
       _connecting = true;
@@ -246,6 +441,75 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     setState(() => _connecting = false);
     if (widget.isModal) {
       Navigator.of(context).pop(true);
+    }
+  }
+
+  Future<void> _copySanitizedTestError(AppStrings s) async {
+    final res = _testResult;
+    if (res == null || res.ok) return;
+    final sanitized = sanitizeConnectionErrorForCopy(
+      res.message,
+      hubUrl: _urlCtrl.text,
+      token: _tokenCtrl.text,
+      cfSecret: _cfSecretCtrl.text,
+      basicPass: _basicPassCtrl.text,
+      customHeaderValue: _customHeaderValueCtrl.text,
+    );
+    await Clipboard.setData(ClipboardData(text: sanitized));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              '민감 정보를 제외한 오류 내용을 복사했습니다.',
+              'Copied sanitized error details.',
+            ),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _openAuthSheetForRecovery(AppStrings s) async {
+    final normalized = normalizeHubUrl(_urlCtrl.text);
+    final effectiveUrl =
+        normalized.isNotEmpty ? normalized : 'https://hub.example.com';
+    HubProfile? matched;
+    for (final h in widget.controller.hubs) {
+      if (normalizeHubUrl(h.url) == effectiveUrl) {
+        matched = h;
+        break;
+      }
+    }
+    final targetHub = matched ??
+        HubProfile(
+          id: 'onboarding-recovery',
+          name: _nameCtrl.text.trim().isNotEmpty
+              ? _nameCtrl.text.trim()
+              : deriveHubName(effectiveUrl),
+          url: effectiveUrl,
+          token: _tokenCtrl.text.trim(),
+          cfAccessClientId: _cfIdCtrl.text.trim(),
+          cfAccessClientSecret: _cfSecretCtrl.text.trim(),
+          extraHeaders: _collectExtraHeaders(),
+        );
+    final saved = await showHubAuthSheet(
+      context,
+      widget.controller,
+      targetHub,
+      detectedGate: _detectedAuthGate,
+    );
+    if (!mounted || !saved) return;
+    for (final h in widget.controller.hubs) {
+      if (h.id == targetHub.id || normalizeHubUrl(h.url) == effectiveUrl) {
+        setState(() {
+          _tokenCtrl.text = h.token;
+          _cfIdCtrl.text = h.cfAccessClientId;
+          _cfSecretCtrl.text = h.cfAccessClientSecret;
+        });
+        break;
+      }
     }
   }
 
@@ -538,8 +802,13 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 
   Widget _buildConnectTab(ColorScheme cs, AppStrings s) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final urlValidation = validateOnboardingHubUrl(_urlCtrl.text, s);
+    final roseFg = isDark ? AppColors.rose : AppColors.roseLightText;
+    final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
       children: [
         Text(
           s.t('내 AI 봇 허브에 연결하세요', 'Connect to your AI Bot Hub'),
@@ -555,18 +824,74 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ),
           style: TextStyle(color: cs.onSurface.withValues(alpha: 0.72)),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 14),
         TextField(
+          key: const ValueKey('onboarding-url-field'),
           controller: _urlCtrl,
           keyboardType: TextInputType.url,
           autocorrect: false,
+          onChanged: (_) => setState(() {}),
           decoration: InputDecoration(
             labelText: s.t('허브 주소 (URL)', 'Hub URL'),
             hintText: 'https://your-hub.up.railway.app',
             prefixIcon: const Icon(Icons.link),
           ),
         ),
-        const SizedBox(height: 14),
+        if (!urlValidation.isEmpty && !urlValidation.isValid && urlValidation.error != null) ...[
+          const SizedBox(height: 6),
+          Row(
+            key: const ValueKey('onboarding-url-validation-error'),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(Icons.error_outline, size: 15, color: roseFg),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  urlValidation.error!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: roseFg,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ] else if (urlValidation.isValid && urlValidation.autoNormalized) ...[
+          const SizedBox(height: 6),
+          Row(
+            key: const ValueKey('onboarding-url-normalized-hint'),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(
+                  Icons.auto_fix_high_rounded,
+                  size: 15,
+                  color: accentFg,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  s.t(
+                    '연결 시 자동 보정: ${urlValidation.normalizedUrl}',
+                    'Will connect as: ${urlValidation.normalizedUrl}',
+                  ),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: accentFg,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 10),
         TextField(
           controller: _tokenCtrl,
           obscureText: _obscureToken,
@@ -586,7 +911,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             ),
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 10),
         TextField(
           controller: _nameCtrl,
           decoration: InputDecoration(
@@ -596,11 +921,11 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ),
         ),
         if (_detectedAuthGate != AuthGateType.none) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           _buildDetectedServiceAuthCard(cs, s),
         ],
         if (_testResult != null) ...[
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -649,17 +974,56 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                         : const Icon(Icons.rocket_launch_rounded, size: 17),
                     label: Text(s.t('🚀 바로 연결하기', '🚀 Connect Now')),
                     style: FilledButton.styleFrom(
+                      minimumSize: const Size(48, 48),
                       backgroundColor: AppColors.emerald,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 10),
                     ),
+                  ),
+                ] else ...[
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      Semantics(
+                        button: true,
+                        label: s.t('오류 내용 복사', 'Copy sanitized error details'),
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('onboarding-copy-error-btn'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                          ),
+                          onPressed: () => _copySanitizedTestError(s),
+                          icon: const Icon(Icons.copy_rounded, size: 16),
+                          label: Text(s.t('오류 복사', 'Copy Error')),
+                        ),
+                      ),
+                      Semantics(
+                        button: true,
+                        label: s.t('허브 인증 시트 열기', 'Open Hub Auth Sheet'),
+                        child: FilledButton.tonalIcon(
+                          key: const ValueKey('onboarding-open-auth-sheet-btn'),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            visualDensity: VisualDensity.standard,
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                          ),
+                          onPressed: () => _openAuthSheetForRecovery(s),
+                          icon: const Icon(Icons.vpn_key_outlined, size: 16),
+                          label: Text(s.t('인증 시트 열기', 'Open Auth Sheet')),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ],
             ),
           ),
         ],
-        const SizedBox(height: 20),
+        const SizedBox(height: 14),
         Row(
           children: [
             Expanded(
