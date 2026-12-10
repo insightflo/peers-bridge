@@ -923,8 +923,9 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 .ktm-side-filters::-webkit-scrollbar{display:none}
 .ktm-filter-pill{padding:3px 8px;border-radius:999px;font-size:10.5px;font-weight:600;border:1px solid var(--border);background:var(--btn-bg);color:var(--soft);white-space:nowrap;flex-shrink:0}
 .ktm-filter-pill[aria-pressed="true"]{background:var(--btn-active-bg);border-color:var(--btn-active-border);color:var(--btn-active-text)}
-.ktm-room-sec-triage{color:var(--amber)}
+.ktm-room-sec-triage{color:var(--amber);display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap}
 :root[data-theme="light"] .ktm-room-sec-triage{color:#b45309}
+.ktm-room-sec-sub{font-size:10px;font-weight:600;opacity:.88;white-space:nowrap}
 .ktm-draft-badge{display:inline-flex;align-items:center;padding:1px 5px;border-radius:4px;font-size:9.5px;font-weight:700;line-height:1.25;flex-shrink:0;background:var(--notice-bg);color:var(--notice-text);border:1px solid var(--warn-border);vertical-align:middle}
 .ktm-approval-pill{display:inline-flex;align-items:center;padding:1px 5px;border-radius:999px;font-size:9.5px;font-weight:700;line-height:1.2;flex-shrink:0;background:var(--wait-bg);color:var(--wait-text);border:1px solid var(--wait-stroke);vertical-align:middle}
 .ktm-room-search{display:flex;align-items:center;gap:6px;padding:7px 14px;border-bottom:1px solid var(--border);background:var(--panel-card-head);flex-shrink:0}
@@ -1901,10 +1902,17 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  .ktm-unanswered-jump-btn{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%;padding:4px 11px;border-radius:999px;border:1px solid #b47818;background:#3b290a;color:#fef3c7;font-size:11.5px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity 140ms ease-out,transform 140ms ease-out}
  :root[data-theme="light"] .ktm-unanswered-jump-btn{border-color:#d97706;background:#fef3c7;color:#78350f}
  .ktm-unanswered-jump-btn:hover{opacity:.92}
- .ktm-unanswered-jump-btn:focus-visible,.ktm-unanswered-jump-dismiss:focus-visible,.ktm-status-dismiss:focus-visible,.ktm-outbox-item-del:focus-visible,.ktm-queue-clear-all:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
- .ktm-unanswered-jump-dismiss{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border-radius:7px;border:1px solid #855c18;background:#241a08;color:#fde68a;font-size:12px;font-weight:700;line-height:1;flex-shrink:0;transition:opacity 140ms ease-out,transform 140ms ease-out}
+ .ktm-unanswered-jump-btn:focus-visible,.ktm-unanswered-jump-dismiss:focus-visible,.kt-unans-clear-btn:focus-visible,.ktm-status-dismiss:focus-visible,.ktm-outbox-item-del:focus-visible,.ktm-queue-clear-all:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+ .ktm-unanswered-jump-dismiss{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:24px;min-height:24px;padding:3px 9px;border-radius:7px;border:1px solid #855c18;background:#241a08;color:#fde68a;font-size:11.5px;font-weight:700;line-height:1.2;white-space:nowrap;flex-shrink:0;transition:opacity 140ms ease-out,transform 140ms ease-out}
  :root[data-theme="light"] .ktm-unanswered-jump-dismiss{border-color:#d97706;background:#fffbeb;color:#78350f}
- .ktm-unanswered-jump-dismiss:hover{opacity:.85}
+ .ktm-unanswered-jump-dismiss:hover:not(:disabled){opacity:.85}
+ .ktm-unanswered-jump-dismiss:disabled{opacity:.55;cursor:wait}
+ .kt-unans-row{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+ .kt-row.left .kt-unans-row{justify-content:flex-start}
+ .kt-unans-clear-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:24px;min-height:24px;padding:2px 8px;border-radius:999px;border:1px solid #855c18;background:#241a08;color:#fde68a;font-size:10.5px;font-weight:700;line-height:1.2;white-space:nowrap;cursor:pointer;transition:opacity 140ms ease-out,transform 140ms ease-out}
+ :root[data-theme="light"] .kt-unans-clear-btn{border-color:#d97706;background:#fffbeb;color:#78350f}
+ .kt-unans-clear-btn:hover:not(:disabled){opacity:.88}
+ .kt-unans-clear-btn:disabled{opacity:.55;cursor:wait}
  .ktm-status-row{display:flex;align-items:center;gap:6px;margin:0}
  .ktm-status-row[hidden]{display:none!important}
  .ktm-status-row .inline-status{flex:1;min-width:0;margin:0}
@@ -1929,11 +1937,11 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  @media (max-width: 760px){
   .ktm-unanswered-jump-bar{padding:4px 9px;gap:6px}
   .ktm-unanswered-jump-btn{padding:3px 9px;font-size:11px}
-  .ktm-unanswered-jump-dismiss{width:22px;height:22px}
+  .ktm-unanswered-jump-dismiss{min-width:24px;min-height:24px;padding:3px 8px;font-size:11px}
   .ktm-outbox-bar{padding:5px 9px}
  }
  @media (prefers-reduced-motion: reduce){
-  .ktm-unanswered-jump-btn,.ktm-unanswered-jump-dismiss,.ktm-status-dismiss,.ktm-outbox-item-del,.ktm-queue-clear-all,.kt-opt-btn.discard{transition:none!important}
+  .ktm-unanswered-jump-btn,.ktm-unanswered-jump-dismiss,.kt-unans-clear-btn,.ktm-status-dismiss,.ktm-outbox-item-del,.ktm-queue-clear-all,.kt-opt-btn.discard{transition:none!important}
  }
  /* --- Bot Character Avatar System & Picker (#botAvatarDialog) --- */
  .bot-av{--bot-av-bg:#1e293b;--bot-av-fg:#e2e8f0;--bot-av-ring:#94a3b8;position:relative;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;padding:0;background:transparent!important;border:none!important;box-shadow:none!important;clip-path:none!important;border-radius:0;overflow:visible;user-select:none;vertical-align:middle}
@@ -3252,9 +3260,9 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
     <button type="button" id="ktmGoalCancelBtn" class="ktm-goal-act" aria-label="대화방 목표 편집 취소">취소</button>
    </form>
   </div>
-  <div id="ktmUnansweredJumpBar" class="ktm-unanswered-jump-bar" role="region" aria-label="미응답 메시지 이동" hidden>
-   <button type="button" id="ktmUnansweredJumpBtn" class="ktm-unanswered-jump-btn" aria-label="미응답 메시지로 이동"><span class="kub-ico-slot" data-kub-ico="clock" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">미응답 0건 · 이동</span></button>
-   <button type="button" id="ktmUnansweredJumpDismissBtn" class="ktm-unanswered-jump-dismiss" aria-label="미응답 이동 바 닫기" title="닫기">✕</button>
+  <div id="ktmUnansweredJumpBar" class="ktm-unanswered-jump-bar" role="region" aria-label="봇 답장 대기 메시지 이동" hidden>
+   <button type="button" id="ktmUnansweredJumpBtn" class="ktm-unanswered-jump-btn" aria-label="봇 답장 대기 메시지로 이동"><span class="kub-ico-slot" data-kub-ico="clock" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">봇 답장 대기 0건 · 이동</span></button>
+   <button type="button" id="ktmUnansweredJumpDismissBtn" class="ktm-unanswered-jump-dismiss" aria-label="이 방의 봇 답장 대기 표시를 영구 해제" title="이 방의 봇 답장 대기 표시를 영구 해제"><span class="kub-ico-slot" data-kub-ico="check" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">해제</span></button>
   </div>
   <div id="ktmOfflineSvcBanner" class="ktm-svc-banner" hidden><span id="ktmOfflineSvcText">이 봇은 아직 연결 설정이 완료되지 않았습니다</span><button type="button" id="ktmOfflineSvcGuide" class="primary"><span class="kub-ico-slot" data-kub-ico="compass" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">설정 마법사 열기</span></button></div>
   <div id="ktmMutedBanner" class="ktm-svc-banner" hidden><span id="ktmMutedText"></span><button type="button" id="ktmMutedResumeBtn" class="primary"><span class="kub-ico-slot" data-kub-ico="play" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">지금 재개</span></button></div>
@@ -4202,13 +4210,23 @@ const online = peer => peer.status === 'online';
 const managed = peer => peer.managed === true || peer.managed === 1;
 const delivered = message => message.delivered === true || message.delivered === 1;
 const UNANSWERED_UI_THRESHOLD_MS = 2 * 60 * 1000;
+function isUnansweredCleared(item, recipient) {
+ if (item && item.unanswered_cleared_at) return true;
+ if (recipient && recipient.unanswered_cleared_at) return true;
+ if (typeof localClearedUnansweredIds !== 'undefined' && localClearedUnansweredIds && typeof localClearedUnansweredIds.has === 'function') {
+  if (recipient && recipient.msg_id != null) return localClearedUnansweredIds.has(String(recipient.msg_id));
+  if (item && Array.isArray(item.ids) && item.ids.length) return item.ids.every(x => localClearedUnansweredIds.has(String(x)));
+  if (item && item.id != null) return localClearedUnansweredIds.has(String(item.id));
+ }
+ return false;
+}
 function elapsedMinutesSince(timestamp) {
  const stamp = Date.parse(timestamp || '');
  if (!Number.isFinite(stamp)) return 0;
  return Math.max(0, Math.floor((Date.now() - stamp) / 60000));
 }
 function peerUnansweredLabel(count) {
- return t('미응답 ' + count, count + ' unanswered');
+ return t('봇 답장 대기 ' + count, 'Awaiting bot ' + count);
 }
 function peerUnansweredBadge(peer) {
  if (!peer || isHuman(peer)) return null;
@@ -4216,18 +4234,18 @@ function peerUnansweredBadge(peer) {
  if (count <= 0) return null;
  const badge = el('span','badge unanswered-pill',peerUnansweredLabel(count));
  const minutes = peer.oldest_unanswered_at ? elapsedMinutesSince(peer.oldest_unanswered_at) : 0;
- badge.title = t('가장 오래된 미응답 메시지가 ' + minutes + '분 전에 도착했습니다','Oldest unanswered message arrived ' + minutes + 'm ago');
+ badge.title = t('봇이 아직 답장하지 않은 내 메시지 ' + count + '건 — 가장 오래된 요청 ' + minutes + '분 전','Bot has not replied to ' + count + ' of your message(s) — oldest ' + minutes + 'm ago');
  badge.setAttribute('aria-label', badge.textContent + '. ' + badge.title);
  return badge;
 }
 function messageUnansweredLabel(minutes) {
- return t('수신됨 · 미응답 ' + minutes + '분','Delivered · unanswered ' + minutes + 'm');
+ return t('수신됨 · 봇 답장 대기 ' + minutes + '분','Delivered · Awaiting bot ' + minutes + 'm');
 }
 function unansweredMinutesForMsg(item, now = Date.now()) {
- if (!item || !Array.isArray(item.recipients)) return 0;
+ if (!item || item.unanswered_cleared_at || !Array.isArray(item.recipients)) return 0;
  let minutes = 0;
  for (const recipient of item.recipients) {
-  if (!recipient || !recipient.delivered || recipient.replied_at) continue;
+  if (!recipient || !recipient.delivered || recipient.replied_at || isUnansweredCleared(item, recipient)) continue;
   const target = peers().find(p => p.id === recipient.id);
   if (!target || isHuman(target)) continue;
   const stamp = Date.parse(recipient.sent_at || item.sent_at || '');
@@ -4237,13 +4255,13 @@ function unansweredMinutesForMsg(item, now = Date.now()) {
  return minutes;
 }
 function messageUnansweredBadge(item) {
- if (!item || !Array.isArray(item.recipients)) return null;
+ if (!item || item.unanswered_cleared_at || !Array.isArray(item.recipients)) return null;
  const now = Date.now();
  const minutes = unansweredMinutesForMsg(item, now);
  if (!minutes) return null;
  const names = [];
  for (const recipient of item.recipients) {
-  if (!recipient || !recipient.delivered || recipient.replied_at) continue;
+  if (!recipient || !recipient.delivered || recipient.replied_at || isUnansweredCleared(item, recipient)) continue;
   const target = peers().find(p => p.id === recipient.id);
   if (!target || isHuman(target)) continue;
   const stamp = Date.parse(recipient.sent_at || item.sent_at || '');
@@ -4251,7 +4269,9 @@ function messageUnansweredBadge(item) {
   names.push(displayName(recipient.id));
  }
  const badge = el('span','badge unanswered-pill',messageUnansweredLabel(minutes));
- badge.title = names.length ? names.join(', ') : t('봇 응답 대기중','Waiting for bot reply');
+ badge.title = names.length
+  ? t(names.join(', ') + ' — 봇이 아직 답장하지 않았습니다', names.join(', ') + ' — waiting for bot reply')
+  : t('봇이 아직 답장하지 않았습니다','Waiting for bot reply');
  badge.setAttribute('aria-label', badge.textContent + '. ' + badge.title);
  return badge;
 }
@@ -8054,19 +8074,37 @@ function collectRoomUnansweredMsgIds(items, nowMs = Date.now(), opts = {}) {
   }
   return false;
  };
+ const clearedSet = (() => {
+  if (opts && opts.clearedIds) {
+   if (opts.clearedIds instanceof Set) return opts.clearedIds;
+   if (Array.isArray(opts.clearedIds)) return new Set(opts.clearedIds.map(x => String(x)));
+  }
+  if (typeof localClearedUnansweredIds !== 'undefined' && localClearedUnansweredIds instanceof Set && localClearedUnansweredIds.size) {
+   return localClearedUnansweredIds;
+  }
+  return null;
+ })();
  const matches = [];
  for (let idx = 0; idx < items.length; idx++) {
   const item = items[idx];
   if (isSystemItem(item)) continue;
+  if (item.unanswered_cleared_at) continue;
   const msgId = item.id != null && item.id !== ''
    ? item.id
    : (Array.isArray(item.ids) && item.ids.length ? item.ids[0] : null);
   if (msgId == null || msgId === '') continue;
+  if (clearedSet) {
+   if (Array.isArray(item.ids) && item.ids.length) {
+    if (item.ids.every(x => clearedSet.has(String(x)))) continue;
+   } else if (clearedSet.has(String(msgId))) {
+    continue;
+   }
+  }
   let qualified = false;
   if (opts && typeof opts.unansweredMinutes === 'function') {
    const mins = opts.unansweredMinutes(item, now);
    if (mins !== null && mins !== undefined && Number(mins) > 0) qualified = true;
-  } else if (typeof unansweredMinutesForMsg === 'function' && !(opts && (opts.peers || opts.isHumanPeer)) && Array.isArray(item.recipients)) {
+  } else if (typeof unansweredMinutesForMsg === 'function' && !(opts && (opts.peers || opts.isHumanPeer || opts.clearedIds)) && Array.isArray(item.recipients)) {
    const mins = unansweredMinutesForMsg(item, now);
    if (mins !== null && mins !== undefined && Number(mins) > 0) qualified = true;
   } else {
@@ -8074,7 +8112,11 @@ function collectRoomUnansweredMsgIds(items, nowMs = Date.now(), opts = {}) {
    for (const rec of recs) {
     if (!rec || typeof rec !== 'object') continue;
     const isDel = rec.delivered === true || rec.delivered === 1;
-    if (!isDel || rec.replied_at) continue;
+    if (!isDel || rec.replied_at || rec.unanswered_cleared_at) continue;
+    if (clearedSet) {
+     const recMsgId = rec.msg_id != null ? rec.msg_id : (rec === item ? msgId : null);
+     if (recMsgId != null && clearedSet.has(String(recMsgId))) continue;
+    }
     const targetId = rec.id != null ? rec.id : rec.to_id;
     if (isTargetHuman(targetId, rec)) continue;
     const stamp = Date.parse(rec.sent_at || item.sent_at || '');
@@ -8133,13 +8175,13 @@ function computeExpandedWindowLimit(items, targetMsgId, currentLimit = 120, step
 }
 function formatUnansweredJumpLabel(count, activeIndex, langCode = 'ko') {
  const total = Math.max(0, Math.floor(Number(count) || 0));
- if (total <= 0) return langCode === 'ko' ? '⏳ 미응답 0건 · 이동' : '⏳ 0 unanswered · Jump';
+ if (total <= 0) return langCode === 'ko' ? '봇 답장 대기 0건 · 이동' : 'Awaiting bot (0) · Jump';
  const pos = (Number.isFinite(Number(activeIndex)) && Number(activeIndex) >= 0 && Number(activeIndex) < total)
   ? Math.floor(Number(activeIndex)) + 1
   : 1;
  return langCode === 'ko'
-  ? ('⏳ 미응답 ' + total + '건 · 이동 (' + pos + '/' + total + ')')
-  : ('⏳ ' + total + ' unanswered · Jump (' + pos + '/' + total + ')');
+  ? ('봇 답장 대기 ' + total + '건 · 이동 (' + pos + '/' + total + ')')
+  : ('Awaiting bot (' + total + ') · Jump (' + pos + '/' + total + ')');
 }
 // --- End Chat UX Unanswered & Composer Dismiss Pure Helpers ---
 function mePeer() { return peers().find(isHuman) || null; }
@@ -9384,7 +9426,7 @@ function syncRecentMessagesIntoRoomCache(recent) {
    if (!m || m.id == null) return m;
    const fresh = byId.get(m.id);
    if (!fresh) return m;
-   if (Boolean(m.delivered) !== Boolean(fresh.delivered) || m.text !== fresh.text) {
+   if (Boolean(m.delivered) !== Boolean(fresh.delivered) || m.text !== fresh.text || m.replied_at !== fresh.replied_at || m.unanswered_cleared_at !== fresh.unanswered_cleared_at) {
     changed = true;
     return {...m, ...fresh};
    }
@@ -9409,10 +9451,12 @@ function accept(data) {
 async function refresh(epoch = generation) { const snapshot = await api('/api/snapshot', {}, epoch); if (epoch === generation) accept(snapshot); }
 const ROOM_PAGE_SIZE = 50, ROOM_PREVIEW_SIZE = 10;
 const roomHistoryCache = new Map(), roomHistoryMeta = new Map(), roomHistoryInFlight = new Map();
+const localClearedUnansweredIds = new Set();
 function resetRoomHistoryCache() {
  roomHistoryCache.clear();
  roomHistoryMeta.clear();
  roomHistoryInFlight.clear();
+ localClearedUnansweredIds.clear();
 }
 function recordLiveMessageInRoomCache(message) {
  if (!message || typeof message !== 'object') return;
@@ -13641,6 +13685,7 @@ function applyStaticLang() {
   for (const b of $('ktmSidebarFilters').querySelectorAll('button[data-filter]')) {
    const pair = sideFilterLabels[b.dataset.filter];
    if (pair) b.textContent = t(pair[0], pair[1]);
+   if (b.dataset.filter === 'needs_you') b.title = t('내 승인 대기 · 안 읽음 · 봇 답장 대기 방 보기', 'Show rooms with your approvals, unread messages, or awaiting bot replies');
   }
  }
  setAria('boardSearch', '업무 검색', 'Search tasks');
@@ -13722,10 +13767,11 @@ function applyStaticLang() {
  setTxt('#ktmToolLabelSound', '대화방 알림 소리', 'Chat Alert Sound');
  setTxt('#ktmToolDescSound', '새 메시지·승인 요청 도착 시 알림음 재생', 'Play chime on new messages and approvals');
  if (typeof syncKtmComposerToolsPopover === 'function') syncKtmComposerToolsPopover();
- setAria('ktmUnansweredJumpBar', '미응답 메시지 이동', 'Unanswered messages jump bar');
- setAria('ktmUnansweredJumpBtn', '미응답 메시지로 이동', 'Jump to unanswered message');
- setAria('ktmUnansweredJumpDismissBtn', '미응답 이동 바 닫기', 'Dismiss unanswered jump bar');
- setTitle('ktmUnansweredJumpDismissBtn', '닫기', 'Dismiss');
+ setAria('ktmUnansweredJumpBar', '봇 답장 대기 메시지 이동', 'Awaiting bot messages jump bar');
+ setAria('ktmUnansweredJumpBtn', '봇 답장 대기 메시지로 이동', 'Jump to message awaiting bot reply');
+ setTxt('#ktmUnansweredJumpDismissBtn .kub-lbl', '해제', 'Clear');
+ setAria('ktmUnansweredJumpDismissBtn', '이 방의 봇 답장 대기 표시를 영구 해제', 'Permanently clear waiting-on-bot notices in this room');
+ setTitle('ktmUnansweredJumpDismissBtn', '이 방의 봇 답장 대기 표시를 영구 해제', 'Permanently clear waiting-on-bot notices in this room');
  setAria('ktmStatusDismissBtn', '알림 닫기', 'Dismiss status alert');
  setTitle('ktmStatusDismissBtn', '닫기', 'Dismiss');
  setAria('ktmOutboxBar', '오프라인 발신 대기열', 'Offline outbox queue');
@@ -15229,7 +15275,8 @@ function groupRoomTimeline(rawMessages, cfg, roomMap = null) {
    }
   }
   if (matchPrev) {
-   matchPrev.recipients.push({id:t,delivered:delivered(m),replied_at:m.replied_at ?? null,sent_at:m.sent_at});
+   matchPrev.recipients.push({id:t,msg_id:m.id,delivered:delivered(m),replied_at:m.replied_at ?? null,unanswered_cleared_at:m.unanswered_cleared_at ?? null,sent_at:m.sent_at});
+   if (matchPrev.unanswered_cleared_at && !m.unanswered_cleared_at) matchPrev.unanswered_cleared_at = null;
    if (m.id != null) matchPrev.ids.push(m.id);
    if (!delivered(m)) matchPrev.undelivered += 1;
    continue;
@@ -15237,8 +15284,9 @@ function groupRoomTimeline(rawMessages, cfg, roomMap = null) {
   out.push({
    id:m.id,ids:m.id != null ? [m.id] : [],fromId:f,toId:t,fromAlias:m.from_alias,fromMe,text:text(m.text),sent_at:m.sent_at,stamp,
    attachments:m.attachments,attKey,room,
+   unanswered_cleared_at:m.unanswered_cleared_at ?? null,
    replyToId,replyToFromId:text(m.reply_to_from_id || ''),replyToAlias:text(m.reply_to_alias || ''),replyToText:text(m.reply_to_text || ''),
-   recipients:[{id:t,delivered:delivered(m),replied_at:m.replied_at ?? null,sent_at:m.sent_at}],
+   recipients:[{id:t,msg_id:m.id,delivered:delivered(m),replied_at:m.replied_at ?? null,unanswered_cleared_at:m.unanswered_cleared_at ?? null,sent_at:m.sent_at}],
    undelivered:delivered(m) ? 0 : 1,
    raw:m
   });
@@ -15866,7 +15914,17 @@ function renderMessengerSidebar() {
  const hoistedIds = new Set();
  const needsYouEntries = sortRoomsByTriage(filteredEntries.filter(e => e.triage.needsYou));
  if ((ktmSidebarFilter === 'all' || ktmSidebarFilter === 'needs_you') && needsYouEntries.length) {
-  list.append(el('div', 'ktm-room-sec ktm-room-sec-triage', t('🔔 확인 필요 (' + needsYouEntries.length + ')', '🔔 Needs You (' + needsYouEntries.length + ')')));
+  const needsApproveRooms = needsYouEntries.filter(e => (e.pendingApprovals || 0) > 0 || e.activityState === 'waiting').length;
+  const needsUnreadRooms = needsYouEntries.filter(e => (e.unreadCnt || 0) > 0).length;
+  const needsBotReplyRooms = needsYouEntries.filter(e => (e.unansweredCount || 0) > 0).length;
+  const needsPartsKo = [], needsPartsEn = [];
+  if (needsApproveRooms > 0) { needsPartsKo.push('내 승인 ' + needsApproveRooms); needsPartsEn.push('Your approval ' + needsApproveRooms); }
+  if (needsUnreadRooms > 0) { needsPartsKo.push('안 읽음 ' + needsUnreadRooms); needsPartsEn.push('Unread ' + needsUnreadRooms); }
+  if (needsBotReplyRooms > 0) { needsPartsKo.push('봇 답장 대기 ' + needsBotReplyRooms); needsPartsEn.push('Awaiting bot ' + needsBotReplyRooms); }
+  const needsSecEl = el('div', 'ktm-room-sec ktm-room-sec-triage');
+  needsSecEl.append(el('span', 'ktm-room-sec-title', t('확인 필요 (' + needsYouEntries.length + ')', 'Needs You (' + needsYouEntries.length + ')')));
+  if (needsPartsKo.length) needsSecEl.append(el('span', 'ktm-room-sec-sub', t(needsPartsKo.join(' · '), needsPartsEn.join(' · '))));
+  list.append(needsSecEl);
   for (const e of needsYouEntries) {
    hoistedIds.add(e.id);
    renderRoomRow(e);
@@ -16183,7 +16241,7 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
   typeof optimisticSigForRoom === 'function' && typeof optimisticMessages !== 'undefined' ? optimisticSigForRoom(optimisticMessages, cfg.id) : '',
   (displayed?.approvals || []).map(a => a.id + ':' + a.status + ':' + a.relay_message_id + ':' + text(a.decision_note)).join(','),
   typeof peers === 'function' ? peers().map(p => p.id + ':' + text(p.avatar_character) + ':' + text(p.avatar_shape) + ':' + text(p.avatar_color)).join(',') : '',
-  ...timeline.map(it => text(it.id) + ':' + (it.ids ? it.ids.join(',') : '') + ':' + it.undelivered + ':' + (it.recipients || []).map(r => text(r.replied_at || '')).join(',') + ':' + unansweredMinutesForMsg(it) + ':' + (typeof threadIndex !== 'undefined' && threadIndex ? (threadIndex.getCount(it) + ':' + threadIndex.getLatestReplyId(it)) : '')),
+  ...timeline.map(it => text(it.id) + ':' + (it.ids ? it.ids.join(',') : '') + ':' + it.undelivered + ':' + text(it.unanswered_cleared_at || '') + ':' + (it.recipients || []).map(r => text(r.replied_at || '') + '/' + text(r.unanswered_cleared_at || '')).join(',') + ':' + unansweredMinutesForMsg(it) + ':' + (typeof threadIndex !== 'undefined' && threadIndex ? (threadIndex.getCount(it) + ':' + threadIndex.getLatestReplyId(it)) : '')),
  ].join('|');
  const prevScrollHeight = log.scrollHeight, prevScrollTop = log.scrollTop;
  const wasNearBottom = !preserveScroll && (scrollToBottom || (log.scrollHeight - log.scrollTop - log.clientHeight < 64));
@@ -16465,7 +16523,24 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
     meta.append(unread);
    }
    const unanswered = messageUnansweredBadge(item);
-   if (unanswered) meta.append(unanswered);
+   if (unanswered) {
+    const clearIds = !isHistory ? unansweredMsgIdsForItem(item) : [];
+    if (clearIds.length) {
+     const unansRow = el('div', 'kt-unans-row');
+     const clearBtn = el('button', 'kt-unans-clear-btn', t('해제', 'Clear'));
+     clearBtn.type = 'button';
+     clearBtn.setAttribute('aria-label', t('이 메시지의 봇 답장 대기 해제', 'Clear waiting-on-bot notice for this message'));
+     clearBtn.title = t('이 메시지의 봇 답장 대기 표시를 영구 해제', 'Permanently clear waiting-on-bot notice for this message');
+     clearBtn.addEventListener('click', event => {
+      event.stopPropagation();
+      void clearUnansweredMessages({ ids: clearIds, scope: 'message', triggerBtn: clearBtn });
+     });
+     unansRow.append(unanswered, clearBtn);
+     meta.append(unansRow);
+    } else {
+     meta.append(unanswered);
+    }
+   }
    if (!nextSameMinute) {
     const tm = el('time','kt-time',localHourMinute(item.sent_at) || relative(item.sent_at));
     tm.title = text(item.sent_at);
@@ -17280,8 +17355,174 @@ function renderKtmUnansweredJumpBar(cfg, unansweredIds) {
  const dismissed = ktmUnansweredJumpState.hiddenNonce === ktmRoomOpenNonce;
  bar.hidden = !ids.length || dismissed;
  if (!ids.length) return;
- setKubBtnLabel(btn, formatUnansweredJumpLabel(ids.length, ktmUnansweredJumpState.index, lang).replace(/^⏳\s*/, ''));
- btn.setAttribute('aria-label', t('미응답 메시지로 이동 (' + ids.length + '건)', 'Jump to unanswered message (' + ids.length + ')'));
+ setKubBtnLabel(btn, formatUnansweredJumpLabel(ids.length, ktmUnansweredJumpState.index, lang));
+ btn.setAttribute('aria-label', t('봇 답장 대기 메시지로 이동 (' + ids.length + '건)', 'Jump to message awaiting bot reply (' + ids.length + ')'));
+ setKubBtnLabel('ktmUnansweredJumpDismissBtn', t('해제', 'Clear'));
+}
+function unansweredMsgIdsForItem(item) {
+ const out = [];
+ const seen = new Set();
+ const pushId = rawId => {
+  const n = Number(rawId);
+  if (!Number.isFinite(n) || n <= 0) return;
+  const k = String(n);
+  if (seen.has(k)) return;
+  seen.add(k);
+  out.push(n);
+ };
+ if (item && Array.isArray(item.recipients)) {
+  const now = Date.now();
+  for (const rec of item.recipients) {
+   if (!rec || !rec.delivered || rec.replied_at || isUnansweredCleared(item, rec)) continue;
+   const target = peers().find(p => p.id === rec.id);
+   if (!target || isHuman(target)) continue;
+   const stamp = Date.parse(rec.sent_at || item.sent_at || '');
+   if (!Number.isFinite(stamp) || now - stamp < UNANSWERED_UI_THRESHOLD_MS) continue;
+   if (rec.msg_id != null) pushId(rec.msg_id);
+  }
+ }
+ if (!out.length && item) {
+  if (Array.isArray(item.ids) && item.ids.length) item.ids.forEach(pushId);
+  else if (item.id != null) pushId(item.id);
+ }
+ return out;
+}
+async function clearUnansweredMessages({ ids = [], roomId = '', peerId = '', scope = 'room', triggerBtn = null } = {}) {
+ const numericIds = [];
+ const idSeen = new Set();
+ for (const rawId of (Array.isArray(ids) ? ids : [])) {
+  const n = Number(rawId);
+  if (!Number.isFinite(n) || n <= 0) continue;
+  const k = String(n);
+  if (idSeen.has(k)) continue;
+  idSeen.add(k);
+  numericIds.push(n);
+ }
+ const payload = {};
+ if (numericIds.length) payload.ids = numericIds;
+ if (roomId) payload.room_id = roomId;
+ if (peerId) payload.peer_id = peerId;
+ if (!payload.ids && !payload.room_id && !payload.peer_id) return;
+
+ const nowIso = new Date().toISOString();
+ const addedLocalIds = [];
+ for (const k of idSeen) {
+  if (!localClearedUnansweredIds.has(k)) {
+   localClearedUnansweredIds.add(k);
+   addedLocalIds.push(k);
+  }
+ }
+ const prevMsgClearedMap = new Map();
+ const touchedPeerDeltas = new Map();
+ const countedMsgIds = new Set();
+ const matchesClearTarget = m => {
+  if (!m || typeof m !== 'object') return false;
+  if (m.id != null && idSeen.has(String(m.id))) return true;
+  if (scope === 'room' && peerId && delivered(m) && !m.replied_at && !m.unanswered_cleared_at) {
+   const targetId = linkEndpointId(m.to_id);
+   if (targetId === peerId) {
+    const stamp = Date.parse(m.sent_at || '');
+    if (Number.isFinite(stamp) && Date.now() - stamp >= UNANSWERED_UI_THRESHOLD_MS) return true;
+   }
+  }
+  return false;
+ };
+ const markList = list => {
+  if (!Array.isArray(list)) return;
+  for (const m of list) {
+   if (!matchesClearTarget(m)) continue;
+   if (!prevMsgClearedMap.has(m)) prevMsgClearedMap.set(m, m.unanswered_cleared_at ?? null);
+   const wasCleared = Boolean(m.unanswered_cleared_at);
+   m.unanswered_cleared_at = nowIso;
+   if (m.id != null) {
+    const k = String(m.id);
+    if (!localClearedUnansweredIds.has(k)) {
+     localClearedUnansweredIds.add(k);
+     addedLocalIds.push(k);
+    }
+    if (!wasCleared && !m.replied_at && delivered(m) && !countedMsgIds.has(k)) {
+     countedMsgIds.add(k);
+     const toPeer = linkEndpointId(m.to_id);
+     if (toPeer) touchedPeerDeltas.set(toPeer, (touchedPeerDeltas.get(toPeer) || 0) + 1);
+    }
+   }
+  }
+ };
+ if (displayed && Array.isArray(displayed.recent_messages)) markList(displayed.recent_messages);
+ if (latest && Array.isArray(latest.recent_messages)) markList(latest.recent_messages);
+ for (const cachedList of roomHistoryCache.values()) markList(cachedList);
+
+ const prevPeerCounts = new Map();
+ const updatePeerList = list => {
+  if (!Array.isArray(list)) return;
+  for (const p of list) {
+   if (!p || isHuman(p) || prevPeerCounts.has(p)) continue;
+   const delta = touchedPeerDeltas.get(p.id) || 0;
+   const isDirectRoomTarget = scope === 'room' && peerId && p.id === peerId;
+   if (!isDirectRoomTarget && delta <= 0) continue;
+   prevPeerCounts.set(p, {
+    unanswered_count: p.unanswered_count,
+    oldest_unanswered_at: p.oldest_unanswered_at,
+   });
+   const cur = Math.max(0, Math.floor(Number(p.unanswered_count) || 0));
+   const nextCnt = isDirectRoomTarget ? 0 : Math.max(0, cur - delta);
+   p.unanswered_count = nextCnt;
+   if (nextCnt <= 0) p.oldest_unanswered_at = null;
+  }
+ };
+ if (displayed && Array.isArray(displayed.peers)) updatePeerList(displayed.peers);
+ if (latest && Array.isArray(latest.peers)) updatePeerList(latest.peers);
+
+ const prevHiddenNonce = ktmUnansweredJumpState.hiddenNonce;
+ if (scope === 'room') {
+  ktmUnansweredJumpState.hiddenNonce = ktmRoomOpenNonce;
+  if ($('ktmUnansweredJumpBar')) $('ktmUnansweredJumpBar').hidden = true;
+ }
+ if (triggerBtn) triggerBtn.disabled = true;
+ renderMessengerSidebar();
+ renderMessengerMain(false, true);
+ if (typeof render === 'function') render();
+
+ try {
+  const res = await api('/api/messages/clear-unanswered', {
+   method: 'POST',
+   body: JSON.stringify(payload),
+  });
+  const clearedAt = (res && res.cleared_at) || nowIso;
+  for (const m of prevMsgClearedMap.keys()) m.unanswered_cleared_at = clearedAt;
+  const fallbackCount = Math.max(numericIds.length, countedMsgIds.size);
+  const clearedCount = (res && res.cleared != null && Number.isFinite(Number(res.cleared)))
+   ? Math.max(0, Math.floor(Number(res.cleared)))
+   : fallbackCount;
+  showToast(
+   clearedCount > 0
+    ? t('봇 답장 대기 ' + clearedCount + '건을 영구 해제했습니다', 'Cleared ' + clearedCount + ' waiting-on-bot notice(s)')
+    : t('봇 답장 대기 표시를 영구 해제했습니다', 'Cleared waiting-on-bot notices'),
+   'success'
+  );
+  refresh().catch(() => {});
+ } catch (err) {
+  for (const k of addedLocalIds) localClearedUnansweredIds.delete(k);
+  for (const [m, prevVal] of prevMsgClearedMap.entries()) m.unanswered_cleared_at = prevVal;
+  for (const [p, prevPeer] of prevPeerCounts.entries()) {
+   p.unanswered_count = prevPeer.unanswered_count;
+   p.oldest_unanswered_at = prevPeer.oldest_unanswered_at;
+  }
+  ktmUnansweredJumpState.hiddenNonce = prevHiddenNonce;
+  renderMessengerSidebar();
+  renderMessengerMain(false, true);
+  if (typeof render === 'function') render();
+  showToast(
+   t('봇 답장 대기 해제 실패: ' + text(err && err.message || err), 'Failed to clear waiting-on-bot notice: ' + text(err && err.message || err)),
+   'error',
+   {
+    label: t('다시 시도', 'Retry'),
+    onClick: () => { void clearUnansweredMessages({ ids: numericIds, roomId, peerId, scope, triggerBtn: null }); },
+   }
+  );
+ } finally {
+  if (triggerBtn) triggerBtn.disabled = false;
+ }
 }
 function jumpToUnansweredMessage(msgId, opts = {}) {
  if (msgId == null || msgId === '') return false;
@@ -17356,8 +17597,27 @@ if ($('ktmUnansweredJumpBtn')) {
 }
 if ($('ktmUnansweredJumpDismissBtn')) {
  $('ktmUnansweredJumpDismissBtn').addEventListener('click', () => {
-  ktmUnansweredJumpState.hiddenNonce = ktmRoomOpenNonce;
-  if ($('ktmUnansweredJumpBar')) $('ktmUnansweredJumpBar').hidden = true;
+  const cfg = roomConfig(activeRoomId);
+  const jumpIds = Array.isArray(ktmUnansweredJumpState.ids) ? ktmUnansweredJumpState.ids : [];
+  const jumpSet = new Set(jumpIds.map(x => String(x)));
+  const expandedIds = [];
+  const timeline = Array.isArray(lastRenderedRoomTimeline) ? lastRenderedRoomTimeline : [];
+  for (const it of timeline) {
+   if (!it) continue;
+   const hit = (it.id != null && jumpSet.has(String(it.id)))
+    || (Array.isArray(it.ids) && it.ids.some(x => jumpSet.has(String(x))));
+   if (hit) expandedIds.push(...unansweredMsgIdsForItem(it));
+  }
+  for (const id of jumpIds) expandedIds.push(id);
+  const directPeerId = cfg && cfg.type === 'direct' && Array.isArray(cfg.members) && cfg.members.length === 1 ? cfg.members[0] : '';
+  const roomId = cfg && cfg.id && cfg.type !== 'history' ? cfg.id : '';
+  void clearUnansweredMessages({
+   ids: expandedIds,
+   roomId,
+   peerId: directPeerId,
+   scope: 'room',
+   triggerBtn: $('ktmUnansweredJumpDismissBtn'),
+  });
  });
 }
 if ($('ktmStatusDismissBtn')) {
