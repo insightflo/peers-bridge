@@ -749,7 +749,7 @@ See [CONTRIBUTORS.md](./CONTRIBUTORS.md).
 
 [GNU Affero General Public License v3.0](./LICENSE) (`AGPL-3.0`) — free to use, modify, and self-host, including commercially, provided you comply with the AGPL. In practice that means **if you run a modified version as a network service, you must offer its complete source to those users**.
 
-**Commercial license available.** If AGPL copyleft does not fit your product — closed-source redistribution, embedded distribution, or hosted use without publishing your modifications — InsightFlo offers a separate commercial license. Contact [insightflo@gmail.com](mailto:insightflo@gmail.com).
+**Commercial license available.** If AGPL copyleft does not fit your product — closed-source redistribution, embedded distribution, or hosted use without publishing your modifications — InsightFlo offers a separate commercial license described in [LICENSE-COMMERCIAL.md](./LICENSE-COMMERCIAL.md). Contact [inflo@insightflo.si](mailto:inflo@insightflo.si).
 
 Copyright 2026 InsightFlo (https://github.com/insightflo/peers-bridge)
 
