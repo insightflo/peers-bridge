@@ -70,10 +70,21 @@ func TestFormatOpenBotPeerPromptEnvelope(t *testing.T) {
 		"from_id: human-1\n",
 		"status please",
 		"Attachments:\n- /tmp/report.pdf\n",
-		`Reply command: peers send "CEO" "<your reply>" --name "맥비서" --room "room-1"`,
+		`Reply command: peers send "CEO" "<your reply>" --name "맥비서" --room "room-1" --reply-to 42`,
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+		}
+	}
+}
+
+func TestFormatOpenBotPeerPromptOmitsReplyToForNonPositiveID(t *testing.T) {
+	for _, id := range []int64{0, -1} {
+		prompt := FormatOpenBotPeerPrompt(hub.Message{
+			ID: id, FromID: "human-1", FromAlias: "CEO", FromKind: "peer", Text: "status please",
+		}, "맥비서")
+		if strings.Contains(prompt, "--reply-to") {
+			t.Fatalf("prompt unexpectedly contains --reply-to for id %d:\n%s", id, prompt)
 		}
 	}
 }
@@ -214,7 +225,7 @@ func TestDynamicOpenBotHostRegistrationServedDispatchAndEnvelope(t *testing.T) {
 	}
 	for _, want := range []string{
 		"self_alias: Alpha-Bot", "room_id: room-1", "from_alias: CEO", "from_id: human-1", "child task",
-		`Reply command: peers send "CEO" "<your reply>" --name "Alpha-Bot" --room "room-1"`,
+		`Reply command: peers send "CEO" "<your reply>" --name "Alpha-Bot" --room "room-1" --reply-to 101`,
 		"Attachments:\n- ",
 	} {
 		if !strings.Contains(child.text, want) {

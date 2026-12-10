@@ -296,6 +296,7 @@ def _format_task(
     from_role = str(message.get("from_role") or "").strip().lower()
     sent_at = str(message.get("sent_at") or "")
     room_id = str(message.get("room_id") or "").strip()
+    msg_id = message.get("id")
     reply_to_id = message.get("reply_to_id")
     reply_to_alias = str(message.get("reply_to_alias") or message.get("reply_to_from_id") or "").strip()
     reply_to_text = str(message.get("reply_to_text") or "").strip()
@@ -313,6 +314,8 @@ def _format_task(
         reply_hint += " [--file <path>]..."
         if room_id:
             reply_hint += f' --room "{room_id}"'
+        if isinstance(msg_id, int) and not isinstance(msg_id, bool) and msg_id > 0:
+            reply_hint += f" --reply-to {msg_id}"
         reply_hint += "\n(When sharing files/images/videos/HTML/docs, attach them with --file <local_path> — up to 5 files, 100 MB each — instead of only pasting a local path.)"
     else:
         reply_hint = "This message was sent from the dashboard/system."
@@ -2771,6 +2774,7 @@ def cli_send(
     as_alias: str | None = None,
     room_id: str | None = None,
     proactive: bool = False,
+    reply_to_id: int | None = None,
 ) -> int:
     """Send `message` to `to_id`, optionally uploading `files` as attachments.
 
@@ -2781,16 +2785,29 @@ def cli_send(
     aborts with exit 1 before the message is sent, so peers never see a message
     that references attachments that do not exist.
     """
+    if as_alias is not None and str(as_alias).strip() == "":
+        print("Sender alias must not be empty", file=sys.stderr)
+        return 1
+    explicit_as_alias = as_alias is not None
     self_alias = (as_alias or "").strip() or self_alias
     from_id = self_alias or "cli"
     if self_alias:
         try:
             peers = _api_request(broker_url, broker_auth, "POST", "/list-peers", {"scope": "machine"})
             if isinstance(peers, list):
+                matched = False
                 for peer in peers:
-                    if (peer.get("alias") or "").lower() == self_alias.lower():
-                        from_id = peer["id"]
+                    if not isinstance(peer, dict):
+                        continue
+                    peer_id = str(peer.get("id") or "")
+                    peer_alias = str(peer.get("alias") or "")
+                    if peer_id == self_alias or peer_alias.lower() == self_alias.lower():
+                        from_id = peer_id or self_alias
+                        matched = True
                         break
+                if explicit_as_alias and not matched:
+                    print(f"Unknown sender alias {as_alias!r}: not a registered peer id or alias", file=sys.stderr)
+                    return 1
         except Exception:
             pass
     attachment_ids: list[str] = []
@@ -2814,6 +2831,8 @@ def cli_send(
         body["room_id"] = room_id.strip()
     if proactive:
         body["proactive"] = True
+    if reply_to_id is not None and reply_to_id > 0:
+        body["reply_to_id"] = reply_to_id
     result = _api_request(broker_url, broker_auth, "POST", "/send-message", body)
     if not result.get("ok"):
         print(json.dumps(result, ensure_ascii=False), file=sys.stderr)
@@ -2857,35 +2876,65 @@ def main(argv: list[str] | None = None) -> int:
         positional: list[str] = []
         as_alias: str | None = None
         room_id: str | None = None
+        reply_to_id: int | None = None
         proactive = is_notify
+        usage = "Usage: peers-send <to_alias_or_id> <message> [--file <path>]... [--as <alias>|--name <alias>] [--room <room_id>|--room-id <room_id>] [--reply-to <message_id>] [--proactive]"
+
+        def flag_error(flag: str, requirement: str) -> int:
+            print(f"{usage} ({flag} needs {requirement})", file=sys.stderr)
+            return 2
+
         idx = 1
         while idx < len(args):
             arg = args[idx]
+            if arg == "--":
+                positional.extend(args[idx + 1:])
+                break
             if arg == "--proactive":
                 proactive = True
                 idx += 1
                 continue
-            if arg == "--as":
-                if idx + 1 >= len(args):
-                    print(f"Usage: peers-send <to_alias_or_id> <message> [--file <path>]... [--as <alias>] [--room <room_id>] [--proactive] ({arg} needs an alias)", file=sys.stderr)
-                    return 2
+            if arg in ("--as", "--name"):
+                if idx + 1 >= len(args) or args[idx + 1] == "--" or not args[idx + 1].strip():
+                    return flag_error(arg, "a non-empty alias")
                 as_alias = args[idx + 1]
                 idx += 2
                 continue
-            if arg.startswith("--as="):
-                as_alias = arg[len("--as="):]
+            if arg.startswith("--as=") or arg.startswith("--name="):
+                flag, value = arg.split("=", 1)
+                if not value.strip():
+                    return flag_error(flag, "a non-empty alias")
+                as_alias = value
                 idx += 1
                 continue
-            if arg == "--room":
-                if idx + 1 >= len(args):
-                    print(f"Usage: peers-send <to_alias_or_id> <message> [--room <room_id>] ({arg} needs a room id)", file=sys.stderr)
-                    return 2
+            if arg in ("--room", "--room-id"):
+                if idx + 1 >= len(args) or args[idx + 1] == "--" or not args[idx + 1].strip():
+                    return flag_error(arg, "a non-empty room id")
                 room_id = args[idx + 1]
                 idx += 2
                 continue
-            if arg.startswith("--room="):
-                room_id = arg[len("--room="):]
+            if arg.startswith("--room=") or arg.startswith("--room-id="):
+                flag, value = arg.split("=", 1)
+                if not value.strip():
+                    return flag_error(flag, "a non-empty room id")
+                room_id = value
                 idx += 1
+                continue
+            if arg == "--reply-to" or arg.startswith("--reply-to="):
+                if arg == "--reply-to":
+                    if idx + 1 >= len(args) or args[idx + 1] == "--":
+                        return flag_error(arg, "a positive integer message id")
+                    raw_reply_to = args[idx + 1]
+                    idx += 2
+                else:
+                    raw_reply_to = arg[len("--reply-to="):]
+                    idx += 1
+                if not re.fullmatch(r"[0-9]+", raw_reply_to):
+                    return flag_error("--reply-to", "a positive integer message id")
+                parsed_reply_to = int(raw_reply_to)
+                if parsed_reply_to <= 0:
+                    return flag_error("--reply-to", "a positive integer message id")
+                reply_to_id = parsed_reply_to
                 continue
             if arg == "--file" or arg == "-f":
                 if idx + 1 >= len(args):
@@ -2917,6 +2966,8 @@ def main(argv: list[str] | None = None) -> int:
             kwargs["room_id"] = room_id
         if proactive:
             kwargs["proactive"] = True
+        if reply_to_id is not None:
+            kwargs["reply_to_id"] = reply_to_id
         return cli_send(broker_url, broker_auth, alias, to_target, msg_text, files or None, as_alias, **kwargs)
 
     if not alias:
