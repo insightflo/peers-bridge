@@ -27,6 +27,9 @@ const (
 	DefaultGrokBotSafetyPollSec   = 15 * time.Second
 	DefaultGrokBotFollowupPollSec = 2500 * time.Millisecond
 	DefaultGrokBotAgentRefreshSec = 60 * time.Second
+	DefaultGrokHumanRouteTTL      = 24 * time.Hour
+	DefaultGrokTopicRouteFreshTTL = 10 * time.Minute
+	DefaultGrokGroupFollowupTTL   = 10 * time.Minute
 )
 
 type GrokHumanRoute struct {
@@ -37,13 +40,14 @@ type GrokHumanRoute struct {
 }
 
 type GrokBridgeState struct {
-	Alias          string                    `json:"alias"`
-	PeerID         string                    `json:"peer_id"`
-	Agents         []hub.AgentSpec           `json:"agents"`
-	SeenMessageIDs []int64                   `json:"seen_message_ids"`
-	HumanRoutes    map[string]GrokHumanRoute `json:"human_routes"`
-	DeliveredKeys  map[string][]string       `json:"delivered_keys"`
-	UpdatedAt      string                    `json:"updated_at"`
+	Alias            string                               `json:"alias"`
+	PeerID           string                               `json:"peer_id"`
+	Agents           []hub.AgentSpec                      `json:"agents"`
+	SeenMessageIDs   []int64                              `json:"seen_message_ids"`
+	HumanRoutes      map[string]GrokHumanRoute            `json:"human_routes"`
+	PeerOriginRoutes map[string]map[string]GrokHumanRoute `json:"peer_origin_routes"`
+	DeliveredKeys    map[string][]string                  `json:"delivered_keys"`
+	UpdatedAt        string                               `json:"updated_at"`
 }
 
 func normalizeGrokBridgeState(st *GrokBridgeState, alias string) {
@@ -55,6 +59,28 @@ func normalizeGrokBridgeState(st *GrokBridgeState, alias string) {
 	}
 	if st.HumanRoutes == nil {
 		st.HumanRoutes = map[string]GrokHumanRoute{}
+	}
+	if st.PeerOriginRoutes == nil {
+		st.PeerOriginRoutes = map[string]map[string]GrokHumanRoute{}
+	}
+	for bot, byPeer := range st.PeerOriginRoutes {
+		if byPeer == nil {
+			delete(st.PeerOriginRoutes, bot)
+			continue
+		}
+		clean := make(map[string]GrokHumanRoute, len(byPeer))
+		for pid, route := range byPeer {
+			pid = strings.TrimSpace(pid)
+			if pid == "" || strings.TrimSpace(route.ToID) == "" {
+				continue
+			}
+			clean[pid] = route
+		}
+		if len(clean) == 0 {
+			delete(st.PeerOriginRoutes, bot)
+			continue
+		}
+		st.PeerOriginRoutes[bot] = clean
 	}
 	if st.DeliveredKeys == nil {
 		st.DeliveredKeys = map[string][]string{}
@@ -99,6 +125,17 @@ func cloneGrokBridgeState(st GrokBridgeState) GrokBridgeState {
 	out.HumanRoutes = make(map[string]GrokHumanRoute, len(st.HumanRoutes))
 	for k, v := range st.HumanRoutes {
 		out.HumanRoutes[k] = v
+	}
+	out.PeerOriginRoutes = make(map[string]map[string]GrokHumanRoute, len(st.PeerOriginRoutes))
+	for bot, byPeer := range st.PeerOriginRoutes {
+		if byPeer == nil {
+			continue
+		}
+		inner := make(map[string]GrokHumanRoute, len(byPeer))
+		for pid, route := range byPeer {
+			inner[pid] = route
+		}
+		out.PeerOriginRoutes[bot] = inner
 	}
 	out.DeliveredKeys = make(map[string][]string, len(st.DeliveredKeys))
 	for k, v := range st.DeliveredKeys {
@@ -155,6 +192,7 @@ type DynamicGrokBotHost struct {
 	mu               sync.RWMutex
 	state            GrokBridgeState
 	served           map[string]hub.ServedPeer
+	lastHumanTurn    map[string]GrokHumanRoute
 	seededBots       map[string]bool
 	followupPending  map[string]grokFollowupPending
 	followupBusy     map[string]string
@@ -183,12 +221,20 @@ func NewDynamicGrokBotHost(hc *hub.Client, driver GrokBotDriver, alias string) *
 	st := loadGrokBridgeState(filepath.Join(stateDir, "bridge-state.json"), alias)
 	h := &DynamicGrokBotHost{
 		Hub: hc, Driver: driver, Alias: alias, Logger: func(string) {},
-		state: *st, served: map[string]hub.ServedPeer{}, seededBots: map[string]bool{},
-		followupPending: map[string]grokFollowupPending{}, followupBusy: map[string]string{},
-		interruptSeqs: map[string]int64{}, mediaCache: map[string]string{},
-		interruptEvent: NewGrokInterruptEvent(), wakeCh: make(chan struct{}, 1),
+		state: *st, served: map[string]hub.ServedPeer{}, lastHumanTurn: map[string]GrokHumanRoute{},
+		seededBots: map[string]bool{}, followupPending: map[string]grokFollowupPending{},
+		followupBusy: map[string]string{}, interruptSeqs: map[string]int64{},
+		mediaCache: map[string]string{}, interruptEvent: NewGrokInterruptEvent(),
+		wakeCh: make(chan struct{}, 1),
 	}
 	return h
+}
+
+func (h *DynamicGrokBotHost) now() time.Time {
+	if h != nil && h.nowFn != nil {
+		return h.nowFn().UTC()
+	}
+	return time.Now().UTC()
 }
 
 func (h *DynamicGrokBotHost) log(msg string) {
@@ -534,16 +580,41 @@ func (h *DynamicGrokBotHost) findExistingHostByAlias(ctx context.Context) string
 		return ""
 	}
 	want := strings.ToLower(strings.TrimSpace(h.Alias))
-	for _, peer := range peers {
-		alias := strings.ToLower(strings.TrimSpace(firstNonEmptyString(peer.Alias, peer.LogicalName, peer.DisplayName, peer.AgentName)))
-		if alias != want || strings.TrimSpace(peer.ID) == "" {
-			continue
-		}
-		if peer.Kind != "" && peer.Kind != "openbot-host" {
-			continue
-		}
-		return peer.ID
+	if want == "" {
+		return ""
 	}
+	matches := []string{}
+	seen := map[string]bool{}
+	for _, peer := range peers {
+		pid := strings.TrimSpace(peer.ID)
+		if pid == "" || seen[pid] {
+			continue
+		}
+		if !strings.EqualFold(strings.TrimSpace(peer.Kind), "openbot-host") {
+			continue
+		}
+		alias := strings.ToLower(strings.TrimSpace(firstNonEmptyString(peer.Alias, peer.LogicalName, peer.DisplayName, peer.AgentName)))
+		if alias != want {
+			continue
+		}
+		seen[pid] = true
+		matches = append(matches, pid)
+	}
+	if len(matches) == 0 {
+		return ""
+	}
+	if len(matches) == 1 {
+		return matches[0]
+	}
+	savedID := strings.TrimSpace(h.PeerID())
+	if savedID != "" {
+		for _, id := range matches {
+			if id == savedID {
+				return id
+			}
+		}
+	}
+	h.log(fmt.Sprintf("refusing ambiguous host adoption for alias %q: %d openbot-host peers match", h.Alias, len(matches)))
 	return ""
 }
 
@@ -662,9 +733,98 @@ func (h *DynamicGrokBotHost) recordDeliveredKeys(botName string, keys []string) 
 	h.mu.Unlock()
 }
 
+func parseGrokRouteTime(raw string) (time.Time, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}, false
+	}
+	if ts, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+		return ts.UTC(), true
+	}
+	if ts, err := time.Parse(time.RFC3339, raw); err == nil {
+		return ts.UTC(), true
+	}
+	return time.Time{}, false
+}
+
+func isGrokRouteWithinTTL(route GrokHumanRoute, now time.Time, ttl time.Duration) bool {
+	if ttl <= 0 {
+		return false
+	}
+	ts, ok := parseGrokRouteTime(route.UpdatedAt)
+	if !ok {
+		return false
+	}
+	return now.UTC().Sub(ts) <= ttl
+}
+
+func isASCIIWordRune(r rune) bool {
+	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_'
+}
+
+func isPureASCII(s string) bool {
+	for _, r := range s {
+		if r > 127 {
+			return false
+		}
+	}
+	return true
+}
+
+func textContainsPeerToken(haystackLower, needle string) bool {
+	needleLower := strings.ToLower(strings.TrimSpace(needle))
+	if needleLower == "" || haystackLower == "" {
+		return false
+	}
+	if !isPureASCII(needleLower) {
+		return len([]rune(needleLower)) >= 2 && strings.Contains(haystackLower, needleLower)
+	}
+	if len(needleLower) < 3 {
+		return false
+	}
+	start := 0
+	for {
+		idx := strings.Index(haystackLower[start:], needleLower)
+		if idx < 0 {
+			return false
+		}
+		abs := start + idx
+		leftOK := true
+		if abs > 0 {
+			prev := []rune(haystackLower[:abs])
+			if len(prev) > 0 && isASCIIWordRune(prev[len(prev)-1]) {
+				leftOK = false
+			}
+		}
+		rightOK := true
+		end := abs + len(needleLower)
+		if end < len(haystackLower) {
+			next := []rune(haystackLower[end:])
+			if len(next) > 0 && isASCIIWordRune(next[0]) {
+				rightOK = false
+			}
+		}
+		if leftOK && rightOK {
+			return true
+		}
+		start = abs + 1
+	}
+}
+
+func textMentionsPeer(haystackLower string, peer hub.Peer) bool {
+	for _, candidate := range []string{peer.ID, peer.Alias, peer.LogicalName, peer.DisplayName, peer.AgentName} {
+		if textContainsPeerToken(haystackLower, candidate) {
+			return true
+		}
+	}
+	return false
+}
+
 func (h *DynamicGrokBotHost) rememberHumanRoute(botName, toID, roomID, replyFromID string) {
 	botName = normalizeGrokLabel(botName)
 	toID = strings.TrimSpace(toID)
+	roomID = strings.TrimSpace(roomID)
+	replyFromID = strings.TrimSpace(replyFromID)
 	if botName == "" || toID == "" {
 		return
 	}
@@ -672,37 +832,197 @@ func (h *DynamicGrokBotHost) rememberHumanRoute(botName, toID, roomID, replyFrom
 		roomID = "direct:" + replyFromID
 	}
 	h.mu.Lock()
+	if h.state.HumanRoutes == nil {
+		h.state.HumanRoutes = map[string]GrokHumanRoute{}
+	}
 	h.state.HumanRoutes[botName] = GrokHumanRoute{
 		ToID: toID, RoomID: roomID, ReplyFromID: replyFromID,
-		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+		UpdatedAt: h.now().Format(time.RFC3339),
 	}
 	h.mu.Unlock()
 }
 
-func (h *DynamicGrokBotHost) resolveHumanRoute(ctx context.Context, botName, replyFromID string) (string, string) {
+func (h *DynamicGrokBotHost) recordHumanTurn(botName, toID, roomID, replyFromID string) GrokHumanRoute {
 	botName = normalizeGrokLabel(botName)
+	toID = strings.TrimSpace(toID)
+	roomID = strings.TrimSpace(roomID)
+	replyFromID = strings.TrimSpace(replyFromID)
+	if botName == "" || toID == "" {
+		return GrokHumanRoute{}
+	}
+	if roomID == "" {
+		roomID = "direct:" + replyFromID
+	}
+	route := GrokHumanRoute{
+		ToID: toID, RoomID: roomID, ReplyFromID: replyFromID,
+		UpdatedAt: h.now().Format(time.RFC3339),
+	}
+	h.mu.Lock()
+	if h.state.HumanRoutes == nil {
+		h.state.HumanRoutes = map[string]GrokHumanRoute{}
+	}
+	if h.lastHumanTurn == nil {
+		h.lastHumanTurn = map[string]GrokHumanRoute{}
+	}
+	h.state.HumanRoutes[botName] = route
+	h.lastHumanTurn[botName] = route
+	h.mu.Unlock()
+	return route
+}
+
+func (h *DynamicGrokBotHost) rememberPeerOriginRoute(botName, remotePeerID string, route GrokHumanRoute) {
+	botName = normalizeGrokLabel(botName)
+	remotePeerID = strings.TrimSpace(remotePeerID)
+	route.ToID = strings.TrimSpace(route.ToID)
+	route.RoomID = strings.TrimSpace(route.RoomID)
+	route.ReplyFromID = strings.TrimSpace(route.ReplyFromID)
+	if botName == "" || remotePeerID == "" || route.ToID == "" {
+		return
+	}
+	if route.RoomID == "" && route.ReplyFromID != "" {
+		route.RoomID = "direct:" + route.ReplyFromID
+	}
+	if strings.TrimSpace(route.UpdatedAt) == "" {
+		route.UpdatedAt = h.now().Format(time.RFC3339)
+	}
+	h.mu.Lock()
+	if h.state.PeerOriginRoutes == nil {
+		h.state.PeerOriginRoutes = map[string]map[string]GrokHumanRoute{}
+	}
+	if h.state.PeerOriginRoutes[botName] == nil {
+		h.state.PeerOriginRoutes[botName] = map[string]GrokHumanRoute{}
+	}
+	h.state.PeerOriginRoutes[botName][remotePeerID] = route
+	h.mu.Unlock()
+}
+
+func (h *DynamicGrokBotHost) recordPeerOriginForActiveTurn(ctx context.Context, botName, replyFromID string, route GrokHumanRoute, texts ...string) {
+	if h.Hub == nil || strings.TrimSpace(route.ToID) == "" {
+		return
+	}
+	joined := strings.ToLower(strings.TrimSpace(strings.Join(texts, "\n")))
+	if joined == "" {
+		return
+	}
+	peers := h.listMachinePeers(ctx)
+	if len(peers) == 0 {
+		return
+	}
+	hostID := strings.TrimSpace(h.PeerID())
+	replyFromID = strings.TrimSpace(replyFromID)
+	for _, peer := range peers {
+		pid := strings.TrimSpace(peer.ID)
+		if pid == "" || pid == replyFromID || pid == hostID {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(peer.Role), "human") || strings.EqualFold(strings.TrimSpace(peer.Kind), "human") {
+			continue
+		}
+		if textMentionsPeer(joined, peer) {
+			h.rememberPeerOriginRoute(botName, pid, route)
+		}
+	}
+}
+
+func (h *DynamicGrokBotHost) resolveHumanRouteWithMeta(ctx context.Context, botName, replyFromID string) (string, string, GrokHumanRoute) {
+	botName = normalizeGrokLabel(botName)
+	now := h.now()
 	h.mu.RLock()
 	saved, ok := h.state.HumanRoutes[botName]
 	h.mu.RUnlock()
-	if ok && saved.ToID != "" {
-		room := saved.RoomID
+	if ok && strings.TrimSpace(saved.ToID) != "" && isGrokRouteWithinTTL(saved, now, DefaultGrokHumanRouteTTL) {
+		room := strings.TrimSpace(saved.RoomID)
 		if room == "" {
 			room = "direct:" + replyFromID
 		}
-		return saved.ToID, room
+		return strings.TrimSpace(saved.ToID), room, saved
 	}
-	peers, err := h.Hub.ListPeers(ctx)
-	if err == nil {
-		for _, peer := range peers {
-			if strings.EqualFold(strings.TrimSpace(peer.Role), "human") && strings.TrimSpace(peer.ID) != "" {
-				room := "direct:" + replyFromID
-				h.rememberHumanRoute(botName, peer.ID, room, replyFromID)
-				_ = h.saveState()
-				return peer.ID, room
+	if h.Hub != nil {
+		peers, err := h.Hub.ListPeers(ctx)
+		if err == nil {
+			for _, peer := range peers {
+				if strings.EqualFold(strings.TrimSpace(peer.Role), "human") && strings.TrimSpace(peer.ID) != "" {
+					room := "direct:" + replyFromID
+					h.rememberHumanRoute(botName, peer.ID, room, replyFromID)
+					_ = h.saveState()
+					return peer.ID, room, GrokHumanRoute{
+						ToID:        peer.ID,
+						RoomID:      room,
+						ReplyFromID: replyFromID,
+						UpdatedAt:   now.Format(time.RFC3339),
+					}
+				}
 			}
 		}
 	}
-	return "", ""
+	return "", "", GrokHumanRoute{}
+}
+
+func (h *DynamicGrokBotHost) resolveHumanRoute(ctx context.Context, botName, replyFromID string) (string, string) {
+	toID, roomID, _ := h.resolveHumanRouteWithMeta(ctx, botName, replyFromID)
+	return toID, roomID
+}
+
+func (h *DynamicGrokBotHost) resolveBotDMRoute(ctx context.Context, botName, remotePeerID, replyFromID string) (string, string) {
+	botKey := normalizeGrokLabel(botName)
+	remotePeerID = strings.TrimSpace(remotePeerID)
+	now := h.now()
+	if botKey != "" && remotePeerID != "" {
+		h.mu.RLock()
+		var origin GrokHumanRoute
+		var ok bool
+		if byPeer := h.state.PeerOriginRoutes[botKey]; byPeer != nil {
+			origin, ok = byPeer[remotePeerID]
+		}
+		h.mu.RUnlock()
+		if ok && strings.TrimSpace(origin.ToID) != "" && isGrokRouteWithinTTL(origin, now, DefaultGrokHumanRouteTTL) {
+			room := strings.TrimSpace(origin.RoomID)
+			if room == "" {
+				room = "direct:" + replyFromID
+			}
+			return strings.TrimSpace(origin.ToID), room
+		}
+	}
+	humanTo, humanRoom, route := h.resolveHumanRouteWithMeta(ctx, botName, replyFromID)
+	if humanTo != "" {
+		if strings.HasPrefix(humanRoom, "grp:") {
+			// Never leak unrelated peer:* bot-to-bot DMs into grp:* rooms.
+			return humanTo, "direct:" + replyFromID
+		}
+		if strings.HasPrefix(humanRoom, "task:") {
+			if !isGrokRouteWithinTTL(route, now, DefaultGrokTopicRouteFreshTTL) {
+				return humanTo, "direct:" + replyFromID
+			}
+			return humanTo, humanRoom
+		}
+		if humanRoom == "" {
+			humanRoom = "direct:" + replyFromID
+		}
+		return humanTo, humanRoom
+	}
+	return "human", "direct:" + replyFromID
+}
+
+func (h *DynamicGrokBotHost) resolveFollowupRoute(ctx context.Context, botName, replyFromID string) (string, string) {
+	toID, roomID, savedRoute := h.resolveHumanRouteWithMeta(ctx, botName, replyFromID)
+	if toID == "" {
+		return "", ""
+	}
+	if strings.HasPrefix(roomID, "grp:") {
+		botKey := normalizeGrokLabel(botName)
+		now := h.now()
+		h.mu.RLock()
+		lastTurn, hasLastTurn := h.lastHumanTurn[botKey]
+		h.mu.RUnlock()
+		allowGroup := isGrokRouteWithinTTL(savedRoute, now, DefaultGrokGroupFollowupTTL)
+		if allowGroup && hasLastTurn {
+			allowGroup = strings.TrimSpace(lastTurn.RoomID) == roomID && isGrokRouteWithinTTL(lastTurn, now, DefaultGrokGroupFollowupTTL)
+		}
+		if !allowGroup {
+			roomID = "direct:" + replyFromID
+		}
+	}
+	return toID, roomID
 }
 
 func (h *DynamicGrokBotHost) resolvePeerForBot(botName string) string {
@@ -712,50 +1032,85 @@ func (h *DynamicGrokBotHost) resolvePeerForBot(botName string) string {
 	}
 	agents := h.AgentsSnapshot()
 	served := h.ServedSnapshot()
-	for pid, info := range served {
+	pids := make([]string, 0, len(served))
+	for pid := range served {
+		pids = append(pids, pid)
+	}
+	sort.Strings(pids)
+	for _, pid := range pids {
+		info := served[pid]
 		resolved := strings.ToLower(resolveGrokAgentName(firstNonEmptyString(info.AgentID, info.Alias), agents))
-		if resolved == target {
+		if resolved == target || strings.ToLower(normalizeGrokLabel(info.Alias)) == target {
 			return pid
 		}
 	}
 	if len(served) == 1 {
-		for pid := range served {
-			return pid
-		}
+		return pids[0]
 	}
-	return h.PeerID()
+	return ""
 }
 
-func (h *DynamicGrokBotHost) resolveTargetBot(ctx context.Context, toID string) (string, string) {
+func (h *DynamicGrokBotHost) resolveTargetBot(ctx context.Context, toID string) (string, string, error) {
 	toID = strings.TrimSpace(toID)
-	agents := h.AgentsSnapshot()
-	if toID != "" {
+	hostID := strings.TrimSpace(h.PeerID())
+	lookupServed := func(id string) (string, string, bool) {
 		served := h.ServedSnapshot()
-		if info, ok := served[toID]; ok {
+		info, ok := served[id]
+		if !ok {
+			return "", "", false
+		}
+		agents := h.AgentsSnapshot()
+		name := resolveGrokAgentName(firstNonEmptyString(info.AgentID, info.Alias, "Grok Bot"), agents)
+		if name == "" {
+			name = "Grok Bot"
+		}
+		return id, name, true
+	}
+	singleServed := func() (string, string, bool) {
+		served := h.ServedSnapshot()
+		if len(served) != 1 {
+			return "", "", false
+		}
+		agents := h.AgentsSnapshot()
+		for pid, info := range served {
 			name := resolveGrokAgentName(firstNonEmptyString(info.AgentID, info.Alias, "Grok Bot"), agents)
 			if name == "" {
 				name = "Grok Bot"
 			}
-			return toID, name
+			return pid, name, true
 		}
+		return "", "", false
 	}
-	if hostID := h.PeerID(); hostID != "" {
-		if hb, err := h.heartbeatWithID(ctx, hostID); err == nil {
-			agents = h.AgentsSnapshot()
-			if info, ok := h.ServedSnapshot()[toID]; ok {
-				name := resolveGrokAgentName(firstNonEmptyString(info.AgentID, info.Alias, "Grok Bot"), agents)
-				if name == "" {
-					name = "Grok Bot"
+
+	if toID != "" && toID != hostID {
+		if pid, name, ok := lookupServed(toID); ok {
+			return pid, name, nil
+		}
+		if hostID != "" {
+			if _, err := h.heartbeatWithID(ctx, hostID); err == nil {
+				if pid, name, ok := lookupServed(toID); ok {
+					return pid, name, nil
 				}
-				return toID, name
 			}
-			_ = hb
+		}
+		return "", "", fmt.Errorf("target peer %q is not served by grokbot host %q", toID, hostID)
+	}
+
+	if pid, name, ok := singleServed(); ok {
+		return pid, name, nil
+	}
+	if len(h.ServedSnapshot()) == 0 && hostID != "" {
+		if _, err := h.heartbeatWithID(ctx, hostID); err == nil {
+			if pid, name, ok := singleServed(); ok {
+				return pid, name, nil
+			}
 		}
 	}
-	if toID == "" {
-		toID = h.PeerID()
+	servedCount := len(h.ServedSnapshot())
+	if servedCount > 1 {
+		return "", "", fmt.Errorf("host-addressed target %q is ambiguous across %d served grokbot peers", firstNonEmptyString(toID, hostID), servedCount)
 	}
-	return firstNonEmptyString(h.PeerID(), toID), "Grok Bot"
+	return "", "", fmt.Errorf("no served grokbot peer available for target %q on host %q", firstNonEmptyString(toID, hostID), hostID)
 }
 
 func grokCoalescedMessageIDs(m hub.Message) []int64 {
@@ -984,13 +1339,18 @@ func (h *DynamicGrokBotHost) processMessage(ctx context.Context, m hub.Message) 
 	}
 	fromID := strings.TrimSpace(m.FromID)
 	roomID := strings.TrimSpace(m.RoomID)
-	replyFromID, botName := h.resolveTargetBot(ctx, toID)
+	replyFromID, botName, resolveErr := h.resolveTargetBot(ctx, toID)
+	if resolveErr != nil {
+		h.log(fmt.Sprintf("ignoring message %d for unserved target %q: %v", m.ID, toID, resolveErr))
+		return
+	}
 	if botName == "" {
 		botName = "Grok Bot"
 	}
 	isHuman := IsHumanSender(m)
+	var activeHumanRoute GrokHumanRoute
 	if isHuman && fromID != "" {
-		h.rememberHumanRoute(botName, fromID, roomID, replyFromID)
+		activeHumanRoute = h.recordHumanTurn(botName, fromID, roomID, replyFromID)
 	}
 
 	if hub.IsInterruptText(m.Text) {
@@ -1001,6 +1361,9 @@ func (h *DynamicGrokBotHost) processMessage(ctx context.Context, m hub.Message) 
 		_ = h.sendGrokMessage(ctx, replyFromID, fromID, fmt.Sprintf("⏹ [%s] 현재 작업을 중단했습니다.", botName), roomID, m.ID, nil)
 		_ = h.saveState()
 		return
+	}
+	if isHuman && fromID != "" {
+		h.recordPeerOriginForActiveTurn(ctx, botName, replyFromID, activeHumanRoute, m.Text)
 	}
 
 	localFiles := []string{}
@@ -1029,21 +1392,18 @@ func (h *DynamicGrokBotHost) processMessage(ctx context.Context, m hub.Message) 
 	targetRoomID := roomID
 	attachReplyTo := m.ID
 	if botDM {
-		humanTo, humanRoom := h.resolveHumanRoute(ctx, botName, replyFromID)
-		if humanTo != "" {
-			targetToID = humanTo
-			targetRoomID = humanRoom
-		} else {
-			targetToID = "human"
-			targetRoomID = "direct:" + replyFromID
-		}
+		targetToID, targetRoomID = h.resolveBotDMRoute(ctx, botName, fromID, replyFromID)
 		attachReplyTo = 0
 	}
 
 	streamedCount := 0
+	var streamedTexts []string
 	var emitBubbleErr error
 	emitBubble := func(rowKey, text string, media []GrokMedia) {
 		clean := strings.TrimSpace(text)
+		if clean != "" {
+			streamedTexts = append(streamedTexts, clean)
+		}
 		attIDs := h.uploadRowMedia(ctx, replyFromID, media)
 		if clean == "" && len(attIDs) == 0 {
 			return
@@ -1079,6 +1439,15 @@ func (h *DynamicGrokBotHost) processMessage(ctx context.Context, m hub.Message) 
 	}
 	if res == nil {
 		res = &GrokSendResult{}
+	}
+	if isHuman && fromID != "" {
+		turnOutputs := append([]string(nil), streamedTexts...)
+		if txt := strings.TrimSpace(res.Text); txt != "" {
+			turnOutputs = append(turnOutputs, txt)
+		}
+		if len(turnOutputs) > 0 {
+			h.recordPeerOriginForActiveTurn(ctx, botName, replyFromID, activeHumanRoute, turnOutputs...)
+		}
 	}
 	wasInterrupted := res.Interrupted || h.interruptEvent.IsSet()
 	if wasInterrupted {
@@ -1333,7 +1702,7 @@ func (h *DynamicGrokBotHost) PollFollowups(ctx context.Context, stable time.Dura
 		delivered[key] = true
 	}
 	h.mu.RUnlock()
-	now := time.Now()
+	now := h.now()
 	maxIdx := -1
 	for _, row := range assistants {
 		if row.Idx > maxIdx {
@@ -1363,16 +1732,22 @@ func (h *DynamicGrokBotHost) PollFollowups(ctx context.Context, stable time.Dura
 		if !ready {
 			continue
 		}
-		toID, roomID := h.resolveHumanRoute(ctx, botName, firstNonEmptyString(peerID, h.PeerID()))
-		if toID != "" && peerID != "" {
-			attIDs := h.uploadRowMedia(ctx, peerID, row.Media)
-			if txt != "" || len(attIDs) > 0 {
-				if err := h.sendGrokMessage(ctx, peerID, toID, txt, roomID, 0, attIDs); err != nil {
-					h.log("follow-up delivery error: " + err.Error())
-					continue
-				}
-				sent++
+		if peerID == "" {
+			h.log(fmt.Sprintf("follow-up deferred for %s/%s: no resolved served peer", botName, key))
+			continue
+		}
+		toID, roomID := h.resolveFollowupRoute(ctx, botName, peerID)
+		if toID == "" {
+			h.log(fmt.Sprintf("follow-up deferred for %s/%s: no human route resolved", botName, key))
+			continue
+		}
+		attIDs := h.uploadRowMedia(ctx, peerID, row.Media)
+		if txt != "" || len(attIDs) > 0 {
+			if err := h.sendGrokMessage(ctx, peerID, toID, txt, roomID, 0, attIDs); err != nil {
+				h.log("follow-up delivery error: " + err.Error())
+				continue
 			}
+			sent++
 		}
 		h.mu.Lock()
 		delete(h.followupPending, pkey)

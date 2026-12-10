@@ -484,9 +484,9 @@ func TestRegisterAdoptsSavedHostAndPreservesLegacyChildWithoutDuplicateMint(t *t
 			}
 		}
 	}
-	toID, botName := h.resolveTargetBot(context.Background(), testGrokChildID)
-	if toID != testGrokChildID || botName != "Grok Bot" {
-		t.Fatalf("legacy child resolves to toID=%q bot=%q", toID, botName)
+	toID, botName, err := h.resolveTargetBot(context.Background(), testGrokChildID)
+	if err != nil || toID != testGrokChildID || botName != "Grok Bot" {
+		t.Fatalf("legacy child resolves to toID=%q bot=%q err=%v", toID, botName, err)
 	}
 	if got := h.AgentsSnapshot(); len(got) != 1 || got[0].ID != "grokbot:Grok Bot" {
 		t.Fatalf("state agents=%+v", got)
@@ -834,5 +834,405 @@ func TestRunRegistersPollsAndUnregistersOnShutdown(t *testing.T) {
 	driver.mu.Unlock()
 	if !closed {
 		t.Fatal("driver was not closed on shutdown")
+	}
+}
+
+func TestBotPeerDMGroupLeakGuardAndPeerOriginRouting(t *testing.T) {
+	mock := newGrokHubMock(t)
+	mock.setPeers([]hub.Peer{
+		{ID: "human-ceo", Alias: "CEO", Role: "human", Kind: "human"},
+		{ID: "peer-mac", Alias: "맥대표", Kind: "openbot"},
+		{ID: "peer-win", Alias: "윈대표", Kind: "openbot"},
+		{ID: "peer-in", Alias: "인대표", Kind: "openbot"},
+		{ID: "peer-hunter", Alias: "헌터", Kind: "openbot"},
+	})
+	driver := &fakeGrokDriver{}
+	h := newGrokTestHost(t, mock, driver)
+	now := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	h.nowFn = func() time.Time { return now }
+
+	// 1. CEO delegates to 맥대표 in task:3 -> binds PeerOriginRoutes[Grok Bot][peer-mac] = task:3.
+	h.processMessage(context.Background(), hub.Message{
+		ID: 1001, FromID: "human-ceo", FromKind: "human", ToID: testGrokChildID,
+		RoomID: "task:3", Text: "맥대표에게 peers-bridge 홍보 초안 요청해",
+	})
+
+	// 2. CEO delegates in task:5 without naming 윈대표, but Grok's reply mentions 윈대표 -> binds peer-win -> task:5.
+	driver.mu.Lock()
+	driver.sendResult = &GrokSendResult{Text: "윈대표에게 업무 배부 전달했습니다.", DeliveredKeys: []string{"t2s1"}}
+	driver.mu.Unlock()
+	h.processMessage(context.Background(), hub.Message{
+		ID: 1002, FromID: "human-ceo", FromKind: "human", ToID: testGrokChildID,
+		RoomID: "task:5", Text: "업무 배부 진행해줘",
+	})
+
+	// 3. CEO later talks in grp:hackathon-merry-shipmas-2026 and mentions 인대표 -> HumanRoutes overwrites to grp:*,
+	//    peer-in binds to grp:hackathon-merry-shipmas-2026, while peer-mac/peer-win retain task:3/task:5.
+	driver.mu.Lock()
+	driver.sendResult = &GrokSendResult{Text: "인대표와 상의하겠습니다.", DeliveredKeys: []string{"t3s1"}}
+	driver.mu.Unlock()
+	now = now.Add(2 * time.Minute)
+	h.processMessage(context.Background(), hub.Message{
+		ID: 1003, FromID: "human-ceo", FromKind: "human", ToID: testGrokChildID,
+		RoomID: "grp:hackathon-merry-shipmas-2026", Text: "인대표 하고 상의해",
+	})
+
+	// 4a. Unrelated peer-hunter sends peer:* DM while HumanRoutes is grp:* -> MUST NOT leak into grp:*, routes to direct:<childID>.
+	driver.mu.Lock()
+	driver.sendResult = &GrokSendResult{Text: "헌터 보고 요약", DeliveredKeys: []string{"t4s1"}}
+	driver.mu.Unlock()
+	h.processMessage(context.Background(), hub.Message{
+		ID: 1004, FromID: "peer-hunter", FromKind: "openbot", ToID: testGrokChildID,
+		RoomID: "peer:peer-hunter", Text: "헌터 리서치 결과 보고드립니다 unique-hunter-1",
+	})
+
+	// 4b. peer-mac sends peer:* DM -> MUST route back to task:3 despite CEO later chatting in grp:hackathon!
+	driver.mu.Lock()
+	driver.sendResult = &GrokSendResult{Text: "맥대표 홍보 보고 요약", DeliveredKeys: []string{"t5s1"}}
+	driver.mu.Unlock()
+	h.processMessage(context.Background(), hub.Message{
+		ID: 1005, FromID: "peer-mac", FromKind: "openbot", ToID: testGrokChildID,
+		RoomID: "peer:peer-mac", Text: "홍보안 초안 완료 unique-mac-1",
+	})
+
+	// 4c. peer-win sends peer:* DM -> MUST route back to task:5 (bound via Grok reply text)!
+	driver.mu.Lock()
+	driver.sendResult = &GrokSendResult{Text: "윈대표 배부 보고 요약", DeliveredKeys: []string{"t6s1"}}
+	driver.mu.Unlock()
+	h.processMessage(context.Background(), hub.Message{
+		ID: 1006, FromID: "peer-win", FromKind: "openbot", ToID: testGrokChildID,
+		RoomID: "peer:peer-win", Text: "업무 배부 완료 unique-win-1",
+	})
+
+	// 4d. peer-in sends peer:* DM -> intentionally delegated in grp:hackathon -> returns to grp:hackathon!
+	driver.mu.Lock()
+	driver.sendResult = &GrokSendResult{Text: "인대표 회신 요약", DeliveredKeys: []string{"t7s1"}}
+	driver.mu.Unlock()
+	h.processMessage(context.Background(), hub.Message{
+		ID: 1007, FromID: "peer-in", FromKind: "openbot", ToID: testGrokChildID,
+		RoomID: "peer:peer-in", Text: "해커톤 의견 전달합니다 unique-in-1",
+	})
+
+	_, _, _, sends, _, _, _ := mock.snapshot()
+	if len(sends) != 7 {
+		t.Fatalf("expected 7 sends, got %d: %v", len(sends), sends)
+	}
+	if sends[3]["to_id"] != "human-ceo" || sends[3]["room_id"] != "direct:"+testGrokChildID {
+		t.Fatalf("unrelated peer-hunter leaked or misrouted: %v", sends[3])
+	}
+	if sends[4]["to_id"] != "human-ceo" || sends[4]["room_id"] != "task:3" {
+		t.Fatalf("peer-mac report did not return to task:3: %v", sends[4])
+	}
+	if sends[5]["to_id"] != "human-ceo" || sends[5]["room_id"] != "task:5" {
+		t.Fatalf("peer-win report did not return to task:5: %v", sends[5])
+	}
+	if sends[6]["to_id"] != "human-ceo" || sends[6]["room_id"] != "grp:hackathon-merry-shipmas-2026" {
+		t.Fatalf("intentional group delegation peer-in did not return to grp:hackathon: %v", sends[6])
+	}
+}
+
+func TestBotPeerDMTaskRoomFreshnessWindow(t *testing.T) {
+	mock := newGrokHubMock(t)
+	driver := &fakeGrokDriver{}
+	h := newGrokTestHost(t, mock, driver)
+	now := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	h.nowFn = func() time.Time { return now }
+
+	// CEO sends a message in task:9 without mentioning any peer.
+	h.processMessage(context.Background(), hub.Message{
+		ID: 1101, FromID: "human-ceo", FromKind: "human", ToID: testGrokChildID,
+		RoomID: "task:9", Text: "잠시 대기해줘",
+	})
+
+	// Within 10m -> unbound botDM routes to task:9.
+	now = now.Add(5 * time.Minute)
+	h.processMessage(context.Background(), hub.Message{
+		ID: 1102, FromID: "unbound-bot-a", FromKind: "openbot", ToID: testGrokChildID,
+		RoomID: "peer:unbound-bot-a", Text: "fresh topic update unique-topic-fresh",
+	})
+
+	// After >10m -> unbound botDM conservatively routes to direct:<childID>.
+	now = now.Add(10 * time.Minute)
+	h.processMessage(context.Background(), hub.Message{
+		ID: 1103, FromID: "unbound-bot-b", FromKind: "openbot", ToID: testGrokChildID,
+		RoomID: "peer:unbound-bot-b", Text: "stale topic update unique-topic-stale",
+	})
+
+	_, _, _, sends, _, _, _ := mock.snapshot()
+	if len(sends) != 3 {
+		t.Fatalf("expected 3 sends, got %d: %v", len(sends), sends)
+	}
+	if sends[1]["room_id"] != "task:9" {
+		t.Fatalf("fresh task:* route expected task:9, got %v", sends[1])
+	}
+	if sends[2]["room_id"] != "direct:"+testGrokChildID || sends[2]["to_id"] != "human-ceo" {
+		t.Fatalf("stale task:* route expected direct:%s, got %v", testGrokChildID, sends[2])
+	}
+}
+
+func TestPeerOriginRoutesPersistenceBackcompatAnd24hTTLExpiration(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bridge-state.json")
+
+	// 1. Backwards compatibility: load legacy bridge-state.json without peer_origin_routes key.
+	legacyJSON := `{"alias":"GrokBot","peer_id":"8n7u05s5","agents":[],"seen_message_ids":[1],"human_routes":{"Grok Bot":{"to_id":"human-ceo","room_id":"task:3","reply_from_id":"70gey445","updated_at":"2026-12-11T08:00:00Z"}},"delivered_keys":{},"updated_at":"2026-12-11T08:00:00Z"}`
+	if err := os.WriteFile(path, []byte(legacyJSON), 0600); err != nil {
+		t.Fatal(err)
+	}
+	loadedLegacy := loadGrokBridgeState(path, "GrokBot")
+	if loadedLegacy.PeerOriginRoutes == nil {
+		t.Fatal("legacy load must initialize non-nil PeerOriginRoutes map")
+	}
+	if loadedLegacy.HumanRoutes["Grok Bot"].RoomID != "task:3" {
+		t.Fatalf("legacy human route lost: %+v", loadedLegacy.HumanRoutes)
+	}
+
+	// 2. Persist PeerOriginRoutes via host and reload cleanly from bridge-state.json.
+	mock := newGrokHubMock(t)
+	mock.setPeers([]hub.Peer{{ID: "human-fresh", Role: "human", Alias: "FreshCEO"}})
+	driver := &fakeGrokDriver{}
+	hc := hub.New(config.Config{BrokerURL: mock.server.URL, BrokerAuth: "tok", Name: "GrokBot", StateDir: dir})
+	h := NewDynamicGrokBotHost(hc, driver, "GrokBot")
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	h.nowFn = func() time.Time { return now }
+	h.mu.Lock()
+	h.state.PeerID = testGrokHostID
+	h.served[testGrokChildID] = hub.ServedPeer{ID: testGrokChildID, Alias: "그록봇", AgentID: "grokbot:Grok Bot"}
+	h.mu.Unlock()
+
+	h.rememberHumanRoute("Grok Bot", "human-old", "room-old", testGrokChildID)
+	h.rememberPeerOriginRoute("Grok Bot", "peer-mac", GrokHumanRoute{
+		ToID: "human-old", RoomID: "task:3", ReplyFromID: testGrokChildID,
+		UpdatedAt: now.Format(time.RFC3339),
+	})
+	if err := h.saveState(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reload into a brand-new host instance from the same state dir.
+	h2 := NewDynamicGrokBotHost(hc, driver, "GrokBot")
+	h2.nowFn = func() time.Time { return now }
+	h2.mu.Lock()
+	h2.served[testGrokChildID] = hub.ServedPeer{ID: testGrokChildID, Alias: "그록봇", AgentID: "grokbot:Grok Bot"}
+	h2.mu.Unlock()
+
+	// Within 24h TTL (at +23h): PeerOriginRoutes and HumanRoutes both valid.
+	now = now.Add(23 * time.Hour)
+	toID, roomID := h2.resolveBotDMRoute(context.Background(), "Grok Bot", "peer-mac", testGrokChildID)
+	if toID != "human-old" || roomID != "task:3" {
+		t.Fatalf("persisted peer origin within 24h failed: to=%q room=%q", toID, roomID)
+	}
+	hTo, hRoom := h2.resolveHumanRoute(context.Background(), "Grok Bot", testGrokChildID)
+	if hTo != "human-old" || hRoom != "room-old" {
+		t.Fatalf("persisted human route within 24h failed: to=%q room=%q", hTo, hRoom)
+	}
+
+	// Past 24h TTL (at +25h): both PeerOriginRoutes and HumanRoutes expire; falls back to fresh human peer + direct:<childID>.
+	now = now.Add(2 * time.Hour)
+	toID, roomID = h2.resolveBotDMRoute(context.Background(), "Grok Bot", "peer-mac", testGrokChildID)
+	if toID != "human-fresh" || roomID != "direct:"+testGrokChildID {
+		t.Fatalf("expired routes (>24h) did not fall back cleanly: to=%q room=%q", toID, roomID)
+	}
+
+	// Empty UpdatedAt on HumanRoutes is also treated as unset/expired.
+	h2.mu.Lock()
+	h2.state.HumanRoutes["Grok Bot"] = GrokHumanRoute{ToID: "stale-no-ts", RoomID: "room-stale", ReplyFromID: testGrokChildID, UpdatedAt: ""}
+	h2.mu.Unlock()
+	hTo, hRoom = h2.resolveHumanRoute(context.Background(), "Grok Bot", testGrokChildID)
+	if hTo != "human-fresh" || hRoom != "direct:"+testGrokChildID {
+		t.Fatalf("empty UpdatedAt route was not treated as unset: to=%q room=%q", hTo, hRoom)
+	}
+}
+
+func TestPollFollowupsNoSilentDropWhenNoHumanRouteAndNoStaleGroupLeak(t *testing.T) {
+	t.Run("does not mark deliveredKeys when toID is empty and retries once route appears", func(t *testing.T) {
+		mock := newGrokHubMock(t)
+		driver := &fakeGrokDriver{}
+		h := newGrokTestHost(t, mock, driver)
+		now := time.Date(2026, 12, 11, 14, 0, 0, 0, time.UTC)
+		h.nowFn = func() time.Time { return now }
+
+		driver.snapshotRows = []GrokAssistantRow{{Key: "t9s0", Text: "seed", Idx: 0}}
+		h.SeedActiveBot(context.Background())
+
+		// New followup row appears while NO human route and NO human peer exist.
+		driver.snapshotRows = []GrokAssistantRow{
+			{Key: "t9s0", Text: "seed", Idx: 0},
+			{Key: "t9s1", Text: "important async result", Idx: 1},
+		}
+		if sent := h.PollFollowups(context.Background(), 10*time.Millisecond); sent != 0 {
+			t.Fatalf("initial stability poll sent=%d", sent)
+		}
+		now = now.Add(20 * time.Millisecond)
+		if sent := h.PollFollowups(context.Background(), 10*time.Millisecond); sent != 0 {
+			t.Fatalf("poll without human route should send 0, got %d", sent)
+		}
+
+		// Verify t9s1 was NOT marked delivered!
+		h.mu.RLock()
+		keys := append([]string(nil), h.state.DeliveredKeys["Grok Bot"]...)
+		h.mu.RUnlock()
+		for _, k := range keys {
+			if k == "t9s1" {
+				t.Fatalf("t9s1 was silently marked delivered when toID was empty: %v", keys)
+			}
+		}
+
+		// Once a human route becomes available, next PollFollowups delivers t9s1 cleanly.
+		h.rememberHumanRoute("Grok Bot", "human-1", "direct:"+testGrokChildID, testGrokChildID)
+		if sent := h.PollFollowups(context.Background(), 10*time.Millisecond); sent != 1 {
+			t.Fatalf("retry after human route appeared sent=%d, want 1", sent)
+		}
+		_, _, _, sends, _, _, _ := mock.snapshot()
+		if len(sends) != 1 || sends[0]["text"] != "important async result" || sends[0]["to_id"] != "human-1" {
+			t.Fatalf("retried followup sends=%v", sends)
+		}
+	})
+
+	t.Run("group-leak guard redirects stale grp:* followup to direct:<botPeerID> while allowing fresh grp:*", func(t *testing.T) {
+		mock := newGrokHubMock(t)
+		driver := &fakeGrokDriver{}
+		h := newGrokTestHost(t, mock, driver)
+		now := time.Date(2026, 12, 11, 15, 0, 0, 0, time.UTC)
+		h.nowFn = func() time.Time { return now }
+
+		driver.snapshotRows = []GrokAssistantRow{{Key: "t10s0", Text: "seed", Idx: 0}}
+		h.SeedActiveBot(context.Background())
+
+		// Human sends a message in grp:hackathon at T=0.
+		h.recordHumanTurn("Grok Bot", "human-ceo", "grp:hackathon", testGrokChildID)
+
+		// Fresh followup at T=2m -> allowed into grp:hackathon.
+		now = now.Add(2 * time.Minute)
+		driver.snapshotRows = []GrokAssistantRow{
+			{Key: "t10s0", Text: "seed", Idx: 0},
+			{Key: "t10s1", Text: "fresh group followup", Idx: 1},
+		}
+		_ = h.PollFollowups(context.Background(), 10*time.Millisecond)
+		now = now.Add(20 * time.Millisecond)
+		if sent := h.PollFollowups(context.Background(), 10*time.Millisecond); sent != 1 {
+			t.Fatalf("fresh group followup sent=%d, want 1", sent)
+		}
+
+		// Stale followup at T=15m (>10m after last human turn in grp:hackathon) -> redirected to direct:<childID>.
+		now = now.Add(13 * time.Minute)
+		driver.snapshotRows = []GrokAssistantRow{
+			{Key: "t10s0", Text: "seed", Idx: 0},
+			{Key: "t10s1", Text: "fresh group followup", Idx: 1},
+			{Key: "t10s2", Text: "late routine report", Idx: 2},
+		}
+		_ = h.PollFollowups(context.Background(), 10*time.Millisecond)
+		now = now.Add(20 * time.Millisecond)
+		if sent := h.PollFollowups(context.Background(), 10*time.Millisecond); sent != 1 {
+			t.Fatalf("stale group followup sent=%d, want 1", sent)
+		}
+
+		_, _, _, sends, _, _, _ := mock.snapshot()
+		if len(sends) != 2 {
+			t.Fatalf("expected 2 followup sends, got %d: %v", len(sends), sends)
+		}
+		if sends[0]["room_id"] != "grp:hackathon" {
+			t.Fatalf("fresh group followup room=%v, want grp:hackathon", sends[0]["room_id"])
+		}
+		if sends[1]["room_id"] != "direct:"+testGrokChildID || sends[1]["to_id"] != "human-ceo" {
+			t.Fatalf("stale group followup leaked into grp:*: %v", sends[1])
+		}
+	})
+}
+
+func TestResolveTargetBotAndResolvePeerForBotRejectUnsafeFallbacks(t *testing.T) {
+	mock := newGrokHubMock(t)
+	driver := &fakeGrokDriver{}
+	h := newGrokTestHost(t, mock, driver)
+
+	// 1. Unknown explicit child toID MUST return an error (NOT fall back to host PeerID or "Grok Bot").
+	pid, botName, err := h.resolveTargetBot(context.Background(), "unknown-child-999")
+	if err == nil || pid != "" || botName != "" {
+		t.Fatalf("unknown explicit child should error, got pid=%q bot=%q err=%v", pid, botName, err)
+	}
+
+	// processMessage must ignore unknown explicit child without invoking driver or sending under host ID.
+	h.processMessage(context.Background(), hub.Message{
+		ID: 1201, FromID: "human-1", FromKind: "human", ToID: "unknown-child-999",
+		RoomID: "direct:unknown-child-999", Text: "hello stranger",
+	})
+	sendsCount, _, _ := driver.counts()
+	_, _, _, sendPayloads, _, _, _ := mock.snapshot()
+	if sendsCount != 0 || len(sendPayloads) != 0 {
+		t.Fatalf("unknown explicit child triggered driver=%d or hub sends=%v", sendsCount, sendPayloads)
+	}
+
+	// 2. Host-addressed (toID == "" or toID == hostID) with single served child preserves legacy compatibility.
+	pid, botName, err = h.resolveTargetBot(context.Background(), testGrokHostID)
+	if err != nil || pid != testGrokChildID || botName != "Grok Bot" {
+		t.Fatalf("single-bot host-addressed failed: pid=%q bot=%q err=%v", pid, botName, err)
+	}
+	pid, botName, err = h.resolveTargetBot(context.Background(), "")
+	if err != nil || pid != testGrokChildID || botName != "Grok Bot" {
+		t.Fatalf("single-bot empty toID failed: pid=%q bot=%q err=%v", pid, botName, err)
+	}
+
+	// 3. Multi-bot host: host-addressed MUST error (no arbitrary child/host fallback),
+	//    and resolvePeerForBot MUST return "" on unmatched name (never h.PeerID()).
+	h.mu.Lock()
+	h.state.Agents = []hub.AgentSpec{
+		{ID: "grokbot:Grok Bot", Name: "Grok Bot"},
+		{ID: "grokbot-chief", Name: "비서실장"},
+	}
+	h.served["child-chief"] = hub.ServedPeer{ID: "child-chief", Alias: "비서실장", AgentID: "grokbot-chief"}
+	h.mu.Unlock()
+
+	if pid, botName, err = h.resolveTargetBot(context.Background(), testGrokHostID); err == nil {
+		t.Fatalf("multi-bot host-addressed should fail, got pid=%q bot=%q", pid, botName)
+	}
+	if got := h.resolvePeerForBot("비서실장"); got != "child-chief" {
+		t.Fatalf("matched bot resolvePeerForBot=%q, want child-chief", got)
+	}
+	if got := h.resolvePeerForBot("없는봇"); got != "" {
+		t.Fatalf("unmatched bot on multi-bot host fell back to %q instead of empty", got)
+	}
+}
+
+func TestFindExistingHostByAliasStrictKindAndAmbiguityGuard(t *testing.T) {
+	mock := newGrokHubMock(t)
+	driver := &fakeGrokDriver{}
+	h := newGrokTestHost(t, mock, driver)
+	h.mu.Lock()
+	h.state.PeerID = ""
+	h.mu.Unlock()
+
+	// 1. Must NOT adopt kind=="openbot" child peer or kind=="" peer.
+	mock.setPeers([]hub.Peer{
+		{ID: "child-1", Alias: "GrokBot", Kind: "openbot"},
+		{ID: "blank-kind", Alias: "GrokBot", Kind: ""},
+	})
+	if got := h.findExistingHostByAlias(context.Background()); got != "" {
+		t.Fatalf("must not adopt non-openbot-host peer, got %q", got)
+	}
+
+	// 2. Single matching openbot-host is adopted.
+	mock.setPeers([]hub.Peer{
+		{ID: "child-1", Alias: "GrokBot", Kind: "openbot"},
+		{ID: "host-a", Alias: "GrokBot", Kind: "openbot-host"},
+	})
+	if got := h.findExistingHostByAlias(context.Background()); got != "host-a" {
+		t.Fatalf("expected sole openbot-host host-a, got %q", got)
+	}
+
+	// 3. Multiple openbot-hosts with same alias and no saved ID -> refuse ambiguous adoption.
+	mock.setPeers([]hub.Peer{
+		{ID: "host-a", Alias: "GrokBot", Kind: "openbot-host"},
+		{ID: "host-b", Alias: "GrokBot", Kind: "openbot-host"},
+	})
+	if got := h.findExistingHostByAlias(context.Background()); got != "" {
+		t.Fatalf("ambiguous openbot-hosts must be refused, got %q", got)
+	}
+
+	// 4. Multiple openbot-hosts with same alias, one matches saved ID -> prefer saved ID.
+	h.mu.Lock()
+	h.state.PeerID = "host-b"
+	h.mu.Unlock()
+	if got := h.findExistingHostByAlias(context.Background()); got != "host-b" {
+		t.Fatalf("expected saved host-b on disambiguation, got %q", got)
 	}
 }

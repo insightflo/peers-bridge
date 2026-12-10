@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/insightflo/peers-bridge/internal/config"
 	"github.com/insightflo/peers-bridge/internal/hub"
 )
 
@@ -730,5 +731,56 @@ func TestReconnectingCDPProtocolErrorDoesNotCloseOrBackoff(t *testing.T) {
 	}
 	if last := rc.LastError(); last != nil {
 		t.Fatalf("protocol error recorded as reconnect failure: %v", last)
+	}
+}
+
+func TestLegacyGrokBotAgentBotDMNeverLeaksIntoGroupRoom(t *testing.T) {
+	var mu sync.Mutex
+	var sends []map[string]any
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/heartbeat":
+			fmt.Fprint(w, `{"ok":true}`)
+		case "/send-message":
+			b, _ := io.ReadAll(r.Body)
+			var m map[string]any
+			_ = json.Unmarshal(b, &m)
+			mu.Lock()
+			sends = append(sends, m)
+			mu.Unlock()
+			fmt.Fprint(w, `{"ok":true,"id":77}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer ts.Close()
+
+	hc := hub.New(config.Config{BrokerURL: ts.URL, BrokerAuth: "tok", Name: "GrokBot", StateDir: t.TempDir()})
+	if err := hc.SavePeerID("grok-legacy-self"); err != nil {
+		t.Fatal(err)
+	}
+	ag := NewGrokBotAgent(hc, nil, "GrokBot")
+	ag.SendPrompt = func(ctx context.Context, prompt string) (string, error) {
+		return "legacy bot summary", nil
+	}
+
+	ag.rememberHumanRoute(hub.Message{
+		FromID: "human-ceo", FromKind: "human",
+		RoomID: "grp:hackathon-merry-shipmas-2026", Text: "hi group",
+	})
+	err := ag.HandleMessages(context.Background(), []hub.Message{{
+		ID: 55, FromID: "peer-other-legacy", FromKind: "openbot",
+		RoomID: "peer:peer-other-legacy", Text: "legacy botDM anti-leak test message",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(sends) != 1 {
+		t.Fatalf("expected 1 send, got %v", sends)
+	}
+	if sends[0]["to_id"] != "human-ceo" || sends[0]["room_id"] != "direct:grok-legacy-self" {
+		t.Fatalf("legacy GrokBotAgent leaked botDM into group room: %v", sends[0])
 	}
 }
