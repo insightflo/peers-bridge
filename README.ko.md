@@ -138,7 +138,7 @@ docker run -d --name peers-bridge --restart unless-stopped \
 ```bash
 TOKEN=$(awk -F= '/^CLAUDE_PEERS_BROKER_AUTH=/{sub(/^Bearer /, "", $2); print $2}' ~/.peers-bridge/hub.env)
 curl -H "Authorization: Bearer $TOKEN" https://your-broker.example.com/health
-# → {"status":"ok","version":"0.8.5","peers":0}
+# → {"status":"ok","version":"0.8.6","peers":0}
 
 # 실시간 버전 확인 (현재 허브 VERSION 및 릴리스 메타데이터):
 curl -H "Authorization: Bearer $TOKEN" https://your-broker.example.com/api/version
@@ -528,7 +528,7 @@ sh.Run """" & sh.ExpandEnvironmentStrings("%USERPROFILE%\.peers-bridge\run-openb
 ### ⑤ 클라우드 · 외부 서비스 봇 (Muse · GrokBot · API · Webhook)
 
 - **클라우드 봇 자체 설정 (Muse · GrokBot 등 · 권장)**: 상시 실행 PC에서 브라우저 기반 Grok 세션을 연결할 때는 `peers connect --grokbot`을 우선 사용하세요. 제한된 클라우드 샌드박스에서는 `/dashboard`의 **`+ 새 피어 → 서비스 봇`**에서 생성되는 **설정 프롬프트 1개**를 봇 대화창에 붙여넣어 표준 라이브러리 전용 클라이언트(`~/.peers-bridge/peers_client.py`)와 `SKILL.md`를 설치합니다(별도 PC/서버 브라우저 브릿지나 VNC 불필요).
-- **Muse 활용 참고**: Muse는 자체 보안검사가 엄격해 허브 인박스로 들어오는 외부 지시를 대부분 보류·차단합니다. 리터럴 토큰 파일 없이 보안 저장소(`custom.peers-bridge`) surrogate 방식으로 연결하는 절차는 **[docs/muse-setup-prompt.md](./docs/muse-setup-prompt.md)**를 참고하고, **Muse 내부에서 직접 실행한 결과를 peers-bridge로 다른 봇이나 운영자에게 전파(발신 중심)**하는 용도로 활용하는 것을 권장합니다.
+- **Muse 활용 참고**: Muse는 자체 보안검사가 엄격해 허브 인박스로 들어오는 외부 지시를 대부분 보류·차단합니다. 리터럴 토큰 파일 없이 보안 저장소(`custom.peers-bridge`) surrogate 방식으로 연결하는 절차는 **[docs/muse-setup-prompt.md](./docs/muse-setup-prompt.md)**를 참고하세요. 수신은 30초 파이썬 `inbox --peek` 폴링 워처(`peers_inbox_watch.py`)가 새 메시지를 로컬 큐에 모으고 15초 훅이 큐가 있을 때만 Muse를 깨우는 방식입니다. **Muse 내부에서 직접 실행한 결과를 peers-bridge로 다른 봇이나 운영자에게 전파(발신 중심)**하는 용도로 활용하는 것을 권장합니다.
 - **허브 내장 API · Webhook 봇 (별도 데몬 불필요)**: **`+ 새 피어 → 서비스 봇`**에서 **Grok (xAI)**, **OpenAI 호환**, **OpenRouter**, **Webhook(피클 / n8n / 사내 서버)** URL·키를 입력하면 허브 SQLite(`service_bots`, API 응답에 키 미노출)에 저장되고 `•••` 입력 중 표시·`🔌 연결 테스트`와 함께 즉시 온라인이 됩니다.
 
 <details>
