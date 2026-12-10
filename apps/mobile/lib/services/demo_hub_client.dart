@@ -2016,6 +2016,350 @@ class DemoHubApiClient extends HubApiClient {
   }
 
   @override
+  Future<TaskSplitResult> splitRoomToTask({
+    required String sourceRoomId,
+    String? title,
+    List<String>? assignees,
+    String priority = 'normal',
+    String contextMode = 'recent',
+    int recentCount = 10,
+    int? anchorMessageId,
+    List<int>? messageIds,
+    bool notifyBots = true,
+    bool postSourceNotice = true,
+    String? fromId,
+  }) async {
+    final cleanSource = sourceRoomId.trim();
+    if (cleanSource.isEmpty || cleanSource == 'history') {
+      throw HubApiException(
+        'Cannot split empty or history room',
+        statusCode: 400,
+      );
+    }
+
+    final resolvedAssignees = <String>[];
+    if (assignees != null) {
+      for (final raw in assignees) {
+        final id = raw.trim();
+        if (id.isEmpty || id == 'me' || id == 'human' || id == 'dashboard') {
+          continue;
+        }
+        final peer = _peerById(id);
+        if (peer != null && peer.isHuman) continue;
+        if (!resolvedAssignees.contains(id)) resolvedAssignees.add(id);
+      }
+    }
+    if (resolvedAssignees.isEmpty) {
+      if (cleanSource.startsWith('direct:')) {
+        final pid = cleanSource.substring(7).trim();
+        final peer = _peerById(pid);
+        if (pid.isNotEmpty && (peer == null || !peer.isHuman)) {
+          resolvedAssignees.add(pid);
+        }
+      } else if (cleanSource.startsWith('grp:') ||
+          cleanSource.startsWith('task:')) {
+        for (final room in _rooms) {
+          if (room.id == cleanSource) {
+            for (final m in room.members) {
+              final id = m.trim();
+              final peer = _peerById(id);
+              if (id.isNotEmpty &&
+                  id != 'me' &&
+                  id != 'human' &&
+                  id != 'dashboard' &&
+                  (peer == null || !peer.isHuman) &&
+                  !resolvedAssignees.contains(id)) {
+                resolvedAssignees.add(id);
+              }
+            }
+            break;
+          }
+        }
+      } else if (cleanSource.startsWith('peer:')) {
+        final rest = cleanSource.substring(5);
+        final sep = rest.indexOf(':');
+        if (sep > 0 && sep < rest.length - 1) {
+          for (final id in [
+            rest.substring(0, sep).trim(),
+            rest.substring(sep + 1).trim(),
+          ]) {
+            if (id.isNotEmpty && !resolvedAssignees.contains(id)) {
+              resolvedAssignees.add(id);
+            }
+          }
+        }
+      } else if (cleanSource == 'all') {
+        for (final p in _peers) {
+          if (!p.isHuman && p.isOnline && !resolvedAssignees.contains(p.id)) {
+            resolvedAssignees.add(p.id);
+          }
+        }
+      }
+    }
+    if (resolvedAssignees.isEmpty) {
+      throw HubApiException(
+        'Assign at least one bot before splitting to a topic room',
+        statusCode: 400,
+      );
+    }
+
+    final roomMessages =
+        _messages
+            .where(
+              (m) =>
+                  _effectiveRoomId(m) == cleanSource &&
+                  m.text.trim().isNotEmpty,
+            )
+            .toList()
+          ..sort((a, b) => a.id.compareTo(b.id));
+
+    final mode = contextMode.trim().isEmpty ? 'recent' : contextMode.trim();
+    List<ChatMessage> contextMessages;
+    switch (mode) {
+      case 'none':
+        contextMessages = const [];
+      case 'from_message':
+        if (anchorMessageId == null || anchorMessageId <= 0) {
+          throw HubApiException(
+            'anchor_message_id is required for from_message mode',
+            statusCode: 400,
+          );
+        }
+        final anchorIdx = roomMessages.indexWhere(
+          (m) => m.id == anchorMessageId,
+        );
+        if (anchorIdx < 0) {
+          throw HubApiException(
+            'Anchor message not found in source room',
+            statusCode: 404,
+          );
+        }
+        contextMessages = roomMessages.sublist(anchorIdx).take(30).toList();
+      case 'selected':
+        final wanted = (messageIds ?? const <int>[])
+            .where((id) => id > 0)
+            .toSet();
+        contextMessages = roomMessages
+            .where((m) => wanted.contains(m.id))
+            .take(30)
+            .toList();
+        if (contextMessages.isEmpty) {
+          throw HubApiException(
+            'No selected messages found in source room',
+            statusCode: 400,
+          );
+        }
+      case 'recent':
+        final clamped = recentCount.clamp(0, 30);
+        if (clamped == 0) {
+          contextMessages = const [];
+        } else if (roomMessages.length <= clamped) {
+          contextMessages = roomMessages;
+        } else {
+          contextMessages = roomMessages.sublist(
+            roomMessages.length - clamped,
+          );
+        }
+      default:
+        throw HubApiException('Invalid context_mode: $mode', statusCode: 400);
+    }
+
+    String deriveTitle() {
+      final explicit = title?.trim() ?? '';
+      if (explicit.isNotEmpty) {
+        return explicit.length <= 80
+            ? explicit
+            : explicit.substring(0, 80).trimRight();
+      }
+      if (contextMessages.isNotEmpty) {
+        for (final line in contextMessages.first.text.split(RegExp(r'\r?\n'))) {
+          final cleaned = line.trim();
+          if (cleaned.isNotEmpty) {
+            return cleaned.length <= 80
+                ? cleaned
+                : cleaned.substring(0, 80).trimRight();
+          }
+        }
+      }
+      return _t('주제 분리 업무', 'Split Topic Task');
+    }
+
+    final resolvedTitle = deriveTitle();
+    final now = _nowIso();
+    final senderId = (fromId != null && fromId.trim().isNotEmpty)
+        ? fromId.trim()
+        : 'me';
+    final senderPeer = _peerById(senderId);
+    final authorLabel = senderPeer?.label ?? 'Operator';
+
+    final contextLines = <String>[];
+    for (final cm in contextMessages) {
+      final senderLabel = _peerById(cm.fromId)?.label ?? cm.senderLabel;
+      final singleLine = cm.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+      final clipped = singleLine.length <= 240
+          ? singleLine
+          : '${singleLine.substring(0, 240)}…';
+      contextLines.add('$senderLabel: $clipped');
+    }
+
+    final rawDesc = contextLines.join('\n');
+    final description = rawDesc.length <= 2000
+        ? rawDesc
+        : rawDesc.substring(0, 2000);
+
+    final taskId = _nextTaskId++;
+    final topicRoomId = 'task:$taskId';
+    final cleanPriority =
+        (priority == 'low' || priority == 'high' || priority == 'normal')
+        ? priority
+        : 'normal';
+
+    final briefingBuf = StringBuffer()
+      ..writeln('[대화에서 분리된 업무 #$taskId] $resolvedTitle')
+      ..write(
+        contextLines.isEmpty
+            ? '원본 방: $cleanSource · 맥락 없음'
+            : '원본 방: $cleanSource · 맥락 ${contextLines.length}건',
+      );
+    if (contextLines.isNotEmpty) {
+      briefingBuf
+        ..writeln()
+        ..write(contextLines.join('\n'));
+    }
+    var briefingText = briefingBuf.toString();
+    if (briefingText.length > 4000) {
+      briefingText = briefingText.substring(0, 4000);
+    }
+
+    final dispatched = <int>[];
+    int? briefingMessageId;
+    final activeAssignees = resolvedAssignees.where((id) {
+      final p = _peerById(id);
+      return p == null || !p.muted;
+    }).toList();
+
+    if (notifyBots && activeAssignees.isNotEmpty) {
+      for (final targetId in activeAssignees) {
+        final targetPeer = _peerById(targetId);
+        final msg = ChatMessage(
+          id: _nextMessageId++,
+          fromId: senderId,
+          toId: targetId,
+          fromAlias: senderPeer?.alias ?? authorLabel,
+          fromDisplayName: senderPeer?.displayName ?? authorLabel,
+          toAlias: targetPeer?.alias ?? targetId,
+          text: briefingText,
+          sentAt: now,
+          delivered: targetPeer?.isOnline ?? true,
+          deliveredAt: (targetPeer?.isOnline ?? true) ? now : null,
+          roomId: topicRoomId,
+        );
+        _messages.add(msg);
+        dispatched.add(msg.id);
+        briefingMessageId ??= msg.id;
+        _emitEvent(_buildMessageEvent(msg));
+      }
+    } else {
+      final targetId = resolvedAssignees.first;
+      final targetPeer = _peerById(targetId);
+      final msg = ChatMessage(
+        id: _nextMessageId++,
+        fromId: senderId,
+        toId: targetId,
+        fromAlias: senderPeer?.alias ?? authorLabel,
+        fromDisplayName: senderPeer?.displayName ?? authorLabel,
+        toAlias: targetPeer?.alias ?? targetId,
+        text: briefingText,
+        sentAt: now,
+        delivered: true,
+        deliveredAt: now,
+        repliedAt: now,
+        unansweredClearedAt: now,
+        roomId: topicRoomId,
+      );
+      _messages.add(msg);
+      briefingMessageId = msg.id;
+      _emitEvent(_buildMessageEvent(msg));
+    }
+
+    int? sourceNoticeId;
+    if (postSourceNotice) {
+      final noticeToId = cleanSource.startsWith('direct:')
+          ? cleanSource.substring(7).trim()
+          : resolvedAssignees.first;
+      final noticeTarget = _peerById(noticeToId);
+      final noticeText =
+          '📌 업무 #$taskId "$resolvedTitle" 전용 주제방(task:$taskId)으로 대화를 분리했습니다.';
+      final noticeMsg = ChatMessage(
+        id: _nextMessageId++,
+        fromId: senderId,
+        toId: noticeToId,
+        fromAlias: senderPeer?.alias ?? authorLabel,
+        fromDisplayName: senderPeer?.displayName ?? authorLabel,
+        toAlias: noticeTarget?.alias ?? noticeToId,
+        text: noticeText,
+        sentAt: now,
+        delivered: true,
+        deliveredAt: now,
+        repliedAt: now,
+        unansweredClearedAt: now,
+        roomId: cleanSource,
+      );
+      _messages.add(noticeMsg);
+      sourceNoticeId = noticeMsg.id;
+      _emitEvent(_buildMessageEvent(noticeMsg));
+    }
+
+    final task = TaskItem(
+      id: taskId,
+      title: resolvedTitle,
+      description: description,
+      status: 'in_progress',
+      priority: cleanPriority,
+      assignees: List<String>.unmodifiable(resolvedAssignees),
+      roomId: topicRoomId,
+      sourceMessageId:
+          anchorMessageId ??
+          (contextMessages.isNotEmpty ? contextMessages.first.id : null),
+      latestMessageId: briefingMessageId,
+      latestUpdate: _t('대화에서 전용 주제방으로 분리됨', 'Split from chat into topic room'),
+      createdAt: now,
+      updatedAt: now,
+      updates: [
+        TaskUpdateEntry(
+          at: now,
+          by: authorLabel,
+          kind: 'created',
+          text: _t('대화에서 전용 주제방으로 분리됨', 'Split from chat into topic room'),
+        ),
+      ],
+    );
+    _tasks.insert(0, task);
+
+    final room = ChatRoomInfo(
+      id: topicRoomId,
+      name: '📋 #$taskId $resolvedTitle',
+      members: List<String>.unmodifiable(resolvedAssignees),
+      updatedAt: now,
+      botRelay: resolvedAssignees.length > 1,
+    );
+    _rooms.removeWhere((r) => r.id == topicRoomId);
+    _rooms.add(room);
+
+    _emitSnapshot();
+
+    return TaskSplitResult(
+      task: task,
+      room: room,
+      sourceRoomId: cleanSource,
+      contextCount: contextMessages.length,
+      dispatched: List<int>.unmodifiable(dispatched),
+      briefingMessageId: briefingMessageId,
+      sourceNoticeId: sourceNoticeId,
+    );
+  }
+
+  @override
   Future<PeerInfo> createPeer({
     required String alias,
     String role = 'mcp',

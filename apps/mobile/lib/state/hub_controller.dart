@@ -722,19 +722,31 @@ class HubController extends ChangeNotifier {
       final b = parsed.$2 == parsed.$1 ? null : peerById(parsed.$2);
       return [?a, ?b];
     }
-    for (final r in _rooms) {
-      if (r.id == normalized) {
-        return r.members
+    if (normalized.startsWith('task:')) {
+      final task = taskForRoom(normalized);
+      final room = roomById(normalized);
+      if (task != null && task.assignees.isNotEmpty) {
+        final fromTask = task.assignees
+            .map(peerById)
+            .whereType<PeerInfo>()
+            .where((p) => !p.isHuman)
+            .toList();
+        if (fromTask.isNotEmpty || room == null) {
+          return fromTask;
+        }
+      }
+      if (room != null) {
+        return room.members
             .map(peerById)
             .whereType<PeerInfo>()
             .where((p) => !p.isHuman)
             .toList();
       }
+      return const [];
     }
-    if (normalized.startsWith('task:')) {
-      final task = taskForRoom(normalized);
-      if (task != null) {
-        return task.assignees
+    for (final r in _rooms) {
+      if (r.id == normalized) {
+        return r.members
             .map(peerById)
             .whereType<PeerInfo>()
             .where((p) => !p.isHuman)
@@ -752,19 +764,25 @@ class HubController extends ChangeNotifier {
       if (parsed == null) return 0;
       return parsed.$1 == parsed.$2 ? 1 : 2;
     }
-    for (final r in _rooms) {
-      if (r.id == normalized) {
-        final valid = r.members.where((id) => peerById(id) != null).toList();
-        return valid.isNotEmpty ? valid.length : r.members.length;
-      }
-    }
     if (normalized.startsWith('task:')) {
       final task = taskForRoom(normalized);
-      if (task != null) {
+      final room = roomById(normalized);
+      if (task != null && task.assignees.isNotEmpty) {
         final valid = task.assignees
             .where((id) => peerById(id) != null)
             .toList();
         return valid.isNotEmpty ? valid.length : task.assignees.length;
+      }
+      if (room != null) {
+        final valid = room.members.where((id) => peerById(id) != null).toList();
+        return valid.isNotEmpty ? valid.length : room.members.length;
+      }
+      return 0;
+    }
+    for (final r in _rooms) {
+      if (r.id == normalized) {
+        final valid = r.members.where((id) => peerById(id) != null).toList();
+        return valid.isNotEmpty ? valid.length : r.members.length;
       }
     }
     return 0;
@@ -3878,6 +3896,91 @@ class HubController extends ChangeNotifier {
       }
     }
     return existingRoomId.isNotEmpty ? existingRoomId : null;
+  }
+
+  /// Splits an ongoing chat room conversation into a new task card and
+  /// dedicated topic room (`task:<id>`).
+  ///
+  /// Upserts `result.room` and `result.task` immediately so instant navigation
+  /// to the new `task:<id>` room resolves title and members cleanly before the
+  /// follow-up snapshot refresh completes.
+  Future<TaskSplitResult> splitRoomToTask({
+    required String sourceRoomId,
+    String? title,
+    List<String>? assignees,
+    String priority = 'normal',
+    String contextMode = 'recent',
+    int recentCount = 10,
+    int? anchorMessageId,
+    List<int>? messageIds,
+    bool notifyBots = true,
+    bool postSourceNotice = true,
+  }) async {
+    final c = _client;
+    if (c == null) throw HubApiException('허브에 연결되지 않았습니다.');
+    final result = await c.splitRoomToTask(
+      sourceRoomId: sourceRoomId,
+      title: title,
+      assignees: assignees,
+      priority: priority,
+      contextMode: contextMode,
+      recentCount: recentCount,
+      anchorMessageId: anchorMessageId,
+      messageIds: messageIds,
+      notifyBots: notifyBots,
+      postSourceNotice: postSourceNotice,
+      fromId: mePeer?.id,
+    );
+
+    final resolvedRoomId = result.room.id.trim().isNotEmpty
+        ? result.room.id.trim()
+        : 'task:${result.task.id}';
+    final normalizedRoom = result.room.id.trim().isNotEmpty
+        ? result.room
+        : result.room.copyWith(id: resolvedRoomId);
+
+    void upsertRoomAndTask({required bool forceReplace}) {
+      var changed = false;
+      final updatedRooms = List<ChatRoomInfo>.from(_rooms);
+      final rIdx = updatedRooms.indexWhere((r) => r.id == resolvedRoomId);
+      if (rIdx >= 0) {
+        if (forceReplace) {
+          updatedRooms[rIdx] = normalizedRoom;
+          changed = true;
+        }
+      } else {
+        updatedRooms.add(normalizedRoom);
+        changed = true;
+      }
+
+      final updatedTasks = List<TaskItem>.from(_tasks);
+      final tIdx = updatedTasks.indexWhere((t) => t.id == result.task.id);
+      if (tIdx >= 0) {
+        if (forceReplace) {
+          updatedTasks[tIdx] = result.task;
+          changed = true;
+        }
+      } else {
+        updatedTasks.insert(0, result.task);
+        changed = true;
+      }
+
+      if (changed) {
+        _rooms = updatedRooms;
+        _tasks = updatedTasks;
+        notifyListeners();
+      }
+    }
+
+    upsertRoomAndTask(forceReplace: true);
+
+    try {
+      await refresh();
+      upsertRoomAndTask(forceReplace: false);
+    } catch (_) {
+      // Preserve the freshly upserted room/task and return result cleanly.
+    }
+    return result;
   }
 
   Future<PeerInfo> createMcpBot({
