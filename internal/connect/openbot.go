@@ -480,6 +480,9 @@ func FormatOpenBotPeerPrompt(m hub.Message, selfAlias string) string {
 	if roomID != "" {
 		reply += " --room " + promptQuote(roomID)
 	}
+	if m.ID > 0 {
+		reply += " --reply-to " + strconv.FormatInt(m.ID, 10)
+	}
 	b.WriteString(reply + "\n")
 	if len(m.LocalFiles) > 0 {
 		b.WriteString("\nAttachments:\n")

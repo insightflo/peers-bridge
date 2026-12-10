@@ -94,7 +94,7 @@ func normalizeArgsWithBoolSet(args []string, bools map[string]bool) []string {
 func normalizeArgs(args []string) []string { return normalizeArgsWithBoolSet(args, boolFlags) }
 
 func extractGlobalArgs(args []string) ([]string, []string) {
-	globals := map[string]bool{"env-file": true, "broker-url": true, "broker-auth": true, "name": true, "summary": true, "state-dir": true, "version": true, "help": true, "h": true}
+	globals := map[string]bool{"env-file": true, "broker-url": true, "broker-auth": true, "name": true, "as": true, "summary": true, "state-dir": true, "version": true, "help": true, "h": true}
 	boolGlobals := map[string]bool{"version": true, "help": true, "h": true}
 	var gv, rest []string
 	for i := 0; i < len(args); i++ {
@@ -109,8 +109,15 @@ func extractGlobalArgs(args []string) ([]string, []string) {
 			// Accept the conventional double-dash spelling and the common
 			// single-dash aliases -h and -version.
 			if globals[name] && (strings.HasPrefix(a, "--") || name == "h" || name == "version") {
+				if name == "as" {
+					if strings.Contains(nameval, "=") {
+						a = "--name=" + strings.SplitN(nameval, "=", 2)[1]
+					} else {
+						a = "--name"
+					}
+				}
 				gv = append(gv, a)
-				if !strings.Contains(a, "=") && !boolGlobals[name] && i+1 < len(args) {
+				if !strings.Contains(a, "=") && !boolGlobals[name] && i+1 < len(args) && args[i+1] != "--" {
 					i++
 					gv = append(gv, args[i])
 				}
@@ -120,6 +127,35 @@ func extractGlobalArgs(args []string) ([]string, []string) {
 		rest = append(rest, a)
 	}
 	return gv, rest
+}
+
+func validateGlobalArgs(gv []string) error {
+	valueGlobals := map[string]bool{"env-file": true, "broker-url": true, "broker-auth": true, "name": true, "summary": true, "state-dir": true}
+	for i := 0; i < len(gv); i++ {
+		a := gv[i]
+		if !strings.HasPrefix(a, "--") {
+			continue
+		}
+		nameval := strings.TrimPrefix(a, "--")
+		name := strings.SplitN(nameval, "=", 2)[0]
+		hasEquals := strings.Contains(nameval, "=")
+		if name == "name" && hasEquals && strings.TrimSpace(strings.SplitN(nameval, "=", 2)[1]) == "" {
+			return fmt.Errorf("--name requires a non-empty alias")
+		}
+		if valueGlobals[name] && !hasEquals {
+			if i+1 >= len(gv) {
+				if name == "name" {
+					return fmt.Errorf("--name requires a non-empty alias")
+				}
+				continue
+			}
+			if name == "name" && strings.TrimSpace(gv[i+1]) == "" {
+				return fmt.Errorf("--name requires a non-empty alias")
+			}
+			i++
+		}
+	}
+	return nil
 }
 
 func printJSON(v any)                   { b, _ := json.MarshalIndent(v, "", "  "); fmt.Println(string(b)) }
@@ -156,6 +192,10 @@ func main() {
 	ver := fs.Bool("version", false, "print version")
 	help := fs.Bool("help", false, "help")
 	h := fs.Bool("h", false, "help")
+	if err := validateGlobalArgs(globalArgs); err != nil {
+		fmt.Fprintf(os.Stderr, "usage error: %v\n", err)
+		os.Exit(2)
+	}
 	if err := fs.Parse(globalArgs); err != nil {
 		fatalf("%v", err)
 	}
