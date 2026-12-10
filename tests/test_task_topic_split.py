@@ -1,0 +1,746 @@
+from __future__ import annotations
+
+import json
+import os
+import socket
+import subprocess
+import tempfile
+import time
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+BROKER_PATH = REPO_ROOT / "broker.remote-hub.ts"
+TOKEN = "test-task-topic-split-token"
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+class TaskTopicSplitTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.tmp.name) / "peers.db"
+        self.port = _free_port()
+        self.base = f"http://127.0.0.1:{self.port}"
+        env = os.environ.copy()
+        env.update(
+            {
+                "CLAUDE_PEERS_PORT": str(self.port),
+                "CLAUDE_PEERS_HOST": "127.0.0.1",
+                "CLAUDE_PEERS_DB": str(self.db_path),
+                "CLAUDE_PEERS_HUB_TOKEN": TOKEN,
+                # Immediate unanswered detection so any un-settled delivered row fails assertions.
+                "PEERS_UNANSWERED_THRESHOLD_MS": "0",
+            }
+        )
+        self.proc = subprocess.Popen(
+            ["bun", str(BROKER_PATH)],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        deadline = time.time() + 10.0
+        while time.time() < deadline:
+            try:
+                with urllib.request.urlopen(f"{self.base}/health", timeout=0.5) as resp:
+                    if resp.status == 200:
+                        return
+            except Exception:
+                time.sleep(0.1)
+        raise RuntimeError("Broker failed to start in time")
+
+    def tearDown(self) -> None:
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=3.0)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+        self.tmp.cleanup()
+
+    def _req(
+        self,
+        method: str,
+        path: str,
+        body: dict | None = None,
+        *,
+        token: str | None = TOKEN,
+    ) -> tuple[int, dict]:
+        headers: dict[str, str] = {}
+        if token is not None:
+            headers["Authorization"] = f"Bearer {token}"
+        data: bytes | None = None
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            data = json.dumps(body).encode("utf-8")
+        req = urllib.request.Request(f"{self.base}{path}", data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as err:
+            raw = err.read().decode("utf-8", errors="replace")
+            try:
+                parsed = json.loads(raw)
+            except Exception:
+                parsed = {"raw": raw}
+            return err.code, parsed
+
+    def _register_bot(self, name: str, pid: int) -> str:
+        status, reg = self._req(
+            "POST",
+            "/register",
+            {
+                "pid": pid,
+                "cwd": "/tmp",
+                "git_root": None,
+                "tty": None,
+                "summary": name,
+                "logical_name": name,
+            },
+        )
+        self.assertEqual(status, 200, reg)
+        return str(reg["id"])
+
+    def _create_human(self, alias: str = "Operator") -> str:
+        status, human = self._req(
+            "POST",
+            "/api/peers",
+            {"alias": alias, "role": "human", "summary": "Human Operator"},
+        )
+        self.assertEqual(status, 201, human)
+        return str(human["id"])
+
+    def _poll_messages(self, peer_id: str) -> list[dict]:
+        status, data = self._req("POST", "/poll-messages", {"id": peer_id})
+        self.assertEqual(status, 200, data)
+        if isinstance(data, list):
+            return data
+        return list(data.get("messages", []))
+
+    def _room_messages(self, room_id: str) -> list[dict]:
+        encoded = urllib.parse.quote(room_id, safe="")
+        status, data = self._req("GET", f"/api/rooms/{encoded}/messages")
+        self.assertEqual(status, 200, data)
+        return list(data["messages"])
+
+    def _peer_by_id(self, peer_id: str) -> dict:
+        status, data = self._req("GET", "/api/peers")
+        self.assertEqual(status, 200, data)
+        for peer in data["peers"]:
+            if peer["id"] == peer_id:
+                return peer
+        self.fail(f"Peer {peer_id} not found")
+
+    def test_split_from_direct_room_recent_auto_assignee_and_non_triggering_notice(self) -> None:
+        human_id = self._create_human("Boss")
+        bot_a = self._register_bot("AlphaBot", pid=4101)
+        bot_b = self._register_bot("BetaBot", pid=4102)
+
+        # Exchange messages in direct:bot_a (including a legacy room_id=None human<->bot message)
+        status, m1 = self._req(
+            "POST",
+            "/api/messages",
+            {"from_id": human_id, "to_id": bot_a, "text": "첫 번째 일반 DM 맥락", "auto_task": False},
+        )
+        self.assertEqual(status, 201, m1)
+        self._poll_messages(bot_a)
+
+        status, m2 = self._req(
+            "POST",
+            "/api/messages",
+            {
+                "from_id": bot_a,
+                "to_id": human_id,
+                "room_id": f"direct:{bot_a}",
+                "text": "네, 현재 API 응답 지연 원인을 확인했습니다.",
+            },
+        )
+        self.assertEqual(status, 201, m2)
+
+        status, m3 = self._req(
+            "POST",
+            "/api/messages",
+            {
+                "from_id": human_id,
+                "to_id": bot_a,
+                "room_id": f"direct:{bot_a}",
+                "text": "그럼 캐시 TTL 튜닝 별도 업무로 빼서 진행하자",
+                "auto_task": False,
+            },
+        )
+        self.assertEqual(status, 201, m3)
+        self._poll_messages(bot_a)
+        # Bot replies so prior DM messages are all answered (unanswered_count == 0)
+        status, m4 = self._req(
+            "POST",
+            "/api/messages",
+            {
+                "from_id": bot_a,
+                "to_id": human_id,
+                "room_id": f"direct:{bot_a}",
+                "text": "알겠습니다, 바로 준비할게요.",
+            },
+        )
+        self.assertEqual(status, 201, m4)
+
+        # Send bot-to-bot message (room_id NULL) that MUST NOT leak into direct:bot_a context!
+        status, b2b = self._req(
+            "POST",
+            "/send-message",
+            {"from_id": bot_a, "to_id": bot_b, "text": "SECRET_BOT_TO_BOT_CHATTER"},
+        )
+        self.assertEqual(status, 200, b2b)
+        self._poll_messages(bot_b)
+
+        # Split direct:bot_a with omitted assignees (auto-resolve) and context_mode=recent
+        status, res = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {
+                "source_room_id": f"direct:{bot_a}",
+                "title": "캐시 TTL 튜닝",
+                "priority": "high",
+                "context_mode": "recent",
+                "recent_count": 10,
+                "notify_bots": True,
+                "post_source_notice": True,
+                "from_id": "human",
+            },
+        )
+        self.assertEqual(status, 201, res)
+        self.assertTrue(res["ok"])
+        task = res["task"]
+        room = res["room"]
+        tid = task["id"]
+        expected_room = f"task:{tid}"
+
+        self.assertEqual(task["title"], "캐시 TTL 튜닝")
+        self.assertEqual(task["status"], "in_progress")
+        self.assertEqual(task["priority"], "high")
+        self.assertEqual(task["assignees"], [bot_a])
+        self.assertEqual(task["room_id"], expected_room)
+        self.assertEqual(task["source_message_id"], m1["id"])
+        self.assertEqual(task["latest_message_id"], res["briefing_message_id"])
+
+        self.assertEqual(room["id"], expected_room)
+        self.assertEqual(room["members"], [bot_a])
+        self.assertEqual(res["source_room_id"], f"direct:{bot_a}")
+        self.assertEqual(res["context_count"], 4)
+        self.assertEqual(res["dispatched"], [res["briefing_message_id"]])
+        self.assertIsInstance(res["source_notice_id"], int)
+
+        # Check briefing message in task:<id>
+        topic_msgs = self._room_messages(expected_room)
+        self.assertEqual(len(topic_msgs), 1)
+        briefing = topic_msgs[0]
+        self.assertEqual(briefing["id"], res["briefing_message_id"])
+        self.assertIn(f"[대화에서 분리된 업무 #{tid}] 캐시 TTL 튜닝", briefing["text"])
+        self.assertIn("맥락 4건", briefing["text"])
+        self.assertIn("첫 번째 일반 DM 맥락", briefing["text"])
+        self.assertIn("캐시 TTL 튜닝 별도 업무로 빼서 진행하자", briefing["text"])
+        self.assertNotIn("SECRET_BOT_TO_BOT_CHATTER", briefing["text"])
+        # Chronological ordering inside briefing
+        self.assertLess(
+            briefing["text"].index("첫 번째 일반 DM 맥락"),
+            briefing["text"].index("알겠습니다, 바로 준비할게요."),
+        )
+
+        # Check source room notice: contains literal (task:<id>), settled (delivered=1, replied_at, unanswered_cleared_at)
+        direct_msgs = self._room_messages(f"direct:{bot_a}")
+        notice = next((m for m in direct_msgs if m["id"] == res["source_notice_id"]), None)
+        self.assertIsNotNone(notice)
+        self.assertIn(f"(task:{tid})", notice["text"])
+        self.assertIn(f'📌 업무 #{tid} "캐시 TTL 튜닝" 전용 주제방(task:{tid})으로 대화를 분리했습니다.', notice["text"])
+        self.assertEqual(notice["delivered"], 1)
+        self.assertIsNotNone(notice["replied_at"])
+        self.assertIsNotNone(notice["unanswered_cleared_at"])
+
+        # Unanswered count MUST stay 0 (source notice is settled; briefing not yet delivered)
+        self.assertEqual(self._peer_by_id(bot_a)["unanswered_count"], 0)
+
+        # Bot poll receives ONLY the task:<id> briefing and NEVER the source notice!
+        polled = self._poll_messages(bot_a)
+        self.assertEqual(len(polled), 1, polled)
+        self.assertEqual(polled[0]["id"], res["briefing_message_id"])
+        self.assertEqual(polled[0]["room_id"], expected_room)
+        self.assertNotEqual(polled[0]["id"], res["source_notice_id"])
+
+    def test_group_room_from_message_and_cross_room_anchor_blocked_with_404(self) -> None:
+        human_id = self._create_human("Lead")
+        bot_a = self._register_bot("GroupBotA", pid=4103)
+        bot_b = self._register_bot("GroupBotB", pid=4104)
+        bot_other = self._register_bot("OutsideBot", pid=4105)
+
+        # Create group room grp:squad
+        status, grp = self._req(
+            "POST",
+            "/api/rooms",
+            {"id": "grp:squad", "name": "백엔드 스쿼드", "members": [bot_a, bot_b]},
+        )
+        self.assertEqual(status, 201, grp)
+
+        # Message before anchor in grp:squad
+        status, pre_msg = self._req(
+            "POST",
+            "/api/messages",
+            {
+                "from_id": human_id,
+                "to_ids": [bot_a, bot_b],
+                "room_id": "grp:squad",
+                "text": "이전 잡담 메시지 (제외되어야 함)",
+                "auto_task": False,
+            },
+        )
+        self.assertEqual(status, 201, pre_msg)
+
+        # Anchor message in grp:squad (fanned out to 2 bots)
+        status, anchor_msg = self._req(
+            "POST",
+            "/api/messages",
+            {
+                "from_id": human_id,
+                "to_ids": [bot_a, bot_b],
+                "room_id": "grp:squad",
+                "text": "/task @GroupBotA 결제 웹훅 재시도 정책 정리",
+                "auto_task": False,
+            },
+        )
+        self.assertEqual(status, 201, anchor_msg)
+        anchor_id = anchor_msg["sent"][0]["id"]
+
+        # Subsequent message in grp:squad
+        status, follow_msg = self._req(
+            "POST",
+            "/api/messages",
+            {
+                "from_id": bot_a,
+                "to_id": human_id,
+                "room_id": "grp:squad",
+                "text": "지수 백오프 최대 5회로 제안합니다.",
+            },
+        )
+        self.assertEqual(status, 201, follow_msg)
+
+        # Foreign message in another room direct:bot_other
+        status, foreign_msg = self._req(
+            "POST",
+            "/api/messages",
+            {
+                "from_id": human_id,
+                "to_id": bot_other,
+                "room_id": f"direct:{bot_other}",
+                "text": "FOREIGN_SECRET_ANCHOR",
+                "auto_task": False,
+            },
+        )
+        self.assertEqual(status, 201, foreign_msg)
+
+        # Cross-room anchor exfiltration MUST return 404
+        status, err_foreign = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {
+                "source_room_id": "grp:squad",
+                "context_mode": "from_message",
+                "anchor_message_id": foreign_msg["id"],
+            },
+        )
+        self.assertEqual(status, 404, err_foreign)
+        self.assertEqual(err_foreign.get("error"), "Anchor message not found in source room")
+
+        # Non-existent anchor ID MUST also return 404
+        status, err_missing = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {
+                "source_room_id": "grp:squad",
+                "context_mode": "from_message",
+                "anchor_message_id": 99999999,
+            },
+        )
+        self.assertEqual(status, 404, err_missing)
+
+        # Valid from_message split with omitted title -> auto-derived from anchor line
+        self._poll_messages(bot_a)
+        self._poll_messages(bot_b)
+        status, res = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {
+                "source_room_id": "grp:squad",
+                "context_mode": "from_message",
+                "anchor_message_id": anchor_id,
+            },
+        )
+        self.assertEqual(status, 201, res)
+        task = res["task"]
+        tid = task["id"]
+
+        self.assertEqual(task["assignees"], [bot_a, bot_b])
+        self.assertEqual(task["title"], "결제 웹훅 재시도 정책 정리")
+        self.assertEqual(task["source_message_id"], anchor_id)
+        self.assertEqual(res["context_count"], 2)
+        self.assertEqual(len(res["dispatched"]), 2)
+
+        topic_msgs = self._room_messages(f"task:{tid}")
+        # 2 dispatched messages (one per assignee), both carrying collapsed context without pre-anchor msg
+        self.assertEqual(len(topic_msgs), 2)
+        briefing_text = topic_msgs[0]["text"]
+        self.assertIn("원본 방: 백엔드 스쿼드 · 맥락 2건", briefing_text)
+        self.assertIn("결제 웹훅 재시도 정책 정리", briefing_text)
+        self.assertIn("지수 백오프 최대 5회로 제안합니다.", briefing_text)
+        self.assertNotIn("이전 잡담 메시지", briefing_text)
+        self.assertNotIn("FOREIGN_SECRET_ANCHOR", briefing_text)
+
+        # Source notice appears in grp:squad and does NOT get picked up by bots
+        grp_msgs = self._room_messages("grp:squad")
+        notice = next((m for m in grp_msgs if m["id"] == res["source_notice_id"]), None)
+        self.assertIsNotNone(notice)
+        self.assertIn(f"(task:{tid})", notice["text"])
+        self.assertEqual(notice["delivered"], 1)
+
+        polled_a = self._poll_messages(bot_a)
+        polled_b = self._poll_messages(bot_b)
+        self.assertEqual([m["room_id"] for m in polled_a], [f"task:{tid}"])
+        self.assertEqual([m["room_id"] for m in polled_b], [f"task:{tid}"])
+
+    def test_selected_mode_filters_foreign_ids_and_rejects_all_foreign(self) -> None:
+        human_id = self._create_human()
+        bot_a = self._register_bot("SelectBotA", pid=4106)
+        bot_b = self._register_bot("SelectBotB", pid=4107)
+
+        status, a1 = self._req(
+            "POST",
+            "/api/messages",
+            {"from_id": human_id, "to_id": bot_a, "room_id": f"direct:{bot_a}", "text": "선택1: 요구사항 초안", "auto_task": False},
+        )
+        self.assertEqual(status, 201, a1)
+        status, a2 = self._req(
+            "POST",
+            "/api/messages",
+            {"from_id": human_id, "to_id": bot_a, "room_id": f"direct:{bot_a}", "text": "선택안함: 중간 잡담", "auto_task": False},
+        )
+        self.assertEqual(status, 201, a2)
+        status, a3 = self._req(
+            "POST",
+            "/api/messages",
+            {"from_id": human_id, "to_id": bot_a, "room_id": f"direct:{bot_a}", "text": "선택3: 마감 기한 확정", "auto_task": False},
+        )
+        self.assertEqual(status, 201, a3)
+        status, foreign = self._req(
+            "POST",
+            "/api/messages",
+            {"from_id": human_id, "to_id": bot_b, "room_id": f"direct:{bot_b}", "text": "FOREIGN_SELECTED_SECRET", "auto_task": False},
+        )
+        self.assertEqual(status, 201, foreign)
+
+        # Only foreign IDs -> 400
+        status, err_only_foreign = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {
+                "source_room_id": f"direct:{bot_a}",
+                "context_mode": "selected",
+                "message_ids": [foreign["id"]],
+            },
+        )
+        self.assertEqual(status, 400, err_only_foreign)
+
+        # Mixed valid + foreign + duplicate IDs (unordered input) -> carries only valid in ASC order
+        status, res = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {
+                "source_room_id": f"direct:{bot_a}",
+                "title": "선택 메시지 업무",
+                "context_mode": "selected",
+                "message_ids": [a3["id"], foreign["id"], a1["id"], a3["id"]],
+                "notify_bots": False,
+            },
+        )
+        self.assertEqual(status, 201, res)
+        self.assertEqual(res["context_count"], 2)
+        topic_msgs = self._room_messages(f"task:{res['task']['id']}")
+        self.assertEqual(len(topic_msgs), 1)
+        text = topic_msgs[0]["text"]
+        self.assertIn("선택1: 요구사항 초안", text)
+        self.assertIn("선택3: 마감 기한 확정", text)
+        self.assertNotIn("선택안함: 중간 잡담", text)
+        self.assertNotIn("FOREIGN_SELECTED_SECRET", text)
+        self.assertLess(text.index("선택1: 요구사항 초안"), text.index("선택3: 마감 기한 확정"))
+
+    def test_notify_bots_false_records_settled_briefing_without_waking_or_unanswered(self) -> None:
+        human_id = self._create_human()
+        bot_id = self._register_bot("QuietBot", pid=4108)
+
+        status, sent = self._req(
+            "POST",
+            "/api/messages",
+            {"from_id": human_id, "to_id": bot_id, "room_id": f"direct:{bot_id}", "text": "조용히 분리할 대화", "auto_task": False},
+        )
+        self.assertEqual(status, 201, sent)
+        self._poll_messages(bot_id)
+        # Bot answers original message so baseline unanswered_count is 0
+        self._req(
+            "POST",
+            "/api/messages",
+            {"from_id": bot_id, "to_id": human_id, "room_id": f"direct:{bot_id}", "text": "확인했습니다."},
+        )
+
+        status, res = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {
+                "source_room_id": f"direct:{bot_id}",
+                "title": "알림 없이 분리",
+                "context_mode": "recent",
+                "notify_bots": False,
+                "post_source_notice": True,
+            },
+        )
+        self.assertEqual(status, 201, res)
+        self.assertEqual(res["dispatched"], [])
+        self.assertIsInstance(res["briefing_message_id"], int)
+
+        tid = res["task"]["id"]
+        topic_msgs = self._room_messages(f"task:{tid}")
+        self.assertEqual(len(topic_msgs), 1)
+        self.assertEqual(topic_msgs[0]["id"], res["briefing_message_id"])
+        self.assertEqual(topic_msgs[0]["delivered"], 1)
+        self.assertIsNotNone(topic_msgs[0]["replied_at"])
+        self.assertIsNotNone(topic_msgs[0]["unanswered_cleared_at"])
+
+        # Bot polls 0 messages, unanswered_count stays 0!
+        self.assertEqual(self._poll_messages(bot_id), [])
+        self.assertEqual(self._peer_by_id(bot_id)["unanswered_count"], 0)
+
+    def test_post_source_notice_false_skips_source_notice(self) -> None:
+        human_id = self._create_human()
+        bot_id = self._register_bot("NoNoticeBot", pid=4109)
+
+        status, sent = self._req(
+            "POST",
+            "/api/messages",
+            {"from_id": human_id, "to_id": bot_id, "room_id": f"direct:{bot_id}", "text": "안내문 없이 분리", "auto_task": False},
+        )
+        self.assertEqual(status, 201, sent)
+        before_ids = [m["id"] for m in self._room_messages(f"direct:{bot_id}")]
+
+        status, res = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {
+                "source_room_id": f"direct:{bot_id}",
+                "title": "조용한 분리",
+                "post_source_notice": False,
+                "notify_bots": False,
+            },
+        )
+        self.assertEqual(status, 201, res)
+        self.assertIsNone(res["source_notice_id"])
+        after_ids = [m["id"] for m in self._room_messages(f"direct:{bot_id}")]
+        self.assertEqual(after_ids, before_ids)
+
+    def test_non_api_direct_alias_requires_bearer_and_creates_task(self) -> None:
+        bot_id = self._register_bot("AliasBot", pid=4110)
+
+        # Without Bearer token -> hard 401 {"error":"unauthorized"}
+        status, unauth = self._req(
+            "POST",
+            "/tasks/split-from-room",
+            {"source_room_id": f"direct:{bot_id}", "title": "Unauthorized Split"},
+            token=None,
+        )
+        self.assertEqual(status, 401, unauth)
+        self.assertEqual(unauth.get("error"), "unauthorized")
+
+        # With Bearer token -> 201 Created
+        status, res = self._req(
+            "POST",
+            "/tasks/split-from-room",
+            {
+                "source_room_id": f"direct:{bot_id}",
+                "title": "CF Alias Split",
+                "context_mode": "none",
+                "notify_bots": False,
+            },
+            token=TOKEN,
+        )
+        self.assertEqual(status, 201, res)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["task"]["title"], "CF Alias Split")
+        self.assertEqual(res["room"]["id"], f"task:{res['task']['id']}")
+        self.assertEqual(res["context_count"], 0)
+        topic_msgs = self._room_messages(res["room"]["id"])
+        self.assertIn("맥락 없음", topic_msgs[0]["text"])
+
+    def test_validation_errors_and_edge_cases(self) -> None:
+        bot_id = self._register_bot("ValidateBot", pid=4111)
+
+        # 1. history source room -> 400
+        status, err = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {"source_room_id": "history", "assignees": [bot_id]},
+        )
+        self.assertEqual(status, 400, err)
+
+        # 2. blank source_room_id -> 400
+        status, err = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {"source_room_id": "   ", "assignees": [bot_id]},
+        )
+        self.assertEqual(status, 400, err)
+
+        # 3. 0 assignees (non-existent direct peer, empty group room) -> 400 with exact message
+        status, err = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {"source_room_id": "direct:nonexistent99"},
+        )
+        self.assertEqual(status, 400, err)
+        self.assertEqual(err.get("error"), "Assign at least one bot before splitting to a topic room")
+
+        status, err = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {"source_room_id": "grp:missing_group"},
+        )
+        self.assertEqual(status, 400, err)
+        self.assertEqual(err.get("error"), "Assign at least one bot before splitting to a topic room")
+
+        # 4. invalid context_mode -> 400
+        status, err = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {"source_room_id": f"direct:{bot_id}", "context_mode": "all_forever"},
+        )
+        self.assertEqual(status, 400, err)
+
+        # 5. from_message without anchor_message_id -> 400
+        status, err = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {"source_room_id": f"direct:{bot_id}", "context_mode": "from_message"},
+        )
+        self.assertEqual(status, 400, err)
+
+        # 6. selected with empty message_ids -> 400
+        status, err = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {"source_room_id": f"direct:{bot_id}", "context_mode": "selected", "message_ids": []},
+        )
+        self.assertEqual(status, 400, err)
+
+        # 7. recent_count: 0 -> carries 0 context and defaults title to "주제 분리 업무"
+        status, res_zero = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {
+                "source_room_id": f"direct:{bot_id}",
+                "context_mode": "recent",
+                "recent_count": 0,
+                "notify_bots": False,
+                "post_source_notice": False,
+            },
+        )
+        self.assertEqual(status, 201, res_zero)
+        self.assertEqual(res_zero["context_count"], 0)
+        self.assertEqual(res_zero["task"]["title"], "주제 분리 업무")
+
+    def test_peer_pair_room_split_and_notice_visible_without_triggering(self) -> None:
+        bot_a = self._register_bot("PairBotA", pid=4112)
+        bot_b = self._register_bot("PairBotB", pid=4113)
+
+        status, sent = self._req(
+            "POST",
+            "/send-message",
+            {"from_id": bot_a, "to_id": bot_b, "text": "봇끼리 아키텍처 초안 공유합니다."},
+        )
+        self.assertEqual(status, 200, sent)
+        self._poll_messages(bot_b)
+
+        status, res = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {
+                "source_room_id": f"peer:{bot_a}:{bot_b}",
+                "title": "아키텍처 초안 확정",
+                "context_mode": "recent",
+                "notify_bots": False,
+                "post_source_notice": True,
+            },
+        )
+        self.assertEqual(status, 201, res)
+        self.assertEqual(res["task"]["assignees"], [bot_a, bot_b])
+        self.assertEqual(res["context_count"], 1)
+
+        # Notice is visible via GET /api/rooms/peer:a:b/messages and never polled by either bot
+        pair_msgs = self._room_messages(f"peer:{bot_a}:{bot_b}")
+        notice = next((m for m in pair_msgs if m["id"] == res["source_notice_id"]), None)
+        self.assertIsNotNone(notice)
+        self.assertIn(f"(task:{res['task']['id']})", notice["text"])
+        self.assertEqual(self._poll_messages(bot_a), [])
+        self.assertEqual(self._poll_messages(bot_b), [])
+        self.assertEqual(self._peer_by_id(bot_a)["unanswered_count"], 0)
+        self.assertEqual(self._peer_by_id(bot_b)["unanswered_count"], 0)
+
+    def test_all_room_auto_resolves_online_bots_and_muted_fallback_keeps_settled_briefing(self) -> None:
+        human_id = self._create_human()
+        bot_a = self._register_bot("AllBotA", pid=4114)
+        bot_b = self._register_bot("AllBotB", pid=4115)
+
+        status, msg = self._req(
+            "POST",
+            "/api/messages",
+            {"from_id": human_id, "to_ids": [bot_a, bot_b], "room_id": "all", "text": "전체 공지 기반 업무", "auto_task": False},
+        )
+        self.assertEqual(status, 201, msg)
+        self._poll_messages(bot_a)
+        self._poll_messages(bot_b)
+
+        status, res = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {"source_room_id": "all", "title": "전체 공지 후속", "notify_bots": False},
+        )
+        self.assertEqual(status, 201, res)
+        self.assertEqual(set(res["task"]["assignees"]), {bot_a, bot_b})
+        self.assertNotIn(human_id, res["task"]["assignees"])
+        self.assertEqual(res["context_count"], 1)
+
+        # Mute bot_a and split direct:bot_a with notify_bots=True -> falls back to settled reference briefing
+        status, patched = self._req("PATCH", f"/api/peers/{bot_a}", {"muted": True})
+        self.assertEqual(status, 200, patched)
+        status, muted_res = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {
+                "source_room_id": f"direct:{bot_a}",
+                "title": "음소거 봇 분리",
+                "context_mode": "none",
+                "notify_bots": True,
+                "post_source_notice": True,
+            },
+        )
+        self.assertEqual(status, 201, muted_res)
+        self.assertEqual(muted_res["dispatched"], [])
+        self.assertIsInstance(muted_res["briefing_message_id"], int)
+        topic_msgs = self._room_messages(f"task:{muted_res['task']['id']}")
+        self.assertEqual(len(topic_msgs), 1)
+        self.assertEqual(topic_msgs[0]["delivered"], 1)
+        self.assertIsNotNone(topic_msgs[0]["replied_at"])
+        self.assertIsNotNone(topic_msgs[0]["unanswered_cleared_at"])
+
+
+if __name__ == "__main__":
+    unittest.main()

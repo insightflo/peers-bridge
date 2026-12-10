@@ -3473,6 +3473,483 @@ function handleDeleteTask(rawId: string | number): { ok: true; id: number } {
   return { ok: true, id };
 }
 
+type SplitContextMode = "recent" | "from_message" | "selected" | "none";
+const VALID_SPLIT_CONTEXT_MODES = new Set<string>(["recent", "from_message", "selected", "none"]);
+
+function splitErrorResponse(message: string, status: number): Response {
+  return Response.json({ error: message, message }, { status });
+}
+
+function isNonBotAssigneeId(peerId: string): boolean {
+  const trimmed = peerId.trim();
+  const lower = trimmed.toLowerCase();
+  if (!lower || lower === "human" || lower === "dashboard") return true;
+  const peer = getPeer(trimmed);
+  if (peer && (peer.role ?? "").toLowerCase() === "human") return true;
+  return false;
+}
+
+function resolveSplitAssignees(rawAssignees: unknown, sourceRoomId: string): string[] {
+  const explicit = normalizeTaskAssignees(rawAssignees).filter((id) => !isNonBotAssigneeId(id));
+  if (explicit.length > 0) return explicit;
+
+  if (sourceRoomId.startsWith("direct:")) {
+    const targetId = sourceRoomId.slice(7).trim();
+    const peer = targetId ? getPeer(targetId) : null;
+    if (peer && !isNonBotAssigneeId(peer.id)) return [peer.id];
+    return [];
+  }
+
+  if (sourceRoomId.startsWith("grp:") || sourceRoomId.startsWith("task:")) {
+    const roomRow = db.query("SELECT members_json FROM chat_rooms WHERE id = ? AND deleted = 0").get(sourceRoomId) as {
+      members_json: string;
+    } | null;
+    if (roomRow) {
+      const members = parseRoomMembersJson(roomRow.members_json).filter((id) => !isNonBotAssigneeId(id));
+      if (members.length > 0) return members;
+    }
+    const sourceTaskId = parseTaskRoomId(sourceRoomId);
+    if (sourceTaskId !== null) {
+      const sourceTask = getTaskById(sourceTaskId);
+      if (sourceTask) {
+        return parseRoomMembersJson(sourceTask.assignees_json).filter((id) => !isNonBotAssigneeId(id));
+      }
+    }
+    return [];
+  }
+
+  if (sourceRoomId.startsWith("peer:")) {
+    const parts = sourceRoomId.slice(5).split(":").map((s) => s.trim()).filter(Boolean);
+    if (parts.length === 2) {
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const pid of parts) {
+        const peer = getPeer(pid);
+        if (!peer || isNonBotAssigneeId(peer.id) || seen.has(peer.id)) continue;
+        seen.add(peer.id);
+        out.push(peer.id);
+      }
+      return out;
+    }
+    return [];
+  }
+
+  if (sourceRoomId === "all") {
+    const rows = db.query(
+      `SELECT id FROM peers
+       WHERE status = 'online'
+         AND LOWER(COALESCE(role, 'peer')) != 'human'
+         AND COALESCE(kind, 'peer') != 'openbot-host'
+       ORDER BY registered_at, id`,
+    ).all() as { id: string }[];
+    return rows.map((r) => r.id).filter((id) => !isNonBotAssigneeId(id));
+  }
+
+  return [];
+}
+
+function collapseRoomFanoutMessages(messages: MessageWithAttachments[], isDirectRoom: boolean): MessageWithAttachments[] {
+  if (isDirectRoom || messages.length <= 1) return messages;
+  const out: MessageWithAttachments[] = [];
+  for (const cur of messages) {
+    const prev = out[out.length - 1];
+    if (
+      prev &&
+      prev.from_id === cur.from_id &&
+      prev.to_id !== cur.to_id &&
+      prev.text.trim() === cur.text.trim()
+    ) {
+      const prevMs = Date.parse(prev.sent_at);
+      const curMs = Date.parse(cur.sent_at);
+      if (Number.isFinite(prevMs) && Number.isFinite(curMs) && Math.abs(curMs - prevMs) <= 2000) {
+        continue;
+      }
+    }
+    out.push(cur);
+  }
+  return out;
+}
+
+function deriveSplitTaskTitle(rawTitle: unknown, contextMessages: MessageWithAttachments[]): string {
+  if (typeof rawTitle === "string" && rawTitle.trim()) {
+    return rawTitle.trim().slice(0, 140);
+  }
+  const firstMsg = contextMessages[0];
+  if (firstMsg && typeof firstMsg.text === "string" && firstMsg.text.trim()) {
+    const lines = firstMsg.text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    let candidate = lines[0] ?? "";
+    if (candidate.startsWith("[") && candidate.endsWith("]") && lines.length > 1) {
+      candidate = lines[1];
+    }
+    const strippedBracket = candidate.replace(/^\[[^\]]{1,64}\]\s*/, "").trim();
+    if (strippedBracket) candidate = strippedBracket;
+    const strippedTrigger = stripExplicitTaskTrigger(candidate);
+    if (strippedTrigger) candidate = strippedTrigger;
+    const strippedMentions = candidate.replace(/^(?:@\S+\s+)+/, "").trim();
+    if (strippedMentions.length >= 2) candidate = strippedMentions;
+    candidate = candidate.replace(/\s+/g, " ").trim();
+    if (candidate.length > 80) {
+      return candidate.slice(0, 79).trimEnd() + "…";
+    }
+    if (candidate) return candidate;
+  }
+  return "주제 분리 업무";
+}
+
+function resolveSplitSourceRoomLabel(sourceRoomId: string): string {
+  if (sourceRoomId === "all") return "전체 방 (all)";
+  if (sourceRoomId.startsWith("direct:")) {
+    const targetId = sourceRoomId.slice(7).trim();
+    const peer = targetId ? getPeer(targetId) : null;
+    return peer?.alias || targetId || sourceRoomId;
+  }
+  if (sourceRoomId.startsWith("grp:") || sourceRoomId.startsWith("task:")) {
+    const room = db.query("SELECT name FROM chat_rooms WHERE id = ?").get(sourceRoomId) as { name: string } | null;
+    if (room?.name?.trim()) return room.name.trim();
+    return sourceRoomId;
+  }
+  if (sourceRoomId.startsWith("peer:")) {
+    const parts = sourceRoomId.slice(5).split(":").map((s) => s.trim()).filter(Boolean);
+    if (parts.length === 2) {
+      const a = getPeer(parts[0])?.alias || parts[0];
+      const b = getPeer(parts[1])?.alias || parts[1];
+      return `${a} ↔ ${b}`;
+    }
+  }
+  return sourceRoomId;
+}
+
+function formatSplitContextLine(msg: MessageWithAttachments): string {
+  const peer = msg.from_id && msg.from_id !== "dashboard" ? getPeer(msg.from_id) : null;
+  const senderName = (
+    msg.from_alias?.trim() ||
+    peer?.alias?.trim() ||
+    (msg.from_id === "dashboard" ? "Dashboard" : msg.from_id) ||
+    "Unknown"
+  );
+  let body = (msg.text ?? "").replace(/\s+/g, " ").trim();
+  if (!body && msg.attachments.length > 0) {
+    body = "(첨부파일)";
+  }
+  if (body.length > 240) {
+    body = body.slice(0, 239).trimEnd() + "…";
+  }
+  return `${senderName}: ${body}`;
+}
+
+function truncateWithEllipsis(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text;
+  let clipped = text.slice(0, maxLen - 1);
+  const lastCode = clipped.charCodeAt(clipped.length - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) clipped = clipped.slice(0, -1);
+  return clipped.trimEnd() + "…";
+}
+
+function resolveSplitSender(rawFromId: unknown): { fromId: string; fromAlias: string; fromKind: string } {
+  const primaryHuman = db.query(
+    "SELECT id, alias FROM peers WHERE LOWER(role) = 'human' ORDER BY last_seen DESC LIMIT 1",
+  ).get() as { id: string; alias: string | null } | null;
+
+  const trimmed = typeof rawFromId === "string" ? rawFromId.trim() : "";
+  if (!trimmed || trimmed.toLowerCase() === "human") {
+    if (primaryHuman) {
+      return { fromId: primaryHuman.id, fromAlias: primaryHuman.alias ?? primaryHuman.id, fromKind: "peer" };
+    }
+    return { fromId: "dashboard", fromAlias: "Dashboard", fromKind: "system" };
+  }
+  if (trimmed.toLowerCase() === "dashboard") {
+    return { fromId: "dashboard", fromAlias: "Dashboard", fromKind: "system" };
+  }
+  const peer = resolvePeer(trimmed);
+  if (peer) {
+    return { fromId: peer.id, fromAlias: peer.alias ?? peer.id, fromKind: "peer" };
+  }
+  return { fromId: trimmed, fromAlias: trimmed, fromKind: "system" };
+}
+
+function handleSplitTaskFromRoom(body: Record<string, unknown>): Response {
+  const sourceRoomId = normalizeRoomId(body.source_room_id);
+  if (!sourceRoomId || sourceRoomId.toLowerCase() === "history") {
+    return splitErrorResponse("Valid source_room_id is required and cannot be history", 400);
+  }
+  const roomFilter = buildRoomMessagesFilter(sourceRoomId);
+  if (roomFilter.empty) {
+    return splitErrorResponse("Invalid source_room_id format", 400);
+  }
+
+  if (body.assignees !== undefined && body.assignees !== null && !Array.isArray(body.assignees) && typeof body.assignees !== "string") {
+    return splitErrorResponse("assignees must be an array of peer IDs", 400);
+  }
+  const assignees = resolveSplitAssignees(body.assignees, sourceRoomId);
+  if (assignees.length === 0) {
+    return splitErrorResponse("Assign at least one bot before splitting to a topic room", 400);
+  }
+
+  let contextMode: SplitContextMode = "recent";
+  if (body.context_mode !== undefined && body.context_mode !== null && body.context_mode !== "") {
+    if (typeof body.context_mode !== "string") {
+      return splitErrorResponse("context_mode must be one of: recent, from_message, selected, none", 400);
+    }
+    const candidateMode = body.context_mode.trim().toLowerCase();
+    if (!VALID_SPLIT_CONTEXT_MODES.has(candidateMode)) {
+      return splitErrorResponse("context_mode must be one of: recent, from_message, selected, none", 400);
+    }
+    contextMode = candidateMode as SplitContextMode;
+  }
+
+  let recentCount = 10;
+  if (body.recent_count !== undefined && body.recent_count !== null && body.recent_count !== "") {
+    const parsedCount = typeof body.recent_count === "number" ? body.recent_count : Number(body.recent_count);
+    if (!Number.isFinite(parsedCount)) {
+      return splitErrorResponse("recent_count must be an integer", 400);
+    }
+    recentCount = Math.max(0, Math.min(30, Math.trunc(parsedCount)));
+  }
+
+  if (body.notify_bots !== undefined && body.notify_bots !== null && typeof body.notify_bots !== "boolean") {
+    return splitErrorResponse("notify_bots must be a boolean", 400);
+  }
+  const notifyBots = body.notify_bots !== false;
+
+  if (body.post_source_notice !== undefined && body.post_source_notice !== null && typeof body.post_source_notice !== "boolean") {
+    return splitErrorResponse("post_source_notice must be a boolean", 400);
+  }
+  const postSourceNotice = body.post_source_notice !== false;
+
+  if (body.from_id !== undefined && body.from_id !== null && typeof body.from_id !== "string") {
+    return splitErrorResponse("from_id must be a string", 400);
+  }
+
+  let priority: TaskPriority;
+  try {
+    priority = normalizeTaskPriority(body.priority, "normal");
+  } catch (e) {
+    return splitErrorResponse(e instanceof Error ? e.message : "Invalid priority", 400);
+  }
+
+  const isDirectSource = sourceRoomId.startsWith("direct:");
+  let anchorMessageId: number | null = null;
+  let contextMessages: MessageWithAttachments[] = [];
+
+  if (contextMode === "none" || (contextMode === "recent" && recentCount === 0)) {
+    contextMessages = [];
+  } else if (contextMode === "recent") {
+    const fetchLimit = isDirectSource ? recentCount : Math.min(recentCount * 6, 180);
+    const rows = db.query(
+      `${messageProjection}
+       WHERE (${roomFilter.whereSql})
+         AND TRIM(COALESCE(m.text, '')) <> ''
+       ORDER BY m.id DESC LIMIT ?`,
+    ).all(...roomFilter.params, fetchLimit) as MessageRow[];
+    const chronological = rows.map(toMessage).reverse();
+    const collapsed = collapseRoomFanoutMessages(chronological, isDirectSource);
+    contextMessages = collapsed.slice(-recentCount);
+  } else if (contextMode === "from_message") {
+    const rawAnchor = body.anchor_message_id;
+    const parsedAnchor = typeof rawAnchor === "number" ? rawAnchor : Number(rawAnchor);
+    if (rawAnchor === undefined || rawAnchor === null || rawAnchor === "" || !Number.isInteger(parsedAnchor) || parsedAnchor <= 0) {
+      return splitErrorResponse("anchor_message_id must be a positive integer when context_mode is from_message", 400);
+    }
+    anchorMessageId = parsedAnchor;
+    const anchorMatch = db.query(
+      `SELECT m.id FROM messages m WHERE (${roomFilter.whereSql}) AND m.id = ? LIMIT 1`,
+    ).get(...roomFilter.params, anchorMessageId) as { id: number } | null;
+    if (!anchorMatch) {
+      return splitErrorResponse("Anchor message not found in source room", 404);
+    }
+    const fetchLimit = isDirectSource ? 30 : 180;
+    const rows = db.query(
+      `${messageProjection}
+       WHERE (${roomFilter.whereSql})
+         AND m.id >= ?
+         AND (m.id = ? OR TRIM(COALESCE(m.text, '')) <> '')
+       ORDER BY m.id ASC LIMIT ?`,
+    ).all(...roomFilter.params, anchorMessageId, anchorMessageId, fetchLimit) as MessageRow[];
+    const collapsed = collapseRoomFanoutMessages(rows.map(toMessage), isDirectSource);
+    contextMessages = collapsed.slice(0, 30);
+  } else if (contextMode === "selected") {
+    if (!Array.isArray(body.message_ids) || body.message_ids.length === 0) {
+      return splitErrorResponse("message_ids must be a non-empty array when context_mode is selected", 400);
+    }
+    const seenIds = new Set<number>();
+    const validIds: number[] = [];
+    for (const rawId of body.message_ids) {
+      const n = typeof rawId === "number" ? rawId : Number(rawId);
+      if (!Number.isInteger(n) || n <= 0) continue;
+      if (!seenIds.has(n)) {
+        seenIds.add(n);
+        validIds.push(n);
+      }
+      if (validIds.length >= 30) break;
+    }
+    if (validIds.length === 0) {
+      return splitErrorResponse("message_ids must contain at least one positive integer", 400);
+    }
+    const idPh = validIds.map(() => "?").join(", ");
+    const rows = db.query(
+      `${messageProjection}
+       WHERE (${roomFilter.whereSql})
+         AND m.id IN (${idPh})
+       ORDER BY m.id ASC`,
+    ).all(...roomFilter.params, ...validIds) as MessageRow[];
+    if (rows.length === 0) {
+      return splitErrorResponse("No matching messages found in source room", 400);
+    }
+    contextMessages = collapseRoomFanoutMessages(rows.map(toMessage), isDirectSource).slice(0, 30);
+  }
+
+  const title = deriveSplitTaskTitle(body.title, contextMessages);
+  const sourceRoomLabel = resolveSplitSourceRoomLabel(sourceRoomId);
+  const contextLines = contextMessages.map(formatSplitContextLine);
+  const contextCount = contextMessages.length;
+  const metaLine = `원본 방: ${sourceRoomLabel} · ${contextCount > 0 ? `맥락 ${contextCount}건` : "맥락 없음"}`;
+  const description = truncateWithEllipsis(
+    contextLines.length > 0 ? `${metaLine}\n${contextLines.join("\n")}` : metaLine,
+    2000,
+  );
+  const sourceMessageId = anchorMessageId ?? (contextMessages.length > 0 ? contextMessages[0].id : null);
+  const sender = resolveSplitSender(body.from_id);
+
+  let createdTaskId = 0;
+  let topicRoom: ChatRoomPublic | null = null;
+  let briefingMessageId = 0;
+  let sourceNoticeId: number | null = null;
+  const dispatched: number[] = [];
+  const pendingNotify: { targetId: string; mid: number }[] = [];
+  let briefingSettledOnly = false;
+
+  db.transaction(() => {
+    const created = createTaskRecord({
+      title,
+      description,
+      status: "in_progress",
+      assignees,
+      room_id: null,
+      source_message_id: sourceMessageId,
+      latest_message_id: sourceMessageId,
+      latest_update: metaLine,
+      created_by: sender.fromId,
+      auto_created: false,
+      priority,
+    });
+    createdTaskId = created.id;
+
+    const taskRow = getTaskById(createdTaskId)!;
+    topicRoom = ensureTaskTopicRoom(taskRow);
+    const topicRoomId = topicRoom ? topicRoom.id : `task:${createdTaskId}`;
+
+    const briefingHeader = `[대화에서 분리된 업무 #${createdTaskId}] ${title}`;
+    const rawBriefing = contextLines.length > 0
+      ? `${briefingHeader}\n${metaLine}\n\n${contextLines.join("\n")}`
+      : `${briefingHeader}\n${metaLine}`;
+    const briefingText = truncateWithEllipsis(rawBriefing, 4000);
+
+    if (notifyBots) {
+      for (const targetId of assignees) {
+        if (isPeerMuted(targetId)) continue;
+        const mid = insertMessageRow(
+          sender.fromId,
+          targetId,
+          briefingText,
+          sender.fromAlias,
+          sender.fromKind,
+          [],
+          topicRoomId,
+          null,
+        );
+        dispatched.push(mid);
+        pendingNotify.push({ targetId, mid });
+      }
+      if (dispatched.length > 0) {
+        briefingMessageId = dispatched[0];
+      } else {
+        // All assignees are muted: keep a settled reference briefing so topic history isn't empty.
+        briefingMessageId = insertSettledMessageRow(
+          sender.fromId,
+          assignees[0],
+          briefingText,
+          sender.fromAlias,
+          sender.fromKind,
+          topicRoomId,
+          null,
+        );
+        briefingSettledOnly = true;
+      }
+    } else {
+      briefingMessageId = insertSettledMessageRow(
+        sender.fromId,
+        assignees[0],
+        briefingText,
+        sender.fromAlias,
+        sender.fromKind,
+        topicRoomId,
+        null,
+      );
+      briefingSettledOnly = true;
+    }
+
+    const now = new Date().toISOString();
+    db.run(
+      "UPDATE tasks SET room_id = ?, latest_message_id = ?, updated_at = ? WHERE id = ?",
+      [topicRoomId, briefingMessageId, now, createdTaskId],
+    );
+
+    if (postSourceNotice) {
+      const noticeText = `📌 업무 #${createdTaskId} "${title}" 전용 주제방(task:${createdTaskId})으로 대화를 분리했습니다.`;
+      let noticeFromId = sender.fromId;
+      let noticeFromAlias = sender.fromAlias;
+      let noticeFromKind = "system";
+      let noticeToId = assignees[0];
+      if (sourceRoomId.startsWith("direct:")) {
+        noticeToId = sourceRoomId.slice(7).trim() || assignees[0];
+      } else if (sourceRoomId.startsWith("peer:")) {
+        const parts = sourceRoomId.slice(5).split(":").map((s) => s.trim()).filter(Boolean);
+        if (parts.length === 2) {
+          noticeFromId = parts[0];
+          noticeToId = parts[1];
+          noticeFromAlias = sender.fromAlias;
+          noticeFromKind = "system";
+        }
+      }
+      sourceNoticeId = insertSettledMessageRow(
+        noticeFromId,
+        noticeToId,
+        noticeText,
+        noticeFromAlias,
+        noticeFromKind,
+        sourceRoomId,
+        null,
+      );
+    }
+  })();
+
+  for (const item of pendingNotify) {
+    notifyMessage(item.targetId, item.mid);
+  }
+  if (briefingSettledOnly && briefingMessageId > 0) {
+    broadcastDashboardMessage(briefingMessageId);
+  }
+  if (sourceNoticeId !== null) {
+    broadcastDashboardMessage(sourceNoticeId);
+  }
+  broadcastSnapshot();
+
+  const finalTask = toTaskPublic(getTaskById(createdTaskId)!);
+  return Response.json(
+    {
+      ok: true,
+      task: finalTask,
+      room: topicRoom,
+      source_room_id: sourceRoomId,
+      context_count: contextCount,
+      dispatched,
+      briefing_message_id: briefingMessageId,
+      source_notice_id: sourceNoticeId,
+    },
+    { status: 201 },
+  );
+}
+
 function recordAutoTaskForHumanMessage(params: {
   fromId: string;
   targets: PeerWithAlias[];
@@ -3775,6 +4252,11 @@ const insertMessage = db.prepare(`
   VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)
 `);
 
+const insertSettledMessage = db.prepare(`
+  INSERT INTO messages (from_id, to_id, text, sent_at, delivered, from_alias, from_kind, attachments, room_id, reply_to_id, replied_at, unanswered_cleared_at)
+  VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
+`);
+
 const insertAttachment = db.prepare(`
   INSERT INTO attachments (id, name, size, mime, sha256, uploaded_by, created_at)
   VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -3968,6 +4450,33 @@ function insertMessageRow(fromId: string, toId: string, text: string, fromAlias:
     }
   }
   return messageId;
+}
+
+function insertSettledMessageRow(
+  fromId: string,
+  toId: string,
+  text: string,
+  fromAlias: string | null,
+  fromKind: string,
+  roomId: string | null = null,
+  replyToId: number | null = null,
+): number {
+  const normalizedText = normalizeLiteralNewlines(text);
+  const now = new Date().toISOString();
+  const inserted = insertSettledMessage.run(
+    fromId,
+    toId,
+    normalizedText,
+    now,
+    fromAlias,
+    fromKind,
+    null,
+    roomId,
+    replyToId,
+    now,
+    now,
+  );
+  return Number(inserted.lastInsertRowid);
 }
 
 const markDelivered = db.prepare(`
@@ -6663,6 +7172,68 @@ const messageProjection = `SELECT m.id, m.from_id, m.from_alias, m.from_kind,
 const selectRecentMessages = db.prepare(`${messageProjection} ORDER BY m.id DESC LIMIT ?`);
 const selectMessageById = db.prepare(`${messageProjection} WHERE m.id = ?`);
 
+type RoomMessageFilter = {
+  whereSql: string;
+  params: (string | number)[];
+  empty?: boolean;
+};
+
+function buildRoomMessagesFilter(rawRoom: string): RoomMessageFilter {
+  if (rawRoom.startsWith("direct:")) {
+    const targetId = rawRoom.slice(7).trim();
+    if (!targetId) return { whereSql: "1 = 0", params: [], empty: true };
+    const targetPeer = getPeer(targetId);
+    const matchIds = targetPeer?.host_id ? [targetId, targetPeer.host_id] : [targetId];
+    const ph = matchIds.map(() => "?").join(", ");
+    // Only include legacy (room_id IS NULL) messages exchanged with human/dashboard,
+    // never leaking bot-to-bot chatter into a 1:1 human↔bot chat room.
+    const humanIds = [
+      "dashboard",
+      ...(db.query("SELECT id FROM peers WHERE LOWER(role) = 'human'").all() as { id: string }[]).map((r) => r.id),
+    ];
+    const hPh = humanIds.map(() => "?").join(", ");
+    return {
+      whereSql: `(m.room_id = ?
+        OR ((m.room_id IS NULL OR m.room_id = '')
+            AND ((m.from_id IN (${ph}) AND m.to_id IN (${hPh}))
+              OR (m.from_id IN (${hPh}) AND m.to_id IN (${ph})))))`,
+      params: [
+        rawRoom,
+        ...matchIds, ...humanIds,
+        ...humanIds, ...matchIds,
+      ],
+    };
+  }
+  if (rawRoom.startsWith("peer:")) {
+    const parts = rawRoom.slice(5).split(":").map((s) => s.trim()).filter(Boolean);
+    if (parts.length !== 2) {
+      return { whereSql: "1 = 0", params: [], empty: true };
+    }
+    const [idA, idB] = parts;
+    const pA = getPeer(idA);
+    const pB = getPeer(idB);
+    const idsA = pA?.host_id ? [idA, pA.host_id] : [idA];
+    const idsB = pB?.host_id ? [idB, pB.host_id] : [idB];
+    const phA = idsA.map(() => "?").join(", ");
+    const phB = idsB.map(() => "?").join(", ");
+    const revRoom = `peer:${idB}:${idA}`;
+    return {
+      whereSql: `((m.from_id IN (${phA}) AND m.to_id IN (${phB}))
+          OR (m.from_id IN (${phB}) AND m.to_id IN (${phA})))
+        AND (m.room_id IS NULL OR m.room_id = '' OR m.room_id = ? OR m.room_id = ?)`,
+      params: [
+        ...idsA, ...idsB,
+        ...idsB, ...idsA,
+        rawRoom, revRoom,
+      ],
+    };
+  }
+  return {
+    whereSql: "m.room_id = ?",
+    params: [rawRoom],
+  };
+}
+
 function recentMessages(limit: number): MessageWithAttachments[] {
   return (selectRecentMessages.all(limit) as MessageRow[]).map(toMessage);
 }
@@ -7375,6 +7946,13 @@ function notifyMessage(peerId: string, messageId: number) {
   if (!muted && target && target.status !== "online") {
     void maybeWakePeerOnMessage(target, messageId);
   }
+}
+
+function broadcastDashboardMessage(messageId: number): void {
+  if (!dashboardSubscribers.size) return;
+  const row = selectMessageById.get(messageId) as MessageRow | null;
+  const message = row ? toMessage(row) : null;
+  for (const controller of dashboardSubscribers) push(controller, event("message", message));
 }
 
 function touchPeerSsePresence(peerId: string, { revive = false }: { revive?: boolean } = {}): void {
@@ -10877,6 +11455,7 @@ async function route(req: Request, url: URL): Promise<Response> {
     (method === "POST" && /^\/peers\/[^/]+\/interrupt$/.test(path)) ||
     (method === "POST" && /^\/peers\/[^/]+\/reconnect$/.test(path)) ||
     (method === "GET" && path === "/tasks") ||
+    (method === "POST" && path === "/tasks/split-from-room") ||
     (method === "POST" && path === "/ack-messages") ||
     (method === "POST" && path === "/messages/clear-unanswered")
   ) ? path : null;
@@ -10887,6 +11466,8 @@ async function route(req: Request, url: URL): Promise<Response> {
       path = "/api/approvals";
     } else if (path === "/tasks") {
       path = "/api/tasks";
+    } else if (path === "/tasks/split-from-room") {
+      path = "/api/tasks/split-from-room";
     } else if (path === "/ack-messages") {
       path = "/api/ack-messages";
     } else if (path === "/messages/clear-unanswered") {
@@ -11113,84 +11694,22 @@ async function route(req: Request, url: URL): Promise<Response> {
     }
     if (method === "GET") {
       const queryRoomMessagesResponse = (rawRoom: string, limit: number, beforeId: number | null) => {
-        const pageResult = (rows: MessageRow[]) => {
-          const hasMore = rows.length > limit;
-          const page = hasMore ? rows.slice(0, limit) : rows;
-          const messages = page.map(toMessage);
-          const nextBeforeId = messages.length ? messages[messages.length - 1].id : null;
-          return Response.json({ messages, has_more: hasMore, next_before_id: nextBeforeId });
-        };
-        if (rawRoom.startsWith("direct:")) {
-          const targetId = rawRoom.slice(7).trim();
-          if (!targetId) return Response.json({ messages: [], has_more: false, next_before_id: null });
-          const targetPeer = getPeer(targetId);
-          const matchIds = targetPeer?.host_id ? [targetId, targetPeer.host_id] : [targetId];
-          const ph = matchIds.map(() => "?").join(", ");
-          // Only include legacy (room_id IS NULL) messages exchanged with human/dashboard,
-          // never leaking bot-to-bot chatter into a 1:1 human↔bot chat room.
-          const humanIds = [
-            "dashboard",
-            ...(db.query("SELECT id FROM peers WHERE LOWER(role) = 'human'").all() as { id: string }[]).map((r) => r.id),
-          ];
-          const hPh = humanIds.map(() => "?").join(", ");
-          const beforeClause = beforeId !== null ? " AND m.id < ?" : "";
-          const params = [
-            rawRoom,
-            ...matchIds, ...humanIds,
-            ...humanIds, ...matchIds,
-            ...(beforeId !== null ? [beforeId] : []),
-            limit + 1,
-          ];
-          const rows = db.query(
-            `${messageProjection}
-             WHERE (m.room_id = ?
-                OR ((m.room_id IS NULL OR m.room_id = '')
-                    AND ((m.from_id IN (${ph}) AND m.to_id IN (${hPh}))
-                      OR (m.from_id IN (${hPh}) AND m.to_id IN (${ph})))))
-             ${beforeClause}
-             ORDER BY m.id DESC LIMIT ?`,
-          ).all(...params) as MessageRow[];
-          return pageResult(rows);
-        }
-        if (rawRoom.startsWith("peer:")) {
-          const parts = rawRoom.slice(5).split(":").map((s) => s.trim()).filter(Boolean);
-          if (parts.length !== 2) {
-            return Response.json({ messages: [], has_more: false, next_before_id: null });
-          }
-          const [idA, idB] = parts;
-          const pA = getPeer(idA);
-          const pB = getPeer(idB);
-          const idsA = pA?.host_id ? [idA, pA.host_id] : [idA];
-          const idsB = pB?.host_id ? [idB, pB.host_id] : [idB];
-          const phA = idsA.map(() => "?").join(", ");
-          const phB = idsB.map(() => "?").join(", ");
-          const revRoom = `peer:${idB}:${idA}`;
-          const beforeClause = beforeId !== null ? " AND m.id < ?" : "";
-          const params = [
-            ...idsA, ...idsB,
-            ...idsB, ...idsA,
-            rawRoom, revRoom,
-            ...(beforeId !== null ? [beforeId] : []),
-            limit + 1,
-          ];
-          const rows = db.query(
-            `${messageProjection}
-             WHERE ((m.from_id IN (${phA}) AND m.to_id IN (${phB}))
-                 OR (m.from_id IN (${phB}) AND m.to_id IN (${phA})))
-               AND (m.room_id IS NULL OR m.room_id = '' OR m.room_id = ? OR m.room_id = ?)
-             ${beforeClause}
-             ORDER BY m.id DESC LIMIT ?`,
-          ).all(...params) as MessageRow[];
-          return pageResult(rows);
+        const filter = buildRoomMessagesFilter(rawRoom);
+        if (filter.empty) {
+          return Response.json({ messages: [], has_more: false, next_before_id: null });
         }
         const beforeClause = beforeId !== null ? " AND m.id < ?" : "";
-        const params = [rawRoom, ...(beforeId !== null ? [beforeId] : []), limit + 1];
+        const params = [...filter.params, ...(beforeId !== null ? [beforeId] : []), limit + 1];
         const rows = db.query(
           `${messageProjection}
-           WHERE m.room_id = ?${beforeClause}
+           WHERE (${filter.whereSql})${beforeClause}
            ORDER BY m.id DESC LIMIT ?`,
         ).all(...params) as MessageRow[];
-        return pageResult(rows);
+        const hasMore = rows.length > limit;
+        const page = hasMore ? rows.slice(0, limit) : rows;
+        const messages = page.map(toMessage);
+        const nextBeforeId = messages.length ? messages[messages.length - 1].id : null;
+        return Response.json({ messages, has_more: hasMore, next_before_id: nextBeforeId });
       };
       const roomMessagesRoute = /^\/api\/rooms\/([^/]+)\/messages$/.exec(path);
       if (roomMessagesRoute) {
@@ -11549,6 +12068,8 @@ async function route(req: Request, url: URL): Promise<Response> {
           return Response.json(createOrUpsertChatRoom(body), { status: 201 });
         case "/api/tasks":
           return Response.json(handleCreateTask(body), { status: 201 });
+        case "/api/tasks/split-from-room":
+          return handleSplitTaskFromRoom(body);
         case "/api/approvals": {
           const result = handleCreateHumanApproval(body);
           return Response.json({ ok: true, approval: result.approval }, { status: 201 });
