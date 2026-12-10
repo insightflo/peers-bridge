@@ -280,6 +280,12 @@ void main() {
       expect(ko, contains('peer_id: me1'));
       expect(ko, contains('peers_api.py send me1'));
       expect(ko, contains('4요소 SSE 및 5단계 검증 완료'));
+      expect(
+        ko,
+        contains(
+          '- [필수] 승인/확인 요청 및 완료 보고는 반드시 peers-bridge 대화방으로 보낼 것. 자체 채팅창이나 로컬 UI에만 남기지 말 것.',
+        ),
+      );
       expect(ko, isNot(contains('30초마다')));
       expect(ko, isNot(contains('install.sh')));
       expect(ko, isNot(contains('peers_client.py listen --exec')));
@@ -342,6 +348,12 @@ void main() {
       expect(en, contains('peer_id: me1'));
       expect(en, contains('peers_api.py send me1'));
       expect(en, contains('4-element SSE surrogate connector'));
+      expect(
+        en,
+        contains(
+          '- [MANDATORY] Send every approval/confirmation request and completion report to the peers-bridge chat room — never leave it only in your own chat UI.',
+        ),
+      );
       expect(en, isNot(contains('every 30s')));
       expect(en, isNot(contains('install.sh')));
       expect(en, isNot(contains('peers_client.py listen --exec')));
@@ -396,6 +408,12 @@ void main() {
       expect(ko, contains('4. [필수] 루틴 활성 검증 및 대표님(CEO) 완료 보고:'));
       expect(ko, contains('5분/15분'));
       expect(ko, contains('to_id: "human"'));
+      expect(
+        ko,
+        contains(
+          '- [필수] 승인/확인 요청 및 완료 보고는 반드시 peers-bridge 대화방으로 보낼 것. 자체 채팅창이나 로컬 UI에만 남기지 말 것.',
+        ),
+      );
       expect(ko, isNot(contains('super-secret-token-42')));
 
       await controller.setAppLanguage(AppLanguage.en);
@@ -417,6 +435,13 @@ void main() {
       expect(en, contains('4. [Mandatory] Verify routine & send CEO greeting:'));
       expect(en, contains('5m/15m'));
       expect(en, contains('to_id: "human"'));
+      expect(
+        en,
+        contains(
+          '- [MANDATORY] Send every approval/confirmation request and completion report to the peers-bridge chat room — never leave it only in your own chat UI.',
+        ),
+      );
+      expect(RegExp(r'[\uac00-\ud7a3]').hasMatch(en), isFalse);
       expect(en, isNot(contains('super-secret-token-42')));
       expect(RegExp(r'[\uac00-\ud7a3]').hasMatch(en), isFalse);
     });

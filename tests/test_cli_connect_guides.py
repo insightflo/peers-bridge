@@ -733,6 +733,10 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
                     '{"from_id":"p1","from_pid":1,"to_id":"human","room_id":"direct:p1","text":"[AppBot] peers-bridge setup complete! Registered polling routine: <routine name> / Actual interval: <5m or 15m> / Status: active. I am now online and ready."}',
                     prompt,
                 )
+                self.assertIn(
+                    "- [MANDATORY] Send every approval/confirmation request and completion report to the peers-bridge chat room — never leave it only in your own chat UI.",
+                    prompt,
+                )
 
         # AppBot KO (auth & no-auth): CEO setup-complete POST /send-message with routine verification report, zero raw token
         for key in ("appbotAuth", "appbotNoAuth"):
@@ -743,6 +747,10 @@ console.log(JSON.stringify(cases.map(([name, peer, expected]) => ({
                 self.assertIn("POST https://hub.test/send-message", prompt)
                 self.assertIn(
                     '{"from_id":"p1","from_pid":1,"to_id":"human","room_id":"direct:p1","text":"[AppBot] peers-bridge 연결 완료! 등록된 폴링 루틴: <루틴 이름> / 실제 주기: <5분 또는 15분> / 상태: 활성(active). 이제 온라인으로 대화할 수 있습니다."}',
+                    prompt,
+                )
+                self.assertIn(
+                    "- [필수] 승인/확인 요청 및 완료 보고는 반드시 peers-bridge 대화방으로 보낼 것. 자체 채팅창이나 로컬 UI에만 남기지 말 것.",
                     prompt,
                 )
 
@@ -1164,6 +1172,10 @@ console.log(JSON.stringify({
                 self.assertIn("peers-bridge-watcher", prompt)
                 self.assertIn("escalate to CEO (peer_id: human) via `peers_api.py notify` or `peers_api.py send human`", prompt)
                 self.assertIn("never ask only inside your own chat UI", prompt)
+                self.assertIn(
+                    "- [MANDATORY] Send every approval/confirmation request and completion report to the peers-bridge chat room — never leave it only in your own chat UI.",
+                    prompt,
+                )
                 self.assertIn("[1/5]", prompt)
                 self.assertIn("[5/5]", prompt)
 
@@ -1181,6 +1193,10 @@ console.log(JSON.stringify({
                 self.assertIn("peers-bridge-watcher", prompt)
                 self.assertIn("자기 채팅창에만 묻지 말고", prompt)
                 self.assertIn("`peers_api.py notify` 또는 `peers_api.py send human`로 `[선택지]`를 포함해 대표님(CEO, peer_id: human)에게 에스컬레이션해 줘", prompt)
+                self.assertIn(
+                    "- [필수] 승인/확인 요청 및 완료 보고는 반드시 peers-bridge 대화방으로 보낼 것. 자체 채팅창이나 로컬 UI에만 남기지 말 것.",
+                    prompt,
+                )
                 self.assertIn("[1/5]", prompt)
                 self.assertIn("[5/5]", prompt)
 
@@ -1189,6 +1205,10 @@ console.log(JSON.stringify({
         self.assertIn("자체 채팅창에만 묻지 말고", broker_prompt)
         self.assertIn(r"\`peers_api.py notify\` 또는 \`peers_api.py send ${ceoPeerId}\`", broker_prompt)
         self.assertIn('notify "<사유와 [선택지]>"', broker_prompt)
+        self.assertIn(
+            "- [필수] 승인/확인 요청 및 완료 보고는 반드시 peers-bridge 대화방으로 보낼 것. 자체 채팅창이나 로컬 UI에만 남기지 말 것.",
+            broker_prompt,
+        )
 
         # SKILL.md Cloud Bot / Muse section includes mandatory top-level escalation rule (4.)
         rt_section = PEERS_SKILL[
@@ -1204,6 +1224,14 @@ console.log(JSON.stringify({
             "SKILL.md must include a top-level step 4. mandatory hub escalation rule with notify, send-message, [선택지], and approval-request.",
         )
         self.assertIn("CEO (`human`)", rt_section[escalation_step.start() :])
+        self.assertIn(
+            "- [MANDATORY] Send every approval/confirmation request and completion report to the peers-bridge chat room — never leave it only in your own chat UI.",
+            rt_section[escalation_step.start() :],
+        )
+        self.assertIn(
+            "- [필수] 승인/확인 요청 및 완료 보고는 반드시 peers-bridge 대화방으로 보낼 것. 자체 채팅창이나 로컬 UI에만 남기지 말 것.",
+            rt_section[escalation_step.start() :],
+        )
 
 
 if __name__ == "__main__":

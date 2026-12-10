@@ -215,6 +215,7 @@ class PostV080BrokerTests(unittest.TestCase):
             f"peers_api.py send {ceo_id}",
             "peers_api.py notify",
             "[선택지]",
+            "- [필수] 승인/확인 요청 및 완료 보고는 반드시 peers-bridge 대화방으로 보낼 것. 자체 채팅창이나 로컬 UI에만 남기지 말 것.",
             reg["id"],
             "뮤즈1",
         ):
@@ -276,6 +277,7 @@ class PostV080BrokerTests(unittest.TestCase):
             "peers-bridge-watcher",
             "30분 폴백 inbox 크론은 만들지 않는다",
             "4요소",
+            "- [필수] 승인/확인 요청 및 완료 보고는 반드시 peers-bridge 대화방으로 보낼 것. 자체 채팅창이나 로컬 UI에만 남기지 말 것.",
         ):
             self.assertIn(doc_needle, canonical_doc)
         self.assertNotIn("c3ibh36n", canonical_doc)
