@@ -2175,9 +2175,44 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  :root[data-theme="light"] .gs-preset-chip{border-color:#7dd3fc;background:#e0f2fe;color:#075985}
  .gs-preset-chip.is-selected{border-color:#2dd4bf;background:#0f2d2b;color:#99f6e4}
  :root[data-theme="light"] .gs-preset-chip.is-selected{border-color:#0d9488;background:#ccfbf1;color:#115e59}
+ /* --- Onboarding R7 (#165-#174): Token Safety, Diagnostic Recovery & Onboarding i18n --- */
+ .token-input-wrap{position:relative;display:flex;align-items:center;min-width:0}
+ .token-input-wrap input{padding-right:42px}
+ .token-reveal-btn{position:absolute;right:5px;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border-radius:7px;border:1px solid #2d3e56;background:#141e2d;color:#e8eef8;transition:opacity 140ms ease,transform 140ms ease}
+ :root[data-theme="light"] .token-reveal-btn{border-color:#cbd5e1;background:#f8fafc;color:#0f172a}
+ .token-reveal-ico{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;display:block}
+ .token-reveal-btn[aria-pressed="false"] .ico-eye-off{display:none}
+ .token-reveal-btn[aria-pressed="true"] .ico-eye{display:none}
+ .token-conn-banner{justify-content:space-between;align-items:center;flex-wrap:wrap}
+ .token-conn-banner-main{display:grid;gap:2px;min-width:0;flex:1 1 200px}
+ .token-switch-hub-btn{padding:4px 9px;font-size:11px;font-weight:700;border-radius:7px;border:1px solid #2c6f68;background:#0f2d2b;color:#99f6e4;white-space:nowrap;flex-shrink:0;transition:opacity 140ms ease,transform 140ms ease}
+ :root[data-theme="light"] .token-switch-hub-btn{border-color:#0f766e;background:#ccfbf1;color:#115e59}
+ .token-probe-meta{display:inline-flex;align-items:center;gap:6px;font:600 10.5px ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;color:#cbd5e1;background:#0f1724;padding:2px 7px;border-radius:6px;margin-top:2px;width:fit-content}
+ :root[data-theme="light"] .token-probe-meta{color:#334155;background:#f8fafc}
+ .token-probe-meta[hidden]{display:none!important}
+ .token-flow-err-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px;flex:1 1 100%}
+ .token-flow-err-actions[hidden]{display:none!important}
+ .token-flow-err-btn{padding:6px 10px;font-size:11.5px;font-weight:600;border-radius:8px;border:1px solid #355873;background:#141e2d;color:#e8eef8;transition:opacity 140ms ease,transform 140ms ease}
+ :root[data-theme="light"] .token-flow-err-btn{border-color:#cbd5e1;background:#f8fafc;color:#0f172a}
+ .install-token-warn-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid #b45309;background:#3b2608;color:#fde68a}
+ :root[data-theme="light"] .install-token-warn-badge{border-color:#d97706;background:#fef3c7;color:#78350f}
+ .install-token-warn-badge[hidden]{display:none!important}
+ .install-reveal-btn{padding:3px 8px;border-radius:7px;font-size:11px;font-weight:600;border:1px solid #355873;background:#141e2d;color:#e0f2fe;transition:opacity 140ms ease,transform 140ms ease}
+ :root[data-theme="light"] .install-reveal-btn{border-color:#0284c7;background:#e0f2fe;color:#0c4a6e}
+ .install-reveal-btn[hidden]{display:none!important}
+ .toast-notice.error{border-color:#be123c;background:#2f141e;color:#fecdd3}
+ :root[data-theme="light"] .toast-notice.error{border-color:#be123c;background:#ffe4e6;color:#881337}
+ .ob-complete-state{border-radius:10px;border:1px solid #2c6f68;background:#0f2d2b;color:#ccfbf1;padding:14px 12px}
+ :root[data-theme="light"] .ob-complete-state{border-color:#0d9488;background:#ecfdf5;color:#065f46}
+ .ob-complete-state .empty{color:inherit;font-weight:600}
+ .gs-tpl-card.is-selected{border-color:#2dd4bf;box-shadow:0 0 0 1px #2dd4bf}
+ :root[data-theme="light"] .gs-tpl-card.is-selected{border-color:#0d9488;box-shadow:0 0 0 1px #0d9488}
+ .empty-state-cta:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
+ :root[data-theme="light"] .empty-state-cta:focus-visible{outline-color:#0369a1}
  @media (prefers-reduced-motion: no-preference){
   @media (hover: hover){
-   .ob-card-item-btn:hover,.ob-card-reopen:hover,.gs-preset-chip:hover{transform:translateY(-1px)}
+   .ob-card-item-btn:hover,.ob-card-reopen:hover,.gs-preset-chip:hover,.token-switch-hub-btn:hover,.token-flow-err-btn:hover{transform:translateY(-1px)}
+   .token-reveal-btn:hover,.install-reveal-btn:hover{border-color:var(--cyan)}
    .ktm-head .ktm-head-acts button:hover .ktm-ico-duo,.ktm-util-btn:hover .ktm-ico-duo,.ktm-attach-btn:hover .ktm-ico-duo,.ktm-send-btn:hover:not(:disabled) .ktm-ico-duo,.ktm-fmt-btn:hover .ktm-ico-duo{fill-opacity:.22}
    .ktm-util-btn:hover{background-color:var(--kt-head-btn-hover);color:var(--text)}
    :root[data-theme="light"] .ktm-util-btn:hover{background-color:#eef2f7;color:#0f172a}
@@ -2204,7 +2239,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   .editor-avatar-btn,.bot-av-trigger-btn,.ktm-head-av-btn,.bot-av-char-tile,.bot-av-shape-btn,.bot-av-color-btn,.bot-av-motion-btn,.bot-av-action-btn,.bot-av-primary-btn,.host-explainer-btn{transition:none!important}
   .slime-body,.slime-eyes,.slime-pop{animation:none!important;transition:none!important}
   .ktm-tools-popover,.ktm-pill-switch,.ktm-pill-thumb,.ktm-util-btn,.ktm-attach-btn,.ktm-send-btn,.ktm-ico-gear,.ktm-ico-clip,.ktm-ico-plane{transition:none!important;animation:none!important}
-  .ob-card-progress-fill,.ob-card-reopen,.ob-card-item-btn,.gs-preset-chip{transition:none!important}
+  .ob-card-progress-fill,.ob-card-reopen,.ob-card-item-btn,.gs-preset-chip,.token-reveal-btn,.token-switch-hub-btn,.token-flow-err-btn,.install-reveal-btn{transition:none!important}
  }
  </style>
 </head>
@@ -2310,8 +2345,8 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <div id="onboardingCardList" class="ob-card-list"></div>
   </section>
   <div class="notice error" id="globalError" role="alert" hidden></div>
-  <div class="offline-banner" id="offlineBanner" role="status" hidden>📡 오프라인 상태입니다 · 네트워크가 복구되면 자동으로 다시 연결됩니다</div>
-  <div class="notice" id="pauseNotice" role="status" hidden>View paused. The stream stays connected; resume to see the latest state.</div>
+  <div class="offline-banner" id="offlineBanner" role="status" aria-live="polite" hidden>📡 오프라인 상태입니다 · 네트워크가 복구되면 자동으로 다시 연결됩니다</div>
+  <div class="notice" id="pauseNotice" role="status" aria-live="polite" hidden>View paused. The stream stays connected; resume to see the latest state.</div>
   <svg class="topology" id="topology" viewBox="0 0 1000 760" role="group" aria-label="Broker hub and connected peers" tabindex="0"></svg>
   <aside id="topoMinimap" class="topo-minimap" aria-label="토폴로지 미니맵"><svg id="topoMinimapSvg" viewBox="0 0 140 96" aria-hidden="true"></svg></aside>
   <div id="topoTooltip" class="topo-tooltip" role="tooltip" hidden></div>
@@ -2352,6 +2387,8 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
     <details id="installHermesDetails" class="sub"><summary id="installHermesSummary">고급 · Hermes</summary><button type="button" class="wiz-hermes-btn" data-target="hermes" aria-pressed="false">🪽 Hermes 연결 안내 보기</button></details>
     <div class="wiz-opt-bar">
      <label id="installIncludeTokenWrap" class="check"><input type="checkbox" id="installIncludeToken" checked><span id="installIncludeTokenLabel">토큰 자동 포함</span></label>
+     <span id="installTokenWarnBadge" class="install-token-warn-badge" role="status" aria-live="polite" data-i18n="onboarding.install.token_warn" hidden>토큰 포함됨 — 공유 주의</span>
+     <button type="button" id="installRevealSnippetBtn" class="install-reveal-btn" aria-pressed="false" aria-label="스니펫 토큰 표시" hidden>토큰 표시</button>
      <div class="wiz-dots" id="installStepDots" aria-label="Setup steps"></div>
     </div>
     <div id="installWizardBody"></div>
@@ -2822,8 +2859,8 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 </dialog>
 <dialog id="tokenDialog" aria-labelledby="tokenTitle">
  <h2 id="tokenTitle">Connect to your hub</h2>
- <div id="tokenConnBanner" class="token-conn-banner" role="status" hidden>✅ Already connected to this hub (no reconnect needed)</div>
- <p id="tokenDescription">Enter the hub token. It is saved in this browser and used for authenticated requests.</p>
+ <div id="tokenConnBanner" class="token-conn-banner" role="status" aria-live="polite" hidden><div class="token-conn-banner-main"><span id="tokenConnBannerText">✅ Already connected to this hub (no reconnect needed)</span><span id="tokenConnBannerMeta" class="token-probe-meta" hidden></span></div><button type="button" id="tokenSwitchHubBtn" class="token-switch-hub-btn" data-i18n="onboarding.token.switch_hub" aria-label="다른 허브로 전환">허브 전환</button></div>
+ <p id="tokenDescription" data-i18n="onboarding.token.description">Enter the hub token. It is saved in this browser and used for authenticated requests.</p>
  <div id="savedTokenTools" class="svc-box" style="margin-bottom:12px" hidden>
   <div class="svc-box-title"><span id="savedTokenTitle">📱 모바일 앱 연결용 복사</span><span class="badge ok" id="savedTokenState">저장됨</span></div>
   <div class="group" style="margin-top:8px;flex-wrap:wrap"><button type="button" id="copyHubOrigin">🌐 허브 주소 복사</button><button type="button" id="copySavedToken" class="primary">📋 현재 토큰 복사</button><button type="button" id="openVoiceSettingsFromToken">🎙️ 음성 (STT·TTS·통화) 설정</button><button type="button" id="openTelephonySettingsFromToken">📞 전화·문자(010) 연동</button></div>
@@ -2842,7 +2879,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   </div>
  </div>
  <form id="tokenForm" class="form">
-  <label><span id="tokenInputLabel">Hub token</span><input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="허브 접속 토큰 입력"></label>
+  <label><span id="tokenInputLabel">Hub token</span><div class="token-input-wrap"><input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="허브 접속 토큰 입력"><button type="button" id="tokenInputRevealBtn" class="token-reveal-btn" aria-pressed="false" aria-label="토큰 표시" title="토큰 표시"><svg class="token-reveal-ico ico-eye" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="token-reveal-ico ico-eye-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.88 5.09A10.4 10.4 0 0 1 12 5c6.2 0 10 7 10 7a18.2 18.2 0 0 1-3.15 4.2"/><path d="M6.61 6.61A18.2 18.2 0 0 0 2 12s3.8 7 10 7c1.6 0 3.07-.36 4.39-1"/></svg></button></div></label>
   <div class="inline-status error" id="tokenError" role="alert" hidden></div>
   <button type="submit" id="tokenSubmitBtn" class="primary">🔌 Test &amp; Continue</button>
  </form>
@@ -2856,11 +2893,12 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
      <div id="tokenStep1Sub" class="token-step-sub">Auth credentials ready</div>
     </div>
    </div>
-   <div id="tokenStep2" class="token-step is-active" aria-live="polite">
+   <div id="tokenStep2" class="token-step is-active" role="status" aria-live="polite">
     <span id="tokenStep2Num" class="token-step-num">2</span>
     <div class="token-step-body">
      <div id="tokenStep2Title" class="token-step-title">Step 2 · 🔌 Hub Connection Test</div>
      <div id="tokenStep2Sub" class="token-step-sub">Checking hub response…</div>
+     <div id="tokenStep2DiagMeta" class="token-probe-meta" hidden></div>
      <div id="tokenFlowCfWrap" class="token-flow-cf" hidden><a id="tokenFlowReauthLink" href="#">🔄 Reload / Re-authenticate with Cloudflare</a></div>
     </div>
    </div>
@@ -2874,7 +2912,11 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   </div>
   <div class="token-flow-actions">
    <button type="button" id="tokenFlowConfirmBtn" class="primary" hidden>🚀 Connect Now</button>
-   <button type="button" id="tokenFlowRetryBtn" class="primary" hidden>🔄 Test Again</button>
+   <div id="tokenFlowStep2" class="token-flow-err-actions" hidden>
+    <button type="button" id="tokenFlowRetryBtn" class="primary" hidden>🔄 Test Again</button>
+    <button type="button" id="tokenCopyErrorBtn" class="token-flow-err-btn" aria-label="오류 정보 복사" hidden>오류 정보 복사</button>
+    <button type="button" id="tokenCopyDoctorBtn" class="token-flow-err-btn" aria-label="peers doctor 진단 명령 복사" hidden>peers doctor 복사</button>
+   </div>
    <button type="button" id="tokenFlowBackBtn">← Back to input</button>
   </div>
  </div>
@@ -3441,15 +3483,15 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 <dialog id="onboardingDialog" class="svc-guide-dialog ob-dialog" aria-labelledby="obTitle">
  <div class="svc-guide-head">
   <div>
-   <h2 id="obTitle">🧭 peers-bridge 빠른 시작</h2>
-   <p class="form-note" id="obSubtitle">처음 설치하셨나요? 3단계로 첫 번째 봇을 연결하고 바로 대화를 시작해 보세요.</p>
+   <h2 id="obTitle" data-i18n="onboarding.dialog.title">🧭 peers-bridge 빠른 시작</h2>
+   <p class="form-note" id="obSubtitle" data-i18n="onboarding.dialog.subtitle">처음 설치하셨나요? 3단계로 첫 번째 봇을 연결하고 바로 대화를 시작해 보세요.</p>
   </div>
   <button type="button" id="obCloseX" aria-label="Close">×</button>
  </div>
  <nav class="wiz-stepper" id="obStepper" aria-label="Onboarding steps">
-  <button type="button" class="wiz-step-tab active" data-step="1"><span class="wiz-step-badge">1</span><span class="wiz-step-lbl" id="obStepTab1">1 · 허브 &amp; 내 프로필</span></button>
-  <button type="button" class="wiz-step-tab" data-step="2"><span class="wiz-step-badge">2</span><span class="wiz-step-lbl" id="obStepTab2">2 · 첫 봇 선택</span></button>
-  <button type="button" class="wiz-step-tab" data-step="3"><span class="wiz-step-badge">3</span><span class="wiz-step-lbl" id="obStepTab3">3 · 연결 &amp; 감지</span></button>
+  <button type="button" class="wiz-step-tab active" data-step="1"><span class="wiz-step-badge">1</span><span class="wiz-step-lbl" id="obStepTab1" data-i18n="onboarding.step1.tab">1 · 허브 &amp; 내 프로필</span></button>
+  <button type="button" class="wiz-step-tab" data-step="2"><span class="wiz-step-badge">2</span><span class="wiz-step-lbl" id="obStepTab2" data-i18n="onboarding.step2.tab">2 · 첫 봇 선택</span></button>
+  <button type="button" class="wiz-step-tab" data-step="3"><span class="wiz-step-badge">3</span><span class="wiz-step-lbl" id="obStepTab3" data-i18n="onboarding.step3.tab">3 · 연결 &amp; 감지</span></button>
  </nav>
  <section class="svc-step" id="obStep1">
   <div class="svc-step-head"><span id="obStep1Title">1단계 · 허브 연결과 내 프로필 확인</span></div>
@@ -3459,7 +3501,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <button type="button" id="obTestConnBtn" aria-label="허브 연결 테스트">🔌 연결 테스트</button>
    <span id="obConnBadge" class="ob-conn-badge" role="status" aria-live="polite" hidden></span>
   </div>
-  <div id="obMeStatus" class="inline-status" role="status" hidden></div>
+  <div id="obMeStatus" class="inline-status" role="status" aria-live="polite" hidden></div>
  </section>
  <section class="svc-step" id="obStep2" hidden>
   <div class="svc-step-head"><span id="obStep2Title">2단계 · 연결할 봇 카드를 고르세요</span></div>
@@ -3472,7 +3514,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <label id="obIncludeTokenWrap" class="check" style="margin:0"><input type="checkbox" id="obIncludeToken" checked><span id="obIncludeTokenLabel">토큰 자동 포함</span></label>
   </div>
   <div id="obStep3Body"></div>
-  <div id="obLiveBanner" class="ob-live-banner">
+  <div id="obLiveBanner" class="ob-live-banner" role="status" aria-live="polite">
    <div class="ob-live-info">
     <span id="obLiveText">⏳ 새 봇 연결을 실시간으로 기다리는 중…</span>
     <small id="obLiveMeta" class="ob-live-meta" aria-live="off"></small>
@@ -3678,7 +3720,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 <dialog id="getStartedDialog" class="gs-dialog" aria-labelledby="gsDialogTitle">
  <header class="gs-head">
   <div class="gs-head-title">
-   <h2 id="gsDialogTitle">🚀 Get started</h2>
+   <h2 id="gsDialogTitle" data-i18n="onboarding.gs.title">🚀 Get started</h2>
    <span id="gsDialogSub" class="gs-head-sub">워크스페이스 점검 · 1줄 봇 빌더 · 템플릿으로 바로 연결</span>
   </div>
   <div class="gs-head-actions">
@@ -3700,7 +3742,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    </section>
    <section class="gs-panel" aria-labelledby="gsQuickTitle">
     <div class="gs-panel-head">
-     <h3 id="gsQuickTitle">어떤 봇을 연결할까요?</h3>
+     <h3 id="gsQuickTitle" data-i18n="onboarding.gs.quick_title">어떤 봇을 연결할까요?</h3>
     </div>
     <div id="gsQuickPresetChips" class="gs-preset-chips" role="group" aria-label="빠른 봇 프리셋">
      <button type="button" class="gs-preset-chip" data-gs-preset="coding-cli" aria-label="Coding CLI 빠른 프리셋 선택">💻 Coding CLI</button>
@@ -3830,6 +3872,62 @@ const I18N = Object.freeze({
  'chat.history.open_all_room': {
   ko: '📢 전체 대화방으로',
   en: '📢 Open All Room',
+ },
+ 'onboarding.dialog.title': {
+  ko: '🧭 peers-bridge 빠른 시작',
+  en: '🧭 peers-bridge Quick Start',
+ },
+ 'onboarding.dialog.subtitle': {
+  ko: '처음 설치하셨나요? 3단계로 첫 번째 봇을 연결하고 바로 대화를 시작해 보세요.',
+  en: 'Just installed? Connect your first bot in 3 quick steps and start chatting.',
+ },
+ 'onboarding.step1.tab': {
+  ko: '1 · 허브 & 내 프로필',
+  en: '1 · Hub & Profile',
+ },
+ 'onboarding.step2.tab': {
+  ko: '2 · 첫 봇 선택',
+  en: '2 · Pick First Bot',
+ },
+ 'onboarding.step3.tab': {
+  ko: '3 · 연결 & 감지',
+  en: '3 · Connect & Detect',
+ },
+ 'onboarding.gs.title': {
+  ko: '🚀 시작하기',
+  en: '🚀 Get started',
+ },
+ 'onboarding.gs.quick_title': {
+  ko: '어떤 봇을 연결할까요?',
+  en: 'Describe the bot or job',
+ },
+ 'onboarding.token.description': {
+  ko: '허브 토큰을 입력해 연결을 테스트하거나, 로컬 무인증 허브 연결을 확인할 수 있습니다.',
+  en: 'Enter the hub token to test the connection, or verify an unauthenticated local hub.',
+ },
+ 'onboarding.token.reveal': {
+  ko: '토큰 표시',
+  en: 'Show token',
+ },
+ 'onboarding.token.hide': {
+  ko: '토큰 숨기기',
+  en: 'Hide token',
+ },
+ 'onboarding.token.switch_hub': {
+  ko: '허브 전환',
+  en: 'Switch Hub',
+ },
+ 'onboarding.install.token_warn': {
+  ko: '토큰 포함됨 — 공유 주의',
+  en: 'Token included — keep private',
+ },
+ 'onboarding.checklist.all_done': {
+  ko: '모든 단계 완료! 이제 봇과 바로 협업할 수 있습니다.',
+  en: 'All steps complete! Your workspace is ready.',
+ },
+ 'onboarding.empty.setup_guide': {
+  ko: '🧭 설정 가이드 열기',
+  en: '🧭 Open Setup Guide',
  },
 });
 // Untrusted strings enter text nodes or form values only, never markup or selectors.
@@ -4135,7 +4233,10 @@ function showToast(message, kind = 'success', action = null) {
  if (!node) return;
  clearTimeout(toastTimer);
  node.replaceChildren();
+ node.setAttribute('role', 'status');
+ node.setAttribute('aria-live', 'polite');
  node.classList.toggle('warn', kind === 'warn');
+ node.classList.toggle('error', kind === 'error');
  if (!msg) { node.hidden = true; return; }
  node.append(el('span', 'toast-msg', msg));
  if (action && action.label && typeof action.onClick === 'function') {
@@ -7364,6 +7465,89 @@ function buildQrSvgPath(matrix, quiet = 4) {
  return parts.join('');
 }
 // --- End Onboarding R6 Pure Helpers ---
+// --- Onboarding R7 Pure Helpers (#165-#174) ---
+const PEERS_DOCTOR_CMD = 'peers doctor --env-file ~/.peers-bridge/hub.env';
+function setTokenInputVisibility(inputEl, btnEl, visible, langCode = 'ko') {
+ const show = Boolean(visible);
+ if (inputEl) inputEl.type = show ? 'text' : 'password';
+ if (btnEl) {
+  btnEl.setAttribute('aria-pressed', String(show));
+  const lbl = show
+   ? (langCode === 'en' ? 'Hide token' : '토큰 숨기기')
+   : (langCode === 'en' ? 'Show token' : '토큰 표시');
+  btnEl.setAttribute('aria-label', lbl);
+  btnEl.title = lbl;
+ }
+ return show;
+}
+function formatTokenCopyCountdown(seconds, langCode = 'ko') {
+ const n = Math.max(0, Math.floor(Number(seconds) || 0));
+ if (n > 0) {
+  return langCode === 'en' ? ('Copied · clearing in ' + n + 's') : ('복사됨 · ' + n + '초 후 지움');
+ }
+ return langCode === 'en' ? 'Clipboard cleared' : '클립보드 지움';
+}
+function buildSanitizedTokenErrorReport(state = {}, meta = {}, nowIso = '') {
+ const st = state && typeof state === 'object' ? state : {};
+ const mt = meta && typeof meta === 'object' ? meta : {};
+ const rawTok = String(st.candidate || '').trim().replace(/^Bearer\s+/i, '').trim();
+ let detail = String(st.errorDetail || '').trim();
+ if (rawTok) detail = detail.split(rawTok).join('[REDACTED]');
+ detail = detail.replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]');
+ detail = detail.replace(/((?:hub_)?token\s*[:=]\s*)[^\s&;,]+/gi, '$1[REDACTED]');
+ const ts = String(nowIso || new Date().toISOString());
+ const lines = [
+  'peers-bridge connection probe error',
+  'error_code: ' + (String(st.errorCode || 'unknown').trim() || 'unknown'),
+  'http_status: ' + (Number(st.errorHttp) || 0),
+  'attempts: ' + (Number(mt.attempts) || 0),
+  'last_success_at: ' + (mt.lastSuccessAt ? String(mt.lastSuccessAt) : 'none'),
+  'timestamp: ' + ts,
+ ];
+ if (detail) lines.splice(3, 0, 'detail: ' + detail);
+ return lines.join('\n');
+}
+function formatTokenProbeMeta(meta = {}, langCode = 'ko') {
+ const mt = meta && typeof meta === 'object' ? meta : {};
+ const attempts = Math.max(0, Math.floor(Number(mt.attempts) || 0));
+ let lastStr = langCode === 'en' ? 'none' : '없음';
+ if (mt.lastSuccessAt) {
+  const ms = Date.parse(mt.lastSuccessAt);
+  if (Number.isFinite(ms)) {
+   const d = new Date(ms);
+   const hh = String(d.getHours()).padStart(2, '0');
+   const mm = String(d.getMinutes()).padStart(2, '0');
+   const ss = String(d.getSeconds()).padStart(2, '0');
+   lastStr = hh + ':' + mm + ':' + ss;
+  }
+ }
+ return langCode === 'en'
+  ? ('Attempts: ' + attempts + ' · Last success: ' + lastStr)
+  : ('시도 ' + attempts + '회 · 마지막 성공 ' + lastStr);
+}
+function maskTokenInSnippet(snippet, savedToken) {
+ const src = String(snippet == null ? '' : snippet);
+ const cleanTok = String(savedToken == null ? '' : savedToken).trim().replace(/^Bearer\s+/i, '').trim();
+ if (!src || !cleanTok) return src;
+ let out = src.split(cleanTok).join('<YOUR_HUB_TOKEN>');
+ const enc = encodeURIComponent(cleanTok);
+ if (enc && enc !== cleanTok) out = out.split(enc).join('<YOUR_HUB_TOKEN>');
+ return out;
+}
+function nextFocusTrapIndex(currentIndex, count, shiftKey) {
+ const n = Math.max(0, Math.floor(Number(count) || 0));
+ if (!n) return -1;
+ const cur = Number.isInteger(currentIndex) ? currentIndex : -1;
+ if (shiftKey) return cur <= 0 ? n - 1 : cur - 1;
+ return cur < 0 || cur >= n - 1 ? 0 : cur + 1;
+}
+function resolveLangToggleMeta(currentLang) {
+ if (currentLang === 'en') {
+  return { label: '한국어', ariaLabel: 'Switch to Korean (한국어로 전환)' };
+ }
+ return { label: 'EN', ariaLabel: '영어로 전환 (Switch to English)' };
+}
+// --- End Onboarding R7 Pure Helpers ---
 // --- Bot Character Avatar Pure Helpers ---
 const SLIME_EYE_INK = '#1C1726';
 const SLIME_EYE_SOFT = '#342B44';
@@ -8734,6 +8918,23 @@ function renderApprovalCard(ap) {
 }
 let tokenDialogRequired = false, tokenFlowSeq = 0;
 let tokenFlowState = { active: false, candidate: '', clearMode: false, phase: 'idle', peerCount: 0, errorCode: '', errorHttp: 0, errorDetail: '', showCfReauth: false };
+const tokenProbeMeta = { attempts: 0, lastSuccessAt: null };
+let savedTokenClearInterval = 0, savedTokenClearRemaining = 0;
+function resetTokenInputReveal() {
+ setTokenInputVisibility($('tokenInput'), $('tokenInputRevealBtn'), false, lang);
+}
+function clearSavedTokenCountdown(resetLabel = true) {
+ if (savedTokenClearInterval) {
+  clearInterval(savedTokenClearInterval);
+  savedTokenClearInterval = 0;
+ }
+ savedTokenClearRemaining = 0;
+ const btn = $('copySavedToken');
+ if (resetLabel && btn) {
+  btn.classList.remove('copied');
+  btn.textContent = t('📋 현재 토큰 복사', '📋 Copy Current Token');
+ }
+}
 function setConnection(connected, label) { live = connected; $('sseDot').classList.toggle('off', !connected); $('sseDot').setAttribute('aria-label', connected ? 'Stream connected' : 'Stream disconnected'); $('connection').textContent = label || (connected ? 'LIVE STREAM' : 'RECONNECTING'); const ring = document.getElementById('hubRing'); if (ring) ring.classList.toggle('live', live); if ($('tokenDialog') && $('tokenDialog').open && !tokenFlowState.active) renderTokenDialogMeta(); if (typeof updateNetDiagStrip === 'function') updateNetDiagStrip({ connected, label }); }
 function syncSavedTokenTools() {
  const curTok = effectiveMcpToken();
@@ -8786,6 +8987,12 @@ function renderTokenFlow() {
   if (cfLink) cfLink.textContent = t('🔄 페이지 새로고침 · Cloudflare 다시 인증', '🔄 Reload · Re-authenticate with Cloudflare');
   if (cfWrap) cfWrap.hidden = !s.showCfReauth;
  }
+ const step2Meta = $('tokenStep2DiagMeta');
+ if (step2Meta) {
+  const showMeta = tokenProbeMeta.attempts > 0 || Boolean(tokenProbeMeta.lastSuccessAt);
+  step2Meta.hidden = !showMeta;
+  if (showMeta) step2Meta.textContent = formatTokenProbeMeta(tokenProbeMeta, lang);
+ }
  const step3 = $('tokenStep3'), step3Num = $('tokenStep3Num'), step3Title = $('tokenStep3Title'), step3Sub = $('tokenStep3Sub');
  if (s.phase === 'ok') {
   if (step3) { step3.hidden = false; step3.className = 'token-step is-ready'; }
@@ -8807,10 +9014,22 @@ function renderTokenFlow() {
   $('tokenFlowConfirmBtn').disabled = s.phase !== 'ok';
   $('tokenFlowConfirmBtn').textContent = t('🚀 지금 연결하기', '🚀 Connect Now');
  }
+ const isErrPhase = s.phase === 'error';
+ if ($('tokenFlowStep2')) $('tokenFlowStep2').hidden = !isErrPhase;
  if ($('tokenFlowRetryBtn')) {
-  $('tokenFlowRetryBtn').hidden = s.phase !== 'error';
+  $('tokenFlowRetryBtn').hidden = !isErrPhase;
   $('tokenFlowRetryBtn').disabled = s.phase === 'testing';
   $('tokenFlowRetryBtn').textContent = t('🔄 다시 테스트', '🔄 Test Again');
+ }
+ if ($('tokenCopyErrorBtn')) {
+  $('tokenCopyErrorBtn').hidden = !isErrPhase;
+  $('tokenCopyErrorBtn').textContent = t('오류 정보 복사', 'Copy Error Details');
+  $('tokenCopyErrorBtn').setAttribute('aria-label', t('오류 상태 및 진단 정보 복사', 'Copy sanitized error details'));
+ }
+ if ($('tokenCopyDoctorBtn')) {
+  $('tokenCopyDoctorBtn').hidden = !isErrPhase;
+  $('tokenCopyDoctorBtn').textContent = t('peers doctor 복사', 'Copy peers doctor');
+  $('tokenCopyDoctorBtn').setAttribute('aria-label', t('peers doctor 진단 명령 복사', 'Copy peers doctor command'));
  }
  if ($('tokenFlowBackBtn')) {
   $('tokenFlowBackBtn').textContent = t('← 입력 화면으로 돌아가기', '← Back to input');
@@ -8820,7 +9039,19 @@ function renderTokenDialogMeta() {
  const inFlow = tokenFlowState.active;
  const connBanner = $('tokenConnBanner');
  if (connBanner) {
-  connBanner.textContent = t('✅ 현재 허브에 정상 연결되어 있습니다 (다시 연결할 필요 없음)', '✅ Already connected to this hub (no reconnect needed)');
+  if ($('tokenConnBannerText')) {
+   $('tokenConnBannerText').textContent = t('✅ 현재 허브에 정상 연결되어 있습니다 (다시 연결할 필요 없음)', '✅ Already connected to this hub (no reconnect needed)');
+  }
+  const connMeta = $('tokenConnBannerMeta');
+  if (connMeta) {
+   const hasMeta = tokenProbeMeta.attempts > 0 || Boolean(tokenProbeMeta.lastSuccessAt);
+   connMeta.hidden = !hasMeta;
+   if (hasMeta) connMeta.textContent = formatTokenProbeMeta(tokenProbeMeta, lang);
+  }
+  if ($('tokenSwitchHubBtn')) {
+   $('tokenSwitchHubBtn').textContent = t(I18N['onboarding.token.switch_hub'].ko, I18N['onboarding.token.switch_hub'].en);
+   $('tokenSwitchHubBtn').setAttribute('aria-label', t('다른 허브로 전환하거나 새 토큰 입력', 'Switch hub or enter a new token'));
+  }
   connBanner.hidden = inFlow || tokenDialogRequired || !live;
  }
  const desc = $('tokenDescription');
@@ -8833,9 +9064,10 @@ function renderTokenDialogMeta() {
   } else if (live) {
    desc.textContent = t('허브 주소·토큰을 복사해 모바일 앱에 연결하거나, 필요할 때만 새 토큰으로 변경할 수 있습니다.', 'Copy the hub URL or token for the mobile app, or enter a new token only if you want to switch.');
   } else {
-   desc.textContent = t('허브 토큰을 입력해 연결을 테스트하거나, 로컬 무인증 허브 연결을 확인할 수 있습니다.', 'Enter the hub token to test the connection, or verify an unauthenticated local hub.');
+   desc.textContent = t(I18N['onboarding.token.description'].ko, I18N['onboarding.token.description'].en);
   }
  }
+ if ($('closeToken')) $('closeToken').hidden = tokenDialogRequired;
  syncSavedTokenTools();
  if ($('tokenForm')) $('tokenForm').hidden = inFlow;
  if ($('tokenFooterActions')) $('tokenFooterActions').hidden = inFlow;
@@ -8844,6 +9076,7 @@ function renderTokenDialogMeta() {
 }
 async function runTokenProbe(candidate, clearMode = false) {
  const seq = ++tokenFlowSeq;
+ tokenProbeMeta.attempts += 1;
  tokenFlowState = { active: true, candidate, clearMode: !!clearMode, phase: 'testing', peerCount: 0, errorCode: '', errorHttp: 0, errorDetail: '', showCfReauth: false };
  status('tokenError', '');
  renderTokenDialogMeta();
@@ -8866,6 +9099,7 @@ async function runTokenProbe(candidate, clearMode = false) {
   if (resp.ok && parsed && typeof parsed === 'object' && Array.isArray(parsed.peers)) {
    tokenFlowState.phase = 'ok';
    tokenFlowState.peerCount = parsed.peers.length;
+   tokenProbeMeta.lastSuccessAt = new Date().toISOString();
    renderTokenDialogMeta();
    if ($('tokenFlowConfirmBtn') && !$('tokenFlowConfirmBtn').hidden) $('tokenFlowConfirmBtn').focus();
    return;
@@ -8905,6 +9139,7 @@ function openToken(required = false) {
  tokenFlowSeq++;
  tokenFlowState = { active: false, candidate: '', clearMode: false, phase: 'idle', peerCount: 0, errorCode: '', errorHttp: 0, errorDetail: '', showCfReauth: false };
  $('tokenInput').value = '';
+ resetTokenInputReveal();
  status('tokenError', '');
  if (!required) ensureMcpTokenLoaded();
  renderTokenDialogMeta();
@@ -9870,11 +10105,17 @@ function renderPeers() {
   const emptyWrap = el('div', 'empty');
   emptyWrap.append(el('p', '', displayed ? t('표시할 봇이 없습니다. 시작하기에서 첫 봇을 연결해 보세요.', 'No peers match this view. Open Get Started to connect your first bot.') : t('봇 목록을 불러오는 중…', 'Waiting for peers…')));
   if (displayed) {
-   const cta = el('button', 'get-started-btn', t('🚀 시작하기 열기', '🚀 Open Get Started'));
+   const acts = el('div', 'empty-state-acts');
+   const cta = el('button', 'get-started-btn empty-state-cta primary', t('🚀 시작하기 열기', '🚀 Open Get Started'));
    cta.type = 'button';
    cta.setAttribute('aria-label', t('시작하기 온보딩 열기', 'Open Get Started onboarding'));
    cta.addEventListener('click', () => { if (typeof openGetStartedDialog === 'function') openGetStartedDialog(cta); });
-   emptyWrap.append(cta);
+   const guideCta = el('button', 'empty-state-cta', t(I18N['onboarding.empty.setup_guide'].ko, I18N['onboarding.empty.setup_guide'].en));
+   guideCta.type = 'button';
+   guideCta.setAttribute('aria-label', t('설정 가이드 열기', 'Open Setup Guide'));
+   guideCta.addEventListener('click', () => { if (typeof openOnboardingDialog === 'function') openOnboardingDialog(1); });
+   acts.append(cta, guideCta);
+   emptyWrap.append(acts);
   }
   list.append(emptyWrap);
   return;
@@ -10571,8 +10812,10 @@ function buildCloudAgentPrompt(alias, svc, opts = {}) {
  return lines.join('\n');
 }
 let svcGuidePeerId = '';
-function renderSubCmdCards(container, items) {
+function renderSubCmdCards(container, items, opts = {}) {
  if (!container) return;
+ const maskSecret = Boolean(opts && opts.maskSecret);
+ const secretToken = opts && opts.secretToken ? String(opts.secretToken) : '';
  const frag = document.createDocumentFragment();
  for (const item of items) {
   const card = el('div', 'wiz-subcmd');
@@ -10583,7 +10826,8 @@ function renderSubCmdCards(container, items) {
   copyBtn.addEventListener('click', () => copyPlainText(item.cmd, copyBtn));
   head.append(copyBtn);
   const pre = el('pre', 'svc-cmd-box');
-  pre.append(el('code', '', item.cmd));
+  const displayCmd = (maskSecret && secretToken) ? maskTokenInSnippet(item.cmd, secretToken) : item.cmd;
+  pre.append(el('code', '', displayCmd));
   card.append(head, pre);
   if (item.noteKo || item.noteEn) card.append(el('p', 'form-note', t(item.noteKo || '', item.noteEn || '')));
   frag.append(card);
@@ -11427,12 +11671,55 @@ syncPills('pairLinks',pairLinks); syncPills('messageBubbles',messageBubbles);
 $('flowPeer').addEventListener('change',() => selectPeer($('flowPeer').value,{switchTab:false})); $('undeliveredOnly').addEventListener('change',renderFlow);
 $('tokenButton').addEventListener('click',() => openToken()); $('closeToken').addEventListener('click',() => $('tokenDialog').close());
 if ($('copyHubOrigin')) $('copyHubOrigin').addEventListener('click',() => copyPlainText(location.origin, $('copyHubOrigin')));
-if ($('copySavedToken')) $('copySavedToken').addEventListener('click',async () => {
+if ($('copySavedToken')) $('copySavedToken').addEventListener('click', async () => {
  if (!effectiveMcpToken()) await ensureMcpTokenLoaded();
  const cur = effectiveMcpToken();
- if (cur) copyPlainText(cur, $('copySavedToken'));
- else showToast(t('설정된 허브 토큰이 없습니다 (로컬 무인증 모드)', 'No hub token configured (unauthenticated local hub)'));
+ if (!cur) {
+  showToast(t('설정된 허브 토큰이 없습니다 (로컬 무인증 모드)', 'No hub token configured (unauthenticated local hub)'), 'warn');
+  return;
+ }
+ const copied = await copyPlainText(cur, null);
+ if (!copied) return;
+ clearSavedTokenCountdown(false);
+ savedTokenClearRemaining = 10;
+ const btn = $('copySavedToken');
+ if (btn) {
+  btn.classList.add('copied');
+  btn.textContent = formatTokenCopyCountdown(savedTokenClearRemaining, lang);
+ }
+ showToast(t('복사됨 · 10초 후 클립보드를 자동으로 지웁니다', 'Copied · auto-clearing clipboard in 10s'), 'success');
+ savedTokenClearInterval = setInterval(() => {
+  savedTokenClearRemaining -= 1;
+  if (savedTokenClearRemaining > 0) {
+   if (btn) btn.textContent = formatTokenCopyCountdown(savedTokenClearRemaining, lang);
+   return;
+  }
+  clearSavedTokenCountdown(true);
+  try {
+   if (typeof document !== 'undefined' && typeof document.hasFocus === 'function' && document.hasFocus()
+    && typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText('').catch(() => {});
+   }
+  } catch {}
+ }, 1000);
 });
+if ($('tokenInputRevealBtn')) {
+ $('tokenInputRevealBtn').addEventListener('click', () => {
+  const inp = $('tokenInput');
+  const nextVisible = !(inp && inp.type === 'text');
+  setTokenInputVisibility(inp, $('tokenInputRevealBtn'), nextVisible, lang);
+ });
+}
+if ($('tokenSwitchHubBtn')) {
+ $('tokenSwitchHubBtn').addEventListener('click', () => {
+  if ($('tokenInput')) {
+   $('tokenInput').value = '';
+   resetTokenInputReveal();
+   $('tokenInput').focus();
+  }
+  showToast(t('새 허브 토큰을 입력하고 연결 테스트를 진행하세요.', 'Enter a new hub token and run the connection test.'), 'success');
+ });
+}
 function currentMobilePairUri() {
  const includeToken = Boolean($('pairIncludeToken') && $('pairIncludeToken').checked);
  const hub = (displayed && displayed.hub) ? displayed.hub : {};
@@ -11530,8 +11817,12 @@ if ($('installCopyHubOrigin')) $('installCopyHubOrigin').addEventListener('click
 if ($('installCopyHubToken')) $('installCopyHubToken').addEventListener('click',async () => {
  if (!effectiveMcpToken()) await ensureMcpTokenLoaded();
  const cur = effectiveMcpToken();
- if (cur) copyPlainText(cur, $('installCopyHubToken'));
- else showToast(t('설정된 허브 토큰이 없습니다 (로컬 무인증 모드)', 'No hub token configured (unauthenticated local hub)'));
+ if (cur) {
+  copyPlainText(cur, $('installCopyHubToken'));
+ } else {
+  showToast(t('저장된 허브 토큰이 없습니다. 허브 연결 창에서 토큰을 입력해 주세요.', 'No saved hub token. Enter your hub token to continue.'), 'warn');
+  openToken(false);
+ }
 });
 function saveToken(value) {
  token = value;
@@ -11564,6 +11855,17 @@ $('tokenFlowRetryBtn').addEventListener('click', () => {
  if (!tokenFlowState.active) return;
  runTokenProbe(tokenFlowState.candidate, tokenFlowState.clearMode);
 });
+if ($('tokenCopyErrorBtn')) {
+ $('tokenCopyErrorBtn').addEventListener('click', () => {
+  const report = buildSanitizedTokenErrorReport(tokenFlowState, tokenProbeMeta);
+  copyPlainText(report, $('tokenCopyErrorBtn'));
+ });
+}
+if ($('tokenCopyDoctorBtn')) {
+ $('tokenCopyDoctorBtn').addEventListener('click', () => {
+  copyPlainText(PEERS_DOCTOR_CMD, $('tokenCopyDoctorBtn'));
+ });
+}
 $('tokenFlowBackBtn').addEventListener('click', () => {
  tokenFlowSeq++;
  tokenFlowState.active = false;
@@ -11574,9 +11876,38 @@ $('tokenFlowReauthLink').addEventListener('click', event => {
  event.preventDefault();
  location.reload();
 });
+$('tokenDialog').addEventListener('cancel', event => {
+ if (tokenDialogRequired) {
+  event.preventDefault();
+  status('tokenError', t('허브 인증이 완료될 때까지 이 창을 닫을 수 없습니다.', 'Authentication is required before closing this dialog.'), 'error');
+  if ($('tokenInput') && $('tokenForm') && !$('tokenForm').hidden) $('tokenInput').focus();
+ }
+});
+$('tokenDialog').addEventListener('keydown', event => {
+ if (event.key === 'Escape' && tokenDialogRequired) {
+  event.preventDefault();
+  event.stopPropagation();
+  status('tokenError', t('허브 인증이 완료될 때까지 이 창을 닫을 수 없습니다.', 'Authentication is required before closing this dialog.'), 'error');
+  return;
+ }
+ if (event.key === 'Tab') {
+  const dlg = $('tokenDialog');
+  const candidates = Array.from(dlg.querySelectorAll('button:not([disabled]):not([hidden]), a[href]:not([hidden]), input:not([disabled]):not([hidden]), select:not([disabled]):not([hidden]), textarea:not([disabled]):not([hidden]), [tabindex]:not([tabindex="-1"]):not([hidden])'))
+   .filter(node => !node.closest('[hidden]'));
+  if (!candidates.length) return;
+  const idx = candidates.indexOf(document.activeElement);
+  const nextIdx = nextFocusTrapIndex(idx, candidates.length, event.shiftKey);
+  if (nextIdx >= 0 && candidates[nextIdx]) {
+   event.preventDefault();
+   candidates[nextIdx].focus();
+  }
+ }
+});
 $('tokenDialog').addEventListener('close', () => {
  tokenFlowSeq++;
  tokenFlowState.active = false;
+ resetTokenInputReveal();
+ clearSavedTokenCountdown(true);
  if ($('mobilePairQrBox')) $('mobilePairQrBox').hidden = true;
  if ($('pairIncludeToken')) $('pairIncludeToken').checked = false;
  if ($('toggleMobilePairQrBtn')) $('toggleMobilePairQrBtn').setAttribute('aria-expanded', 'false');
@@ -11987,6 +12318,7 @@ function buildInstallWizardSteps(target, includeTok) {
  }
  return buildInstallWizardSteps('mcp', includeTok);
 }
+let installSnippetRevealed = false;
 function renderInstallWizard() {
  const root = $('installWizardBody');
  if (!root) return;
@@ -12010,7 +12342,26 @@ function renderInstallWizard() {
  if (installTokWrap) installTokWrap.hidden = installWizTarget === 'appbot' || installWizTarget === 'cloud';
  if ($('installIncludeTokenLabel')) $('installIncludeTokenLabel').textContent = t('토큰 자동 포함', 'Include saved token');
  const includeTok = !!($('installIncludeToken') && $('installIncludeToken').checked);
+ const showTokWarn = !(installWizTarget === 'appbot' || installWizTarget === 'cloud') && includeTok;
+ if (!showTokWarn) installSnippetRevealed = false;
+ const warnBadge = $('installTokenWarnBadge');
+ if (warnBadge) {
+  warnBadge.hidden = !showTokWarn;
+  warnBadge.textContent = t(I18N['onboarding.install.token_warn'].ko, I18N['onboarding.install.token_warn'].en);
+ }
+ const revealBtn = $('installRevealSnippetBtn');
+ if (revealBtn) {
+  revealBtn.hidden = !showTokWarn;
+  revealBtn.setAttribute('aria-pressed', String(installSnippetRevealed));
+  revealBtn.textContent = installSnippetRevealed
+   ? t(I18N['onboarding.token.hide'].ko, I18N['onboarding.token.hide'].en)
+   : t(I18N['onboarding.token.reveal'].ko, I18N['onboarding.token.reveal'].en);
+  revealBtn.setAttribute('aria-label', installSnippetRevealed
+   ? t('스니펫 토큰 숨기기', 'Hide token in preview snippet')
+   : t('스니펫 토큰 표시', 'Reveal token in preview snippet'));
+ }
  const steps = buildInstallWizardSteps(installWizTarget, includeTok);
+ const maskOpts = { maskSecret: showTokWarn && !installSnippetRevealed, secretToken: effectiveMcpToken() };
  if (installWizStep < 1) installWizStep = 1;
  if (installWizStep > steps.length) installWizStep = steps.length;
  const dots = $('installStepDots');
@@ -12041,14 +12392,14 @@ function renderInstallWizard() {
  }
  if (Array.isArray(cur.cmds) && cur.cmds.length) {
   const list = el('div', 'wiz-subcmd-list');
-  renderSubCmdCards(list, cur.cmds);
+  renderSubCmdCards(list, cur.cmds, maskOpts);
   box.append(list);
  }
  if (cur.extraDetails) {
   const det = document.createElement('details'); det.className = 'sub';
   det.append(el('summary', '', t(cur.extraDetails.summaryKo, cur.extraDetails.summaryEn)));
   const wrap = el('div', 'wiz-subcmd-list');
-  renderSubCmdCards(wrap, [{ titleKo: cur.extraDetails.titleKo || 'systemd 유닛 명령', titleEn: cur.extraDetails.titleEn || 'systemd unit commands', cmd: cur.extraDetails.cmd }]);
+  renderSubCmdCards(wrap, [{ titleKo: cur.extraDetails.titleKo || 'systemd 유닛 명령', titleEn: cur.extraDetails.titleEn || 'systemd unit commands', cmd: cur.extraDetails.cmd }], maskOpts);
   det.append(wrap);
   box.append(det);
  }
@@ -12099,6 +12450,7 @@ function renderInstallWizardIfOpen() {
 if ($('installDetails')) {
  $('installDetails').addEventListener('toggle', () => {
   if ($('installDetails').open) { ensureMcpTokenLoaded(); renderInstallWizard(); }
+  else { installSnippetRevealed = false; }
  });
 }
 for (const b of document.querySelectorAll('#installTargetTabs button[data-target], #installHermesDetails button[data-target]')) {
@@ -12109,7 +12461,14 @@ for (const b of document.querySelectorAll('#installTargetTabs button[data-target
   renderInstallWizard();
  });
 }
-if ($('installIncludeToken')) $('installIncludeToken').addEventListener('change', renderInstallWizard);
+if ($('installIncludeToken')) $('installIncludeToken').addEventListener('change', () => {
+ if (!$('installIncludeToken').checked) installSnippetRevealed = false;
+ renderInstallWizard();
+});
+if ($('installRevealSnippetBtn')) $('installRevealSnippetBtn').addEventListener('click', () => {
+ installSnippetRevealed = !installSnippetRevealed;
+ renderInstallWizard();
+});
 if ($('installPrevBtn')) $('installPrevBtn').addEventListener('click', () => { installWizStep = Math.max(1, installWizStep - 1); renderInstallWizard(); });
 if ($('installNextBtn')) $('installNextBtn').addEventListener('click', () => { installWizDone.add(installWizStep); installWizStep += 1; renderInstallWizard(); });
 
@@ -12656,9 +13015,21 @@ function applyStaticLang() {
   const pair = I18N[node.dataset.i18n];
   if (pair) node.textContent = t(pair.ko, pair.en);
  }
+ for (const node of document.querySelectorAll('[data-i18n-placeholder]')) {
+  const pair = I18N[node.dataset.i18nPlaceholder];
+  if (pair) node.placeholder = t(pair.ko, pair.en);
+ }
+ for (const node of document.querySelectorAll('[data-i18n-aria]')) {
+  const pair = I18N[node.dataset.i18nAria];
+  if (pair) node.setAttribute('aria-label', t(pair.ko, pair.en));
+ }
  const lbl = $('langLabel'), lbtn = $('langToggle');
- if (lbl) lbl.textContent = lang === 'ko' ? 'EN' : '한국어';
- if (lbtn) { lbtn.title = t('Switch UI to English', '한국어 UI로 전환'); lbtn.setAttribute('aria-label', lbtn.title); }
+ const langMeta = resolveLangToggleMeta(lang);
+ if (lbl) lbl.textContent = langMeta.label;
+ if (lbtn) { lbtn.title = langMeta.ariaLabel; lbtn.setAttribute('aria-label', langMeta.ariaLabel); }
+ if ($('tokenInput') && $('tokenInputRevealBtn')) {
+  setTokenInputVisibility($('tokenInput'), $('tokenInputRevealBtn'), $('tokenInput').type === 'text', lang);
+ }
  setTxt('#openMessengerLabel', '대화방', 'Chat');
  setTxt('#toggleBoardLabel', '현황판', 'Board');
  setTxt('#boardBackBtn', '← 토폴로지', '← Topology');
@@ -15208,7 +15579,11 @@ function renderMessengerSidebar() {
    const addBotBtn = el('button', 'empty-state-cta primary', t('+ 새 봇 연결', '+ Connect Bot'));
    addBotBtn.type = 'button';
    addBotBtn.addEventListener('click', () => { closeMessengerIfOpenForNav(); openRegisterModal('service'); });
-   acts.append(addBotBtn);
+   const guideBtn = el('button', 'empty-state-cta', t(I18N['onboarding.empty.setup_guide'].ko, I18N['onboarding.empty.setup_guide'].en));
+   guideBtn.type = 'button';
+   guideBtn.setAttribute('aria-label', t('설정 가이드 열기', 'Open Setup Guide'));
+   guideBtn.addEventListener('click', () => { closeMessengerIfOpenForNav(); if (typeof openOnboardingDialog === 'function') openOnboardingDialog(1); });
+   acts.append(addBotBtn, guideBtn);
   }
   emptyBox.append(acts);
   list.append(emptyBox);
@@ -15258,10 +15633,16 @@ function renderMessengerSidebar() {
   if (!bots.length && !q) {
    const emptyBox = el('div', 'empty-state');
    emptyBox.append(el('p','empty',t('등록된 봇이 없습니다.','No registered bots yet.')));
+   const acts = el('div', 'empty-state-acts');
    const addBtn = el('button', 'empty-state-cta primary', t('+ 새 봇 연결', '+ Connect Bot'));
    addBtn.type = 'button';
    addBtn.addEventListener('click', () => { closeMessengerIfOpenForNav(); openRegisterModal('service'); });
-   emptyBox.append(addBtn);
+   const guideBtn = el('button', 'empty-state-cta', t(I18N['onboarding.empty.setup_guide'].ko, I18N['onboarding.empty.setup_guide'].en));
+   guideBtn.type = 'button';
+   guideBtn.setAttribute('aria-label', t('설정 가이드 열기', 'Open Setup Guide'));
+   guideBtn.addEventListener('click', () => { closeMessengerIfOpenForNav(); if (typeof openOnboardingDialog === 'function') openOnboardingDialog(1); });
+   acts.append(addBtn, guideBtn);
+   emptyBox.append(acts);
    list.append(emptyBox);
   } else {
    for (const e of directItems) renderRoomRow(e);
@@ -24726,6 +25107,28 @@ function syncR5StaticLang() {
    $('onboardingDismissBtn').setAttribute('aria-label', t('시작 체크리스트 닫기', 'Dismiss onboarding checklist'));
   }
   list.replaceChildren();
+  if (computed.total > 0 && computed.completedCount >= computed.total) {
+   const doneBox = el('div', 'empty-state ob-complete-state');
+   doneBox.setAttribute('role', 'status');
+   doneBox.setAttribute('aria-live', 'polite');
+   doneBox.append(
+    el('p', 'empty', '🎉 ' + t(I18N['onboarding.checklist.all_done'].ko, I18N['onboarding.checklist.all_done'].en))
+   );
+   const acts = el('div', 'empty-state-acts');
+   const dismissCta = el('button', 'empty-state-cta primary', t('완료 · 체크리스트 닫기', 'Done · Dismiss checklist'));
+   dismissCta.id = 'onboardingCompleteDismissBtn';
+   dismissCta.type = 'button';
+   dismissCta.setAttribute('aria-label', t('모든 단계 완료 체크리스트 닫기', 'Dismiss completed onboarding checklist'));
+   dismissCta.addEventListener('click', () => {
+    writeUnifiedOnboardingDismissed(_r6Storage, true);
+    onboardingStore.dismiss();
+    renderOnboardingChecklistCard();
+   });
+   acts.append(dismissCta);
+   doneBox.append(acts);
+   list.append(doneBox);
+   return;
+  }
   for (const step of computed.steps) {
    const isDone = Boolean(step.done);
    const btn = el('button', 'ob-card-item ob-card-item-btn' + (isDone ? ' is-done' : (step.active ? ' is-active' : '')));
@@ -25262,7 +25665,10 @@ function syncR5StaticLang() {
    const liveIds = new Set(detectOnlineTemplateIds(peers()));
    const items = filterOnboardingTemplates(gsActiveCategory);
    for (const tpl of items) {
-    const card = el('article', 'gs-tpl-card');
+    const isSelected = Boolean(gsPendingTemplateId && gsPendingTemplateId === tpl.id);
+    const card = el('article', 'gs-tpl-card' + (isSelected ? ' is-selected' : ''));
+    card.dataset.tplId = tpl.id;
+    card.setAttribute('aria-pressed', String(isSelected));
     const top = el('div', 'gs-tpl-card-top');
     top.append(el('strong', 'gs-tpl-name', t(tpl.nameKo, tpl.nameEn)));
     const isOnline = liveIds.has(tpl.id);
@@ -25276,6 +25682,7 @@ function syncR5StaticLang() {
     meta.append(el('span', 'gs-head-sub', tpl.transport));
     const useBtn = el('button', 'gs-tpl-use-btn', t('템플릿 사용', 'Use template'));
     useBtn.type = 'button';
+    useBtn.setAttribute('aria-pressed', String(isSelected));
     useBtn.setAttribute('aria-label', t(tpl.nameKo + ' 템플릿 사용', 'Use ' + tpl.nameEn + ' template'));
     useBtn.addEventListener('click', () => applyOnboardingTemplate(tpl.id));
     meta.append(useBtn);
