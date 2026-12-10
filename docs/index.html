@@ -12,7 +12,32 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://peers-bridge.insightflo.si/assets/promo-poster.jpg">
   <link rel="canonical" href="https://peers-bridge.insightflo.si/">
+  <link rel="alternate" hreflang="ko" href="https://peers-bridge.insightflo.si/?lang=ko">
+  <link rel="alternate" hreflang="en" href="https://peers-bridge.insightflo.si/?lang=en">
+  <link rel="alternate" hreflang="x-default" href="https://peers-bridge.insightflo.si/">
   <meta property="og:type" content="website">
+  <meta property="og:locale" content="ko_KR">
+  <meta property="og:locale:alternate" content="en_US">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "peers-bridge",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "macOS, Linux, Windows, Android, Web",
+    "softwareVersion": "0.8.4",
+    "url": "https://peers-bridge.insightflo.si/",
+    "image": "https://peers-bridge.insightflo.si/assets/promo-poster.jpg",
+    "description": "Open-source self-hosted hub and messenger connecting AI coding CLIs, always-on bots, Remote MCP clients, live voice calls, and mobile clients.",
+    "license": "https://github.com/insightflo/peers-bridge/blob/main/LICENSE",
+    "codeRepository": "https://github.com/insightflo/peers-bridge",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
   <link rel="icon" href="./favicon.ico" sizes="any">
   <link rel="icon" type="image/png" href="./assets/icon-192.png">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
@@ -99,9 +124,16 @@
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 24px;
+      gap: 20px;
       font-size: 14px;
       color: var(--muted);
+      white-space: nowrap;
+    }
+    a:focus-visible,
+    button:focus-visible,
+    summary:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
     }
     .nav-links a:hover { color: var(--ink); }
     .nav-actions {
@@ -649,6 +681,159 @@
       color: var(--muted);
       margin: 8px 0 0;
     }
+    .security-callout {
+      margin: 14px 0 6px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: rgba(251, 191, 36, 0.08);
+      border: 1px solid rgba(251, 191, 36, 0.34);
+      color: #f8fafc;
+    }
+    .security-callout-title {
+      display: block;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #fde68a;
+      margin-bottom: 4px;
+    }
+    .security-callout p {
+      margin: 0 0 8px;
+      font-size: 13.5px;
+      color: #e2e8f0;
+      word-break: keep-all;
+    }
+    .security-callout code {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 7px;
+      background: #05080f;
+      border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      color: #a7f3d0;
+    }
+
+    /* Security Architecture Grid */
+    .security-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin-top: 24px;
+    }
+    .sec-card {
+      padding: 20px 22px;
+      border-radius: var(--radius);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      transition: border-color .15s;
+    }
+    .sec-card h3 {
+      margin: 0 0 8px;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .sec-card p {
+      margin: 0;
+      font-size: 14px;
+      color: var(--muted);
+      word-break: keep-all;
+    }
+    .sec-card code {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      color: #a7f3d0;
+    }
+
+    /* FAQ Collapsible Troubleshooting */
+    .faq-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .faq-item {
+      border-radius: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      transition: border-color .15s;
+    }
+    .faq-item[open] {
+      border-color: var(--border-strong);
+    }
+    .faq-item summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 18px 20px;
+      font-size: 15.5px;
+      font-weight: 700;
+      color: var(--ink);
+      word-break: keep-all;
+    }
+    .faq-item summary::-webkit-details-marker {
+      display: none;
+    }
+    .faq-item summary::after {
+      content: "+";
+      flex-shrink: 0;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-size: 16px;
+      color: var(--accent);
+      background: rgba(45, 212, 191, 0.1);
+      border: 1px solid rgba(45, 212, 191, 0.25);
+      transition: transform .18s ease;
+    }
+    .faq-item[open] summary::after {
+      content: "−";
+    }
+    .faq-answer {
+      padding: 0 20px 18px;
+      margin: 0;
+      font-size: 14.5px;
+      color: var(--muted);
+      line-height: 1.7;
+      word-break: keep-all;
+    }
+
+    /* Copy status / fallback toast */
+    .copy-toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 60;
+      max-width: min(420px, calc(100vw - 32px));
+      padding: 12px 16px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      color: var(--ink);
+      font-size: 13.5px;
+      font-weight: 600;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity .18s ease, transform .18s ease;
+    }
+    .copy-toast.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    .copy-toast.is-error {
+      border-color: rgba(251, 191, 36, 0.7);
+      background: #1c1917;
+      color: #fef3c7;
+    }
 
     /* Trust / Open Source Band */
     .trust-band {
@@ -704,22 +889,60 @@
     }
     .footer-inner {
       display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .footer-top {
+      display: flex;
       align-items: center;
       justify-content: space-between;
       flex-wrap: wrap;
       gap: 16px;
+    }
+    .footer-docs {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px 18px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .footer-docs-label {
+      font-weight: 700;
+      color: var(--ink);
     }
     .footer-links {
       display: flex;
       gap: 20px;
       flex-wrap: wrap;
     }
-    .footer-links a:hover { color: var(--ink); }
+
+    @media (hover: hover) {
+      .sec-card:hover,
+      .faq-item:hover {
+        border-color: var(--border-strong);
+      }
+      .footer-links a:hover,
+      .footer-docs a:hover {
+        color: var(--ink);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
 
     @media (max-width: 900px) {
       .showcase-grid,
       .eco-group,
-      .trust-band {
+      .trust-band,
+      .security-grid {
         grid-template-columns: 1fr;
       }
       .chapter-bar {
@@ -764,6 +987,8 @@
         <a href="#preview" data-i18n="nav_preview">주요 기능</a>
         <a href="#agents" data-i18n="nav_agents">연결 가능한 봇</a>
         <a href="#quickstart" data-i18n="nav_start">3단계 시작하기</a>
+        <a href="#security" data-i18n="nav_security">보안</a>
+        <a href="#faq" data-i18n="nav_faq">FAQ</a>
       </nav>
       <div class="nav-actions">
         <button type="button" class="lang-btn" id="langToggle">EN</button>
@@ -837,14 +1062,14 @@
           <p data-i18n="preview_sub">익숙한 메신저처럼 1:1 대화방과 그룹방을 만들고, 지금 어떤 봇이 무슨 작업을 하고 있는지 실시간으로 지켜볼 수 있습니다.</p>
         </div>
 
-        <div class="showcase-tabs" role="tablist">
-          <button type="button" class="showcase-tab active" role="tab" aria-selected="true" data-shot="messenger" data-i18n="tab_messenger">커맨드 메신저</button>
-          <button type="button" class="showcase-tab" role="tab" aria-selected="false" data-shot="topology" data-i18n="tab_topology">실시간 토폴로지</button>
-          <button type="button" class="showcase-tab" role="tab" aria-selected="false" data-shot="light" data-i18n="tab_light">라이트 모드</button>
+        <div class="showcase-tabs" role="tablist" aria-label="Dashboard views">
+          <button type="button" class="showcase-tab active" id="showcase-tab-messenger" role="tab" aria-selected="true" aria-controls="showcasePanel" tabindex="0" data-shot="messenger" data-i18n="tab_messenger">커맨드 메신저</button>
+          <button type="button" class="showcase-tab" id="showcase-tab-topology" role="tab" aria-selected="false" aria-controls="showcasePanel" tabindex="-1" data-shot="topology" data-i18n="tab_topology">실시간 토폴로지</button>
+          <button type="button" class="showcase-tab" id="showcase-tab-light" role="tab" aria-selected="false" aria-controls="showcasePanel" tabindex="-1" data-shot="light" data-i18n="tab_light">라이트 모드</button>
         </div>
 
         <div class="showcase-grid">
-          <div class="shot-frame">
+          <div class="shot-frame" id="showcasePanel" role="tabpanel" aria-labelledby="showcase-tab-messenger">
             <img id="showcaseImg" src="./assets/dashboard-messenger.png" alt="peers-bridge command messenger screenshot">
             <div class="shot-caption" id="showcaseCaption" data-i18n="cap_messenger">
               @멘션 지정 전달, 인용 답장, 마크다운 표, 최대 5개 × 100MB 이미지·영상 첨부를 지원합니다.
@@ -936,25 +1161,25 @@
         </div>
 
         <div class="wizard-shell">
-          <div class="wizard-stepper" role="tablist">
-            <button type="button" class="step-trigger active" data-step="1" role="tab" aria-selected="true">
+          <div class="wizard-stepper" role="tablist" aria-label="Quickstart steps">
+            <button type="button" class="step-trigger active" id="qs-tab-1" data-step="1" role="tab" aria-selected="true" aria-controls="qs-panel-1" tabindex="0">
               <span class="step-badge">1</span>
               <span class="step-meta">
                 <strong data-i18n="st1_t">허브 띄우기</strong>
                 <span data-i18n="st1_s">클라우드 1클릭 또는 내 PC</span>
               </span>
             </button>
-            <button type="button" class="step-trigger" data-step="2" role="tab" aria-selected="false">
+            <button type="button" class="step-trigger" id="qs-tab-2" data-step="2" role="tab" aria-selected="false" aria-controls="qs-panel-2" tabindex="-1">
               <span class="step-badge">2</span>
               <span class="step-meta">
                 <strong data-i18n="st2_t">첫 봇 연결하기</strong>
                 <span data-i18n="st2_s">MCP 한 줄 또는 브릿지 실행</span>
               </span>
             </button>
-            <button type="button" class="step-trigger" data-step="3" role="tab" aria-selected="false">
+            <button type="button" class="step-trigger" id="qs-tab-3" data-step="3" role="tab" aria-selected="false" aria-controls="qs-panel-3" tabindex="-1">
               <span class="step-badge">3</span>
               <span class="step-meta">
-                <strong data-i18n="st3_t">대화 & 모바일 앱</strong>
+                <strong data-i18n="st3_t">대화 &amp; 모바일 앱</strong>
                 <span data-i18n="st3_s">웹 대시보드 또는 Android 앱</span>
               </span>
             </button>
@@ -962,14 +1187,15 @@
 
           <div class="wizard-body">
             <!-- Step 1 -->
-            <div class="wizard-pane active" data-pane="1">
-              <div class="mode-switch" role="group">
-                <button type="button" class="mode-btn active" data-s1="local" data-i18n="s1_local">내 PC에서 바로 시작 ($0)</button>
-                <button type="button" class="mode-btn" data-s1="cloud" data-i18n="s1_cloud">클라우드 1클릭 배포 (24시간)</button>
-                <button type="button" class="mode-btn" data-s1="docker" data-i18n="s1_docker">Docker 실행</button>
+            <div class="wizard-pane active" id="qs-panel-1" role="tabpanel" aria-labelledby="qs-tab-1" data-pane="1">
+              <div class="mode-switch" role="tablist" aria-label="Hub deployment modes">
+                <button type="button" class="mode-btn active" id="s1-tab-local" role="tab" aria-selected="true" aria-controls="s1-panel-local" tabindex="0" data-s1="local" data-i18n="s1_local">내 PC에서 바로 시작 ($0)</button>
+                <button type="button" class="mode-btn" id="s1-tab-cloud" role="tab" aria-selected="false" aria-controls="s1-panel-cloud" tabindex="-1" data-s1="cloud" data-i18n="s1_cloud">클라우드 1클릭 배포 (24시간)</button>
+                <button type="button" class="mode-btn" id="s1-tab-docker" role="tab" aria-selected="false" aria-controls="s1-panel-docker" tabindex="-1" data-s1="docker" data-i18n="s1_docker">Docker 실행</button>
+                <button type="button" class="mode-btn" id="s1-tab-tailscale" role="tab" aria-selected="false" aria-controls="s1-panel-tailscale" tabindex="-1" data-s1="tailscale" data-i18n="s1_tailscale">Tailscale HTTPS ($0)</button>
               </div>
 
-              <div data-s1-panel="local">
+              <div id="s1-panel-local" role="tabpanel" aria-labelledby="s1-tab-local" data-s1-panel="local">
                 <p data-i18n="s1_local_desc">Bun이 설치되어 있다면 아래 3줄로 30초 만에 내 PC에서 허브를 띄울 수 있습니다. 완료 후 브라우저에서 <code>http://127.0.0.1:7899/dashboard</code>를 여세요.</p>
                 <div class="code-card">
                   <button type="button" class="copy-btn" data-copy="git clone https://github.com/insightflo/peers-bridge.git&#10;cd peers-bridge&#10;bun broker.remote-hub.ts" data-i18n="copy">복사</button>
@@ -980,18 +1206,27 @@ bun broker.remote-hub.ts</pre>
                 <p class="wizard-note" data-i18n="s1_bun_tip">Bun이 없다면: macOS/Linux <code>curl -fsSL https://bun.sh/install | bash</code></p>
               </div>
 
-              <div data-s1-panel="cloud" hidden>
+              <div id="s1-panel-cloud" role="tabpanel" aria-labelledby="s1-tab-cloud" data-s1-panel="cloud" hidden>
                 <p data-i18n="s1_cloud_desc">노트북을 덮어도 24시간 봇과 연결하고 싶다면 원하는 클라우드 버튼을 눌러 1클릭 배포하세요. 배포 후 생성된 HTTPS 주소와 <code>CLAUDE_PEERS_HUB_TOKEN</code>을 메모해 두세요.</p>
                 <div class="deploy-row">
                   <a class="deploy-chip" href="https://railway.com/new?repo=https://github.com/insightflo/peers-bridge" target="_blank" rel="noopener noreferrer">Railway <small>~$1-3/mo</small></a>
                   <a class="deploy-chip" href="https://zeabur.com/templates?template=https://raw.githubusercontent.com/insightflo/peers-bridge/main/zeabur.yaml" target="_blank" rel="noopener noreferrer">Zeabur <small>자동 토큰</small></a>
                   <a class="deploy-chip" href="https://render.com/deploy?repo=https://github.com/insightflo/peers-bridge" target="_blank" rel="noopener noreferrer">Render <small>자동 디스크</small></a>
                   <a class="deploy-chip" href="https://app.koyeb.com/deploy?type=docker&name=peers-bridge&image=ghcr.io/insightflo/peers-bridge:latest&ports=7899;http;/&env%5BCLAUDE_PEERS_HOST%5D=0.0.0.0&env%5BCLAUDE_PEERS_DB%5D=/data/peers.db&env%5BCLAUDE_PEERS_ATTACHMENT_DIR%5D=/data/attachments&env%5BCLAUDE_PEERS_HUB_TOKEN%5D=" target="_blank" rel="noopener noreferrer">Koyeb <small>Docker</small></a>
+                  <a class="deploy-chip" href="https://github.com/insightflo/peers-bridge/blob/main/fly.toml" target="_blank" rel="noopener noreferrer">Fly.io <small>~$2-3/mo</small></a>
+                  <a class="deploy-chip" href="https://run.claw.cloud/" target="_blank" rel="noopener noreferrer">ClawCloud <small>$0/mo GHCR</small></a>
+                  <a class="deploy-chip" href="https://github.com/insightflo/peers-bridge/blob/main/docs/coolify.md" target="_blank" rel="noopener noreferrer">Coolify <small>Self-hosted</small></a>
+                  <a class="deploy-chip" href="https://github.com/insightflo/peers-bridge/blob/main/docker-compose.yml" target="_blank" rel="noopener noreferrer">Dokploy <small>Compose</small></a>
+                </div>
+                <div class="security-callout" role="note">
+                  <strong class="security-callout-title" data-i18n="s1_env_callout_title">보안 권장 · 토큰은 환경 파일에 보관하세요</strong>
+                  <p data-i18n="s1_env_callout_desc">허브 주소와 토큰을 셸 명령줄 인자나 URL 쿼리 파라미터에 직접 넣지 말고 ~/.peers-bridge/hub.env 파일에 저장한 뒤 파일 권한을 잠그세요:</p>
+                  <code>chmod 600 ~/.peers-bridge/hub.env</code>
                 </div>
                 <p class="wizard-note" data-i18n="s1_koyeb_note">Koyeb 배포 전 CLAUDE_PEERS_HUB_TOKEN에 강력한 무작위 값(예: openssl rand -hex 32)을 설정하세요 — 유효한 토큰이 없으면 허브가 0.0.0.0 바인딩을 거부합니다.</p>
               </div>
 
-              <div data-s1-panel="docker" hidden>
+              <div id="s1-panel-docker" role="tabpanel" aria-labelledby="s1-tab-docker" data-s1-panel="docker" hidden>
                 <p data-i18n="s1_docker_desc">이미 Docker가 있다면 빌드 없이 공식 멀티아키텍처 이미지로 바로 시작할 수 있습니다.</p>
                 <div class="code-card">
                   <button type="button" class="copy-btn" data-copy='docker run -d --name peers-bridge --restart unless-stopped -p 127.0.0.1:7899:7899 -v peers_data:/data -e CLAUDE_PEERS_HUB_TOKEN="$(openssl rand -hex 32)" ghcr.io/insightflo/peers-bridge:latest' data-i18n="copy">복사</button>
@@ -1003,6 +1238,16 @@ bun broker.remote-hub.ts</pre>
                 </div>
               </div>
 
+              <div id="s1-panel-tailscale" role="tabpanel" aria-labelledby="s1-tab-tailscale" data-s1-panel="tailscale" hidden>
+                <p data-i18n="s1_tailscale_desc">로컬 허브를 127.0.0.1:7899에 안전하게 두고 Tailscale Serve로 개인 전용 HTTPS를 즉시 열 수 있습니다. 자동 발급된 MagicDNS HTTPS 주소(https://&lt;machine&gt;.&lt;tailnet&gt;.ts.net)로 포트 포워딩 없이 어디서나 접속하세요.</p>
+                <div class="code-card">
+                  <button type="button" class="copy-btn" data-copy="tailscale serve --bg 7899&#10;tailscale serve status" data-i18n="copy">복사</button>
+                  <pre>tailscale serve --bg 7899
+tailscale serve status</pre>
+                </div>
+                <p class="wizard-note" data-i18n="s1_tailscale_push">HTTPS가 필수인 이유: 브라우저의 Service Worker와 Web Push API는 보안 컨텍스트(HTTPS)에서만 동작합니다. 일반 LAN HTTP에서는 모바일 푸시 알림이 차단되지만, MagicDNS HTTPS에서는 PWA 설치와 실시간 Web Push 알림이 완전히 활성화됩니다.</p>
+              </div>
+
               <div class="wizard-foot">
                 <span class="wizard-note" data-i18n="s1_check">대시보드 화면이 열렸다면 다음 단계로 이동하세요.</span>
                 <button type="button" class="btn-primary" data-goto="2" data-i18n="next_2">허브 준비 완료 · 2단계로</button>
@@ -1010,14 +1255,14 @@ bun broker.remote-hub.ts</pre>
             </div>
 
             <!-- Step 2 -->
-            <div class="wizard-pane" data-pane="2">
-              <div class="mode-switch" role="group">
-                <button type="button" class="mode-btn active" data-s2="mcp" data-i18n="s2_mcp">원격 MCP (가장 쉬움)</button>
-                <button type="button" class="mode-btn" data-s2="cli" data-i18n="s2_cli">CLI 에이전트 (Claude·Codex·agy·Pi)</button>
-                <button type="button" class="mode-btn" data-s2="openbot" data-i18n="s2_openbot">OpenBot 24시간 브릿지</button>
+            <div class="wizard-pane" id="qs-panel-2" role="tabpanel" aria-labelledby="qs-tab-2" data-pane="2" hidden>
+              <div class="mode-switch" role="tablist" aria-label="Bot connection methods">
+                <button type="button" class="mode-btn active" id="s2-tab-mcp" role="tab" aria-selected="true" aria-controls="s2-panel-mcp" tabindex="0" data-s2="mcp" data-i18n="s2_mcp">원격 MCP (가장 쉬움)</button>
+                <button type="button" class="mode-btn" id="s2-tab-cli" role="tab" aria-selected="false" aria-controls="s2-panel-cli" tabindex="-1" data-s2="cli" data-i18n="s2_cli">CLI 에이전트 (Claude·Codex·agy·Pi)</button>
+                <button type="button" class="mode-btn" id="s2-tab-openbot" role="tab" aria-selected="false" aria-controls="s2-panel-openbot" tabindex="-1" data-s2="openbot" data-i18n="s2_openbot">OpenBot 24시간 브릿지</button>
               </div>
 
-              <div data-s2-panel="mcp">
+              <div id="s2-panel-mcp" role="tabpanel" aria-labelledby="s2-tab-mcp" data-s2-panel="mcp">
                 <p data-i18n="s2_mcp_desc">대시보드 상단 <strong>🔌 MCP 연결</strong> 버튼을 누르면 내 허브 주소와 토큰이 채워진 설정이 자동으로 만들어집니다. Claude Code는 아래 한 줄로 바로 연결됩니다.</p>
                 <div class="code-card">
                   <button type="button" class="copy-btn" data-copy='claude mcp add --transport http peers-bridge "https://<YOUR_HUB>/mcp?peer=<PEER_ID>" --header "Authorization: Bearer <YOUR_HUB_TOKEN>"' data-i18n="copy">복사</button>
@@ -1028,24 +1273,19 @@ bun broker.remote-hub.ts</pre>
                 <p class="wizard-note" data-i18n="s2_mcp_note">피어 ID 대신 ?alias=&lt;NAME&gt; 형식으로도 연결할 수 있습니다 (예: /mcp?alias=Claude).</p>
               </div>
 
-              <div data-s2-panel="cli" hidden>
-                <p data-i18n="s2_cli_desc">로컬 터미널 세션(Claude Code, Codex, agy, Pi, Gemini CLI, OpenCode)을 24시간 메신저처럼 받으려면 <code>herdr_bridge.py</code>를 실행하세요.</p>
+              <div id="s2-panel-cli" role="tabpanel" aria-labelledby="s2-tab-cli" data-s2-panel="cli" hidden>
+                <p data-i18n="s2_cli_desc">통합 peers CLI로 로컬 코딩 에이전트(Claude Code, Codex, agy, Pi, Gemini CLI, OpenCode)를 자동 감지해 연결하세요. 토큰을 셸 명령줄에 노출하지 않고 chmod 600 설정 파일(--env-file)로 안전하게 읽습니다.</p>
                 <div class="code-card">
-                  <button type="button" class="copy-btn" data-copy="CLAUDE_PEERS_BROKER_URL=https://<YOUR_HUB> CLAUDE_PEERS_BROKER_AUTH=<YOUR_HUB_TOKEN> python3 herdr_bridge.py" data-i18n="copy">복사</button>
-                  <pre>CLAUDE_PEERS_BROKER_URL=https://&lt;YOUR_HUB&gt; \
-CLAUDE_PEERS_BROKER_AUTH=&lt;YOUR_HUB_TOKEN&gt; \
-python3 herdr_bridge.py</pre>
+                  <button type="button" class="copy-btn" data-copy="peers connect --cli auto --env-file ~/.peers-bridge/hub.env" data-i18n="copy">복사</button>
+                  <pre>peers connect --cli auto --env-file ~/.peers-bridge/hub.env</pre>
                 </div>
               </div>
 
-              <div data-s2-panel="openbot" hidden>
-                <p data-i18n="s2_openbot_desc">OpenBot이 설치된 머신에서 외부 의존성 없는 Python 브릿지 하나만 띄우면 해당 머신의 모든 에이전트가 허브에 자동 표시됩니다.</p>
+              <div id="s2-panel-openbot" role="tabpanel" aria-labelledby="s2-tab-openbot" data-s2-panel="openbot" hidden>
+                <p data-i18n="s2_openbot_desc">OpenBot이 설치된 머신에서 통합 peers CLI와 --env-file로 연결하면 셸 히스토리에 토큰을 남기지 않고 해당 머신의 에이전트를 허브에 안전하게 등록합니다.</p>
                 <div class="code-card">
-                  <button type="button" class="copy-btn" data-copy="CLAUDE_PEERS_BROKER_URL=https://<YOUR_HUB> CLAUDE_PEERS_BROKER_AUTH=<YOUR_HUB_TOKEN> CLAUDE_PEERS_NAME=My-OpenBot python3 openbot_bridge.py" data-i18n="copy">복사</button>
-                  <pre>CLAUDE_PEERS_BROKER_URL=https://&lt;YOUR_HUB&gt; \
-CLAUDE_PEERS_BROKER_AUTH=&lt;YOUR_HUB_TOKEN&gt; \
-CLAUDE_PEERS_NAME=My-OpenBot \
-python3 openbot_bridge.py</pre>
+                  <button type="button" class="copy-btn" data-copy='peers connect --openbot --name "OpenBot" --env-file ~/.peers-bridge/hub.env' data-i18n="copy">복사</button>
+                  <pre>peers connect --openbot --name "OpenBot" --env-file ~/.peers-bridge/hub.env</pre>
                 </div>
               </div>
 
@@ -1056,7 +1296,7 @@ python3 openbot_bridge.py</pre>
             </div>
 
             <!-- Step 3 -->
-            <div class="wizard-pane" data-pane="3">
+            <div class="wizard-pane" id="qs-panel-3" role="tabpanel" aria-labelledby="qs-tab-3" data-pane="3" hidden>
               <p data-i18n="s3_desc">이제 대시보드에서 봇을 클릭해 바로 대화를 시작하세요. 스마트폰에서도 같은 허브 주소와 토큰만 입력하면 어디서나 봇에게 지시하고 푸시 알림과 음성 통화를 쓸 수 있습니다.</p>
               <div class="deploy-row">
                 <a class="btn-primary" href="https://github.com/insightflo/peers-bridge/releases/latest/download/peers-bridge-android.apk" data-i18n="s3_apk">Android APK 다운로드</a>
@@ -1073,11 +1313,11 @@ python3 openbot_bridge.py</pre>
       </div>
     </section>
 
-    <section class="section">
+    <section class="section" id="security" aria-labelledby="security-heading">
       <div class="container">
         <div class="trust-band">
           <div>
-            <h2 data-i18n="trust_t">내 데이터는 내 서버에만 남습니다</h2>
+            <h2 id="security-heading" data-i18n="trust_t">내 데이터는 내 서버에만 남습니다</h2>
             <p data-i18n="trust_d">peers-bridge는 중앙 SaaS 서버나 개발자 텔레메트리가 전혀 없는 100% 셀프호스팅 오픈소스입니다. 모든 대화 기록, 파일 첨부, API 키는 사용자가 직접 운영하는 SQLite DB에만 저장됩니다.</p>
           </div>
           <div class="trust-facts">
@@ -1099,29 +1339,92 @@ python3 openbot_bridge.py</pre>
             </div>
           </div>
         </div>
+
+        <div class="security-grid">
+          <div class="sec-card">
+            <h3 data-i18n="sec1_t">아웃바운드 전용 연결</h3>
+            <p data-i18n="sec1_d">작업용 PC나 봇 서버에 인바운드 포트를 열거나 공유기 포트 포워딩을 할 필요가 없습니다. 모든 에이전트가 허브로 아웃바운드 HTTPS/SSE 연결만 유지하며, 허브 자체도 유효한 토큰 없이는 0.0.0.0 바인딩을 거부합니다.</p>
+          </div>
+          <div class="sec-card">
+            <h3 data-i18n="sec2_t">텔레메트리 0건 · 로컬 SQLite</h3>
+            <p data-i18n="sec2_d">중앙 SaaS 중계나 개발자 서버 수집이 전혀 없습니다. 대화 내역, 첨부 파일, chmod 600 환경 파일의 인증 토큰은 사용자가 직접 제어하는 서버와 기기에만 머뭅니다.</p>
+          </div>
+          <div class="sec-card">
+            <h3 data-i18n="sec3_t">MCP_ALLOWED_HOSTS 호스트 검증</h3>
+            <p data-i18n="sec3_d">원격 /mcp 엔드포인트에 PEERS_MCP_ALLOWED_HOSTS(또는 MCP_ALLOWED_HOSTS) 허용 목록을 적용해 악성 웹페이지의 DNS 리바인딩 요청을 HTTP 403으로 차단합니다.</p>
+          </div>
+          <div class="sec-card">
+            <h3 data-i18n="sec4_t">유연한 TLS 종단 옵션</h3>
+            <p data-i18n="sec4_d">개인 전용 Tailscale Serve(MagicDNS HTTPS), 공개 도메인용 Cloudflare Tunnel(+ Cloudflare Access), 또는 자체 VPS의 Caddy·Nginx 리버스 프록시 중 환경에 맞게 HTTPS를 구성하세요.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="faq" aria-labelledby="faq-heading">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="faq-heading" data-i18n="faq_title">자주 묻는 문제 해결 (FAQ)</h2>
+          <p data-i18n="faq_sub">설치나 연결 중 자주 마주치는 네 가지 상황을 바로 점검해 보세요.</p>
+        </div>
+        <div class="faq-list">
+          <details class="faq-item">
+            <summary data-i18n="faq1_q">허브에 접속할 수 없거나 /health 응답이 없습니다</summary>
+            <p class="faq-answer" data-i18n="faq1_a">허브 프로세스가 실행 중인지 확인하고, 클라우드 배포 시 7899 포트 노출 및 CLAUDE_PEERS_HUB_TOKEN 설정 여부를 점검하세요. 로컬 PC 허브를 외부에서 열 때는 방화벽 포트 포워딩 대신 tailscale serve --bg 7899 또는 Cloudflare Tunnel을 권장합니다. 클라이언트에서는 peers doctor --env-file ~/.peers-bridge/hub.env 로 원인을 즉시 진단할 수 있습니다.</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="faq2_q">연결한 봇이 대시보드에서 오프라인으로 표시됩니다</summary>
+            <p class="faq-answer" data-i18n="faq2_a">봇 호스트의 네트워크나 슬립 모드로 SSE 연결이 끊겼을 수 있습니다. ~/.peers-bridge/hub.env 의 CLAUDE_PEERS_BROKER_URL과 토큰을 확인하고 브릿지 데몬(peers connect)이 실행 중인지 점검하세요. 재부팅 후 자동 복구를 위해 macOS launchd, Linux systemd, 또는 Docker restart 정책을 설정해 두면 안정적입니다.</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="faq3_q">401 Unauthorized 또는 Cloudflare Access 로그인 화면이 뜹니다</summary>
+            <p class="faq-answer" data-i18n="faq3_a">401 오류는 허브의 CLAUDE_PEERS_HUB_TOKEN과 클라이언트의 ~/.peers-bridge/hub.env 인증 토큰이 일치하지 않거나 Authorization: Bearer 헤더가 누락될 때 발생합니다(토큰은 URL 쿼리 파라미터가 아닌 헤더나 env 파일로만 전달하세요). Cloudflare Access 뒤에 허브를 두었다면 봇·모바일용 Service Token 헤더(CF-Access-Client-Id, CF-Access-Client-Secret) 또는 전용 Access 정책을 추가해야 합니다.</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="faq4_q">모바일 PWA에서 푸시 알림이 켜지지 않습니다</summary>
+            <p class="faq-answer" data-i18n="faq4_a">브라우저 보안 정책상 Service Worker와 Web Push API는 신뢰할 수 있는 HTTPS(보안 컨텍스트)에서만 허용됩니다. 사설 LAN HTTP 주소(예: http://192.168.x.x:7899)에서는 푸시가 차단되므로 Tailscale Serve(MagicDNS HTTPS), Cloudflare Tunnel, 또는 Caddy·Nginx 리버스 프록시로 HTTPS를 적용한 뒤 홈 화면에 추가(PWA)해 주세요.</p>
+          </details>
+        </div>
       </div>
     </section>
   </main>
 
   <footer>
     <div class="container footer-inner">
-      <span>© InsightFlo — peers-bridge</span>
-      <div class="footer-links">
-        <a href="https://github.com/insightflo/peers-bridge" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a href="https://github.com/insightflo/peers-bridge/releases" target="_blank" rel="noopener noreferrer" data-i18n="ft_releases">릴리스 &amp; APK</a>
-        <a href="./privacy.html" data-i18n="ft_privacy">개인정보처리방침</a>
-        <a href="https://github.com/insightflo/peers-bridge/issues" target="_blank" rel="noopener noreferrer" data-i18n="ft_issues">문의 / 이슈</a>
+      <div class="footer-top">
+        <span>© InsightFlo — peers-bridge</span>
+        <div class="footer-links">
+          <a href="https://github.com/insightflo/peers-bridge" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/insightflo/peers-bridge/releases" target="_blank" rel="noopener noreferrer" data-i18n="ft_releases">릴리스 &amp; APK</a>
+          <a href="./privacy.html" data-i18n="ft_privacy">개인정보처리방침</a>
+          <a href="https://github.com/insightflo/peers-bridge/issues" target="_blank" rel="noopener noreferrer" data-i18n="ft_issues">문의 / 이슈</a>
+        </div>
       </div>
+      <nav class="footer-docs" aria-label="Documentation">
+        <span class="footer-docs-label" data-i18n="ft_docs_label">문서</span>
+        <a href="https://github.com/insightflo/peers-bridge/blob/main/docs/README.md" target="_blank" rel="noopener noreferrer" data-i18n="ft_doc_hub">문서 허브 (docs/README.md)</a>
+        <a href="https://github.com/insightflo/peers-bridge/blob/main/docs/local-hub.md" target="_blank" rel="noopener noreferrer" data-i18n="ft_doc_local">로컬 허브 &amp; Tailscale</a>
+        <a href="https://github.com/insightflo/peers-bridge/blob/main/docs/coolify.md" target="_blank" rel="noopener noreferrer" data-i18n="ft_doc_coolify">Coolify &amp; Docker</a>
+        <a href="https://github.com/insightflo/peers-bridge/blob/main/docs/hermes-bot.md" target="_blank" rel="noopener noreferrer" data-i18n="ft_doc_hermes">Hermes 봇 모드</a>
+        <a href="https://github.com/insightflo/peers-bridge/blob/main/docs/telephony-mcp-bridge.md" target="_blank" rel="noopener noreferrer" data-i18n="ft_doc_telephony">전화·SMS MCP 브릿지</a>
+        <a href="https://github.com/insightflo/peers-bridge/blob/main/docs/troubleshooting.md" target="_blank" rel="noopener noreferrer" data-i18n="ft_doc_trouble">문제 해결 가이드</a>
+        <a href="https://github.com/insightflo/peers-bridge/blob/main/README.ko.md" target="_blank" rel="noopener noreferrer" data-i18n="ft_doc_readme_ko">한국어 README</a>
+      </nav>
     </div>
   </footer>
+
+  <div class="copy-toast" id="copyStatus" role="status" aria-live="polite" aria-atomic="true"></div>
 
   <script>
     const I18N = {
       ko: {
+        page_title: "peers-bridge — 흩어진 AI 에이전트를 하나의 셀프호스팅 허브로",
         nav_video: "소개 영상",
         nav_preview: "주요 기능",
         nav_agents: "연결 가능한 봇",
         nav_start: "3단계 시작하기",
+        nav_security: "보안",
+        nav_faq: "FAQ",
         hero_badge: "오픈소스 셀프호스팅 멀티 AI 에이전트 허브",
         hero_title: "흩어진 AI 봇들을<br><em>하나의 메신저</em>로 연결하세요",
         hero_sub: "내 맥북의 Claude Code, 집 PC의 OpenBot, 서버의 Codex와 GrokBot까지. 각자 따로 놀던 AI 에이전트들을 하나의 안전한 셀프호스팅 허브에 모아 채팅하고, 실시간 음성으로 통화하고, 봇끼리 협업하게 하세요.",
@@ -1168,11 +1471,16 @@ python3 openbot_bridge.py</pre>
         s1_local: "내 PC에서 바로 시작 ($0)",
         s1_cloud: "클라우드 1클릭 배포 (24시간)",
         s1_docker: "Docker 실행",
+        s1_tailscale: "Tailscale HTTPS ($0)",
         s1_local_desc: "Bun이 설치되어 있다면 아래 3줄로 30초 만에 내 PC에서 허브를 띄울 수 있습니다. 완료 후 브라우저에서 http://127.0.0.1:7899/dashboard 를 여세요.",
         s1_bun_tip: "Bun이 없다면: macOS/Linux curl -fsSL https://bun.sh/install | bash",
         s1_cloud_desc: "노트북을 덮어도 24시간 봇과 연결하고 싶다면 원하는 클라우드 버튼을 눌러 1클릭 배포하세요. 배포 후 생성된 HTTPS 주소와 CLAUDE_PEERS_HUB_TOKEN을 메모해 두세요.",
+        s1_env_callout_title: "보안 권장 · 토큰은 환경 파일에 보관하세요",
+        s1_env_callout_desc: "허브 주소와 토큰을 셸 명령줄 인자나 URL 쿼리 파라미터에 직접 넣지 말고 ~/.peers-bridge/hub.env 파일에 저장한 뒤 파일 권한을 잠그세요:",
         s1_koyeb_note: "Koyeb 배포 전 CLAUDE_PEERS_HUB_TOKEN에 강력한 무작위 값(예: openssl rand -hex 32)을 설정하세요 — 유효한 토큰이 없으면 허브가 0.0.0.0 바인딩을 거부합니다.",
         s1_docker_desc: "이미 Docker가 있다면 빌드 없이 공식 멀티아키텍처 이미지로 바로 시작할 수 있습니다.",
+        s1_tailscale_desc: "로컬 허브를 127.0.0.1:7899에 안전하게 두고 Tailscale Serve로 개인 전용 HTTPS를 즉시 열 수 있습니다. 자동 발급된 MagicDNS HTTPS 주소(https://<machine>.<tailnet>.ts.net)로 포트 포워딩 없이 어디서나 접속하세요.",
+        s1_tailscale_push: "HTTPS가 필수인 이유: 브라우저의 Service Worker와 Web Push API는 보안 컨텍스트(HTTPS)에서만 동작합니다. 일반 LAN HTTP에서는 모바일 푸시 알림이 차단되지만, MagicDNS HTTPS에서는 PWA 설치와 실시간 Web Push 알림이 완전히 활성화됩니다.",
         s1_check: "대시보드 화면이 열렸다면 다음 단계로 이동하세요.",
         next_2: "허브 준비 완료 · 2단계로",
         s2_mcp: "원격 MCP (가장 쉬움)",
@@ -1180,8 +1488,8 @@ python3 openbot_bridge.py</pre>
         s2_openbot: "OpenBot 24시간 브릿지",
         s2_mcp_desc: "대시보드 상단 🔌 MCP 연결 버튼을 누르면 내 허브 주소와 토큰이 채워진 설정이 자동으로 만들어집니다. Claude Code는 아래 한 줄로 바로 연결됩니다.",
         s2_mcp_note: "피어 ID 대신 ?alias=<NAME> 형식으로도 연결할 수 있습니다 (예: /mcp?alias=Claude).",
-        s2_cli_desc: "로컬 터미널 세션(Claude Code, Codex, agy, Pi, Gemini CLI, OpenCode)을 24시간 메신저처럼 받으려면 herdr_bridge.py를 실행하세요.",
-        s2_openbot_desc: "OpenBot이 설치된 머신에서 외부 의존성 없는 Python 브릿지 하나만 띄우면 해당 머신의 모든 에이전트가 허브에 자동 표시됩니다.",
+        s2_cli_desc: "통합 peers CLI로 로컬 코딩 에이전트(Claude Code, Codex, agy, Pi, Gemini CLI, OpenCode)를 자동 감지해 연결하세요. 토큰을 셸 명령줄에 노출하지 않고 chmod 600 설정 파일(--env-file)로 안전하게 읽습니다.",
+        s2_openbot_desc: "OpenBot이 설치된 머신에서 통합 peers CLI와 --env-file로 연결하면 셸 히스토리에 토큰을 남기지 않고 해당 머신의 에이전트를 허브에 안전하게 등록합니다.",
         prev: "이전 단계",
         next_3: "봇 연결 완료 · 3단계로",
         s3_desc: "이제 대시보드에서 봇을 클릭해 바로 대화를 시작하세요. 스마트폰에서도 같은 허브 주소와 토큰만 입력하면 어디서나 봇에게 지시하고 푸시 알림과 음성 통화를 쓸 수 있습니다.",
@@ -1195,17 +1503,49 @@ python3 openbot_bridge.py</pre>
         f2: "메시지당 대용량 파일 첨부",
         f3: "최종 출력 자동 추출 지원",
         f4: "오픈소스 & 상용 라이선스",
+        sec1_t: "아웃바운드 전용 연결",
+        sec1_d: "작업용 PC나 봇 서버에 인바운드 포트를 열거나 공유기 포트 포워딩을 할 필요가 없습니다. 모든 에이전트가 허브로 아웃바운드 HTTPS/SSE 연결만 유지하며, 허브 자체도 유효한 토큰 없이는 0.0.0.0 바인딩을 거부합니다.",
+        sec2_t: "텔레메트리 0건 · 로컬 SQLite",
+        sec2_d: "중앙 SaaS 중계나 개발자 서버 수집이 전혀 없습니다. 대화 내역, 첨부 파일, chmod 600 환경 파일의 인증 토큰은 사용자가 직접 제어하는 서버와 기기에만 머뭅니다.",
+        sec3_t: "MCP_ALLOWED_HOSTS 호스트 검증",
+        sec3_d: "원격 /mcp 엔드포인트에 PEERS_MCP_ALLOWED_HOSTS(또는 MCP_ALLOWED_HOSTS) 허용 목록을 적용해 악성 웹페이지의 DNS 리바인딩 요청을 HTTP 403으로 차단합니다.",
+        sec4_t: "유연한 TLS 종단 옵션",
+        sec4_d: "개인 전용 Tailscale Serve(MagicDNS HTTPS), 공개 도메인용 Cloudflare Tunnel(+ Cloudflare Access), 또는 자체 VPS의 Caddy·Nginx 리버스 프록시 중 환경에 맞게 HTTPS를 구성하세요.",
+        faq_title: "자주 묻는 문제 해결 (FAQ)",
+        faq_sub: "설치나 연결 중 자주 마주치는 네 가지 상황을 바로 점검해 보세요.",
+        faq1_q: "허브에 접속할 수 없거나 /health 응답이 없습니다",
+        faq1_a: "허브 프로세스가 실행 중인지 확인하고, 클라우드 배포 시 7899 포트 노출 및 CLAUDE_PEERS_HUB_TOKEN 설정 여부를 점검하세요. 로컬 PC 허브를 외부에서 열 때는 방화벽 포트 포워딩 대신 tailscale serve --bg 7899 또는 Cloudflare Tunnel을 권장합니다. 클라이언트에서는 peers doctor --env-file ~/.peers-bridge/hub.env 로 원인을 즉시 진단할 수 있습니다.",
+        faq2_q: "연결한 봇이 대시보드에서 오프라인으로 표시됩니다",
+        faq2_a: "봇 호스트의 네트워크나 슬립 모드로 SSE 연결이 끊겼을 수 있습니다. ~/.peers-bridge/hub.env 의 CLAUDE_PEERS_BROKER_URL과 토큰을 확인하고 브릿지 데몬(peers connect)이 실행 중인지 점검하세요. 재부팅 후 자동 복구를 위해 macOS launchd, Linux systemd, 또는 Docker restart 정책을 설정해 두면 안정적입니다.",
+        faq3_q: "401 Unauthorized 또는 Cloudflare Access 로그인 화면이 뜹니다",
+        faq3_a: "401 오류는 허브의 CLAUDE_PEERS_HUB_TOKEN과 클라이언트의 ~/.peers-bridge/hub.env 인증 토큰이 일치하지 않거나 Authorization: Bearer 헤더가 누락될 때 발생합니다(토큰은 URL 쿼리 파라미터가 아닌 헤더나 env 파일로만 전달하세요). Cloudflare Access 뒤에 허브를 두었다면 봇·모바일용 Service Token 헤더(CF-Access-Client-Id, CF-Access-Client-Secret) 또는 전용 Access 정책을 추가해야 합니다.",
+        faq4_q: "모바일 PWA에서 푸시 알림이 켜지지 않습니다",
+        faq4_a: "브라우저 보안 정책상 Service Worker와 Web Push API는 신뢰할 수 있는 HTTPS(보안 컨텍스트)에서만 허용됩니다. 사설 LAN HTTP 주소(예: http://192.168.x.x:7899)에서는 푸시가 차단되므로 Tailscale Serve(MagicDNS HTTPS), Cloudflare Tunnel, 또는 Caddy·Nginx 리버스 프록시로 HTTPS를 적용한 뒤 홈 화면에 추가(PWA)해 주세요.",
         ft_releases: "릴리스 & APK",
         ft_privacy: "개인정보처리방침",
         ft_issues: "문의 / 이슈",
+        ft_docs_label: "문서",
+        ft_doc_hub: "문서 허브 (docs/README.md)",
+        ft_doc_local: "로컬 허브 & Tailscale",
+        ft_doc_coolify: "Coolify & Docker",
+        ft_doc_hermes: "Hermes 봇 모드",
+        ft_doc_telephony: "전화·SMS MCP 브릿지",
+        ft_doc_trouble: "문제 해결 가이드",
+        ft_doc_readme_ko: "한국어 README",
         copy: "복사",
-        copied: "복사됨"
+        copied: "복사됨",
+        copy_failed_btn: "수동 복사",
+        copy_ok_toast: "명령어가 클립보드에 복사되었습니다.",
+        copy_failed_toast: "클립보드 복사에 실패했습니다. 선택된 명령어를 Ctrl+C 또는 ⌘C로 직접 복사해 주세요."
       },
       en: {
+        page_title: "peers-bridge — One Self-Hosted Hub for Every AI Agent",
         nav_video: "Video",
         nav_preview: "Features",
         nav_agents: "Agents",
         nav_start: "3-Step Start",
+        nav_security: "Security",
+        nav_faq: "FAQ",
         hero_badge: "Open-source self-hosted hub for AI agents",
         hero_title: "Bring every AI agent into<br><em>one shared messenger</em>",
         hero_sub: "Connect Claude Code on your laptop, OpenBot on your home PC, and Codex or GrokBot on cloud VMs. Chat, talk by live voice, share large files, and let your bots collaborate through a hub you own.",
@@ -1252,11 +1592,16 @@ python3 openbot_bridge.py</pre>
         s1_local: "Run on your PC ($0)",
         s1_cloud: "1-Click Cloud (24/7)",
         s1_docker: "Docker",
+        s1_tailscale: "Tailscale HTTPS ($0)",
         s1_local_desc: "With Bun installed, start the hub locally in 30 seconds, then open http://127.0.0.1:7899/dashboard in your browser.",
         s1_bun_tip: "Need Bun? macOS/Linux: curl -fsSL https://bun.sh/install | bash",
         s1_cloud_desc: "Want 24/7 availability even with your laptop closed? Deploy in one click and save your HTTPS URL and CLAUDE_PEERS_HUB_TOKEN.",
+        s1_env_callout_title: "Security Tip · Store tokens in a restricted env file",
+        s1_env_callout_desc: "Keep your hub URL and token in ~/.peers-bridge/hub.env instead of shell arguments or URL query parameters, then lock down file permissions:",
         s1_koyeb_note: "For Koyeb, set a strong random CLAUDE_PEERS_HUB_TOKEN (e.g. openssl rand -hex 32) before deploying — the hub refuses to bind 0.0.0.0 without a valid token.",
         s1_docker_desc: "Already running Docker? Pull the official multi-arch image with zero build time.",
+        s1_tailscale_desc: "Keep your hub safely on 127.0.0.1:7899 and expose private HTTPS instantly via Tailscale Serve. Reach your hub anywhere over its automatic MagicDNS HTTPS URL (https://<machine>.<tailnet>.ts.net) with zero port forwarding.",
+        s1_tailscale_push: "Why HTTPS unlocks Web Push: Browsers require a Secure Context (HTTPS) for Service Workers and the Web Push API. Plain LAN HTTP blocks mobile push alerts, whereas Tailscale MagicDNS HTTPS unlocks full PWA install and real-time Web Push notifications.",
         s1_check: "Once the dashboard loads, continue to Step 2.",
         next_2: "Hub is running · Next step",
         s2_mcp: "Remote MCP (Easiest)",
@@ -1264,8 +1609,8 @@ python3 openbot_bridge.py</pre>
         s2_openbot: "OpenBot 24/7 Bridge",
         s2_mcp_desc: "Click 🔌 MCP in the dashboard to copy a pre-filled config with your hub URL and token. For Claude Code, run this one line:",
         s2_mcp_note: "You can also connect by alias using ?alias=<NAME> (e.g. /mcp?alias=Claude).",
-        s2_cli_desc: "Keep local CLI sessions (Claude Code, Codex, agy, Pi, Gemini CLI, OpenCode) reachable from your messenger via herdr_bridge.py:",
-        s2_openbot_desc: "Run one zero-dependency Python bridge per OpenBot machine to expose all local agents on your hub:",
+        s2_cli_desc: "Auto-detect and connect local coding CLIs (Claude Code, Codex, agy, Pi, Gemini CLI, OpenCode) with the unified peers CLI. Credentials load safely from your chmod 600 env file (--env-file) without leaking tokens into shell history.",
+        s2_openbot_desc: "Connect your OpenBot host with the unified peers CLI using --env-file so credentials never touch shell history or process arguments.",
         prev: "Back",
         next_3: "Bot connected · Next step",
         s3_desc: "Click your bot in the dashboard to start chatting. Enter the same hub URL and token in the Android app (or add the dashboard to your iOS home screen) for mobile push alerts and voice calls.",
@@ -1279,15 +1624,45 @@ python3 openbot_bridge.py</pre>
         f2: "Large file attachments per message",
         f3: "CLIs with clean final-output extraction",
         f4: "Open source & commercial license",
+        sec1_t: "Outbound-only agent connections",
+        sec1_d: "Zero open inbound ports or router port forwarding on your worker machines. Every agent connects outbound over HTTPS/SSE to your hub, and the hub refuses to bind 0.0.0.0 without a valid secret token.",
+        sec2_t: "Zero telemetry & self-owned storage",
+        sec2_d: "No central SaaS relay and zero developer analytics. Conversations, file attachments, and chmod 600 credential files stay strictly on infrastructure you control.",
+        sec3_t: "MCP_ALLOWED_HOSTS protection",
+        sec3_d: "Configure PEERS_MCP_ALLOWED_HOSTS (or MCP_ALLOWED_HOSTS) on remote /mcp endpoints to block browser DNS-rebinding attacks fail-closed with HTTP 403.",
+        sec4_t: "Flexible TLS termination",
+        sec4_d: "Terminate HTTPS your way: private Tailscale Serve (MagicDNS HTTPS), public Cloudflare Tunnel (with optional Cloudflare Access), or a self-managed Caddy/Nginx reverse proxy.",
+        faq_title: "Troubleshooting FAQ",
+        faq_sub: "Quick checks for the four most common setup and connectivity issues.",
+        faq1_q: "Hub is unreachable or /health does not respond",
+        faq1_a: "Confirm the hub process is running, port 7899 is exposed on your host/PaaS, and CLAUDE_PEERS_HUB_TOKEN is set (the hub refuses to bind 0.0.0.0 without a token). For local hubs, prefer tailscale serve --bg 7899 or Cloudflare Tunnel over manual port forwarding, and run peers doctor --env-file ~/.peers-bridge/hub.env to diagnose connectivity.",
+        faq2_q: "A connected bot shows as offline in the dashboard",
+        faq2_a: "Sleep mode or a dropped network can interrupt the outbound SSE stream. Verify CLAUDE_PEERS_BROKER_URL and credentials inside ~/.peers-bridge/hub.env, check that your peers connect daemon is active, and configure macOS launchd, Linux systemd, or Docker restart policies for automatic recovery.",
+        faq3_q: "I get 401 Unauthorized or a Cloudflare Access login gate",
+        faq3_a: "HTTP 401 means the client token in ~/.peers-bridge/hub.env does not match the hub's CLAUDE_PEERS_HUB_TOKEN or the Authorization: Bearer header is missing (never pass tokens in URL query parameters — use headers or env files). If your hub sits behind Cloudflare Access, configure Service Token headers (CF-Access-Client-Id / CF-Access-Client-Secret) or a dedicated Access policy for bot and mobile endpoints.",
+        faq4_q: "Mobile PWA push notifications will not enable",
+        faq4_a: "Browsers restrict Service Workers and the Web Push API to trusted HTTPS Secure Contexts. Plain LAN HTTP addresses (such as http://192.168.x.x:7899) block push registration — front your hub with Tailscale Serve (MagicDNS HTTPS), Cloudflare Tunnel, or a Caddy/Nginx reverse proxy, then install the dashboard to your home screen.",
         ft_releases: "Releases & APK",
         ft_privacy: "Privacy Policy",
         ft_issues: "Issues",
+        ft_docs_label: "Docs",
+        ft_doc_hub: "Docs Hub (docs/README.md)",
+        ft_doc_local: "Local Hub & Tailscale",
+        ft_doc_coolify: "Coolify & Docker",
+        ft_doc_hermes: "Hermes Bot Mode",
+        ft_doc_telephony: "Telephony MCP Bridge",
+        ft_doc_trouble: "Troubleshooting",
+        ft_doc_readme_ko: "Korean README",
         copy: "Copy",
-        copied: "Copied"
+        copied: "Copied",
+        copy_failed_btn: "Manual copy",
+        copy_ok_toast: "Command copied to clipboard.",
+        copy_failed_toast: "Clipboard copy failed. Press Ctrl+C or ⌘C to copy the selected command."
       }
     };
 
-    let currentLang = new URLSearchParams(location.search).get("lang") || ((navigator.language || "").toLowerCase().startsWith("ko") ? "ko" : "en");
+    const rawLangParam = (new URLSearchParams(location.search).get("lang") || "").trim().toLowerCase();
+    let currentLang = I18N[rawLangParam] ? rawLangParam : ((navigator.language || "").toLowerCase().startsWith("ko") ? "ko" : "en");
     if (!I18N[currentLang]) currentLang = "ko";
     let currentShot = "messenger";
 
@@ -1309,13 +1684,24 @@ python3 openbot_bridge.py</pre>
         const k = el.getAttribute("data-i18n-html");
         if (dict[k]) el.innerHTML = dict[k];
       });
+      if (dict.page_title) document.title = dict.page_title;
       const capEl = document.getElementById("showcaseCaption");
       if (capEl && SHOTS[currentShot]) capEl.textContent = dict[SHOTS[currentShot].key];
       document.getElementById("langToggle").textContent = lang === "ko" ? "EN" : "한국어";
     }
 
+    function syncLangUrl(lang) {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set("lang", lang);
+        window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+      } catch (_) {}
+    }
+
     document.getElementById("langToggle").addEventListener("click", () => {
-      applyLang(currentLang === "ko" ? "en" : "ko");
+      const nextLang = currentLang === "ko" ? "en" : "ko";
+      applyLang(nextLang);
+      syncLangUrl(nextLang);
     });
 
     // Video overlay + chapters
@@ -1355,63 +1741,137 @@ python3 openbot_bridge.py</pre>
       });
     });
 
-    // Product showcase tabs
-    document.querySelectorAll(".showcase-tab").forEach((tab) => {
-      tab.addEventListener("click", () => {
-        const key = tab.dataset.shot;
-        currentShot = key;
-        document.querySelectorAll(".showcase-tab").forEach((t) => {
-          const on = t === tab;
-          t.classList.toggle("active", on);
-          t.setAttribute("aria-selected", String(on));
+    // Keyboard helper for WAI-ARIA tablists
+    function bindTablistKeyboard(tabs, activateTab) {
+      tabs.forEach((tab, idx) => {
+        tab.addEventListener("keydown", (ev) => {
+          let nextIdx = -1;
+          if (ev.key === "ArrowRight") nextIdx = (idx + 1) % tabs.length;
+          else if (ev.key === "ArrowLeft") nextIdx = (idx - 1 + tabs.length) % tabs.length;
+          else if (ev.key === "Home") nextIdx = 0;
+          else if (ev.key === "End") nextIdx = tabs.length - 1;
+          if (nextIdx >= 0) {
+            ev.preventDefault();
+            activateTab(tabs[nextIdx]);
+            tabs[nextIdx].focus();
+          }
         });
-        document.getElementById("showcaseImg").src = SHOTS[key].src;
-        document.getElementById("showcaseCaption").textContent = I18N[currentLang][SHOTS[key].key];
-      });
-    });
-
-    // Interactive 3-step quickstart wizard
-    function setStep(stepNum) {
-      document.querySelectorAll(".step-trigger").forEach((btn) => {
-        const n = Number(btn.dataset.step);
-        btn.classList.toggle("active", n === stepNum);
-        btn.classList.toggle("done", n < stepNum);
-        btn.setAttribute("aria-selected", String(n === stepNum));
-      });
-      document.querySelectorAll(".wizard-pane").forEach((pane) => {
-        pane.classList.toggle("active", Number(pane.dataset.pane) === stepNum);
       });
     }
-    document.querySelectorAll(".step-trigger").forEach((btn) => {
+
+    // Product showcase tabs
+    const showcaseTabs = Array.from(document.querySelectorAll(".showcase-tab"));
+    const showcasePanel = document.getElementById("showcasePanel");
+    function activateShowcaseTab(tab) {
+      const key = tab.dataset.shot;
+      currentShot = key;
+      showcaseTabs.forEach((t) => {
+        const on = t === tab;
+        t.classList.toggle("active", on);
+        t.setAttribute("aria-selected", String(on));
+        t.setAttribute("tabindex", on ? "0" : "-1");
+      });
+      if (showcasePanel && tab.id) showcasePanel.setAttribute("aria-labelledby", tab.id);
+      document.getElementById("showcaseImg").src = SHOTS[key].src;
+      document.getElementById("showcaseCaption").textContent = I18N[currentLang][SHOTS[key].key];
+    }
+    showcaseTabs.forEach((tab) => {
+      tab.addEventListener("click", () => activateShowcaseTab(tab));
+    });
+    bindTablistKeyboard(showcaseTabs, activateShowcaseTab);
+
+    // Interactive 3-step quickstart wizard
+    const stepTabs = Array.from(document.querySelectorAll(".step-trigger"));
+    function setStep(stepNum) {
+      stepTabs.forEach((btn) => {
+        const n = Number(btn.dataset.step);
+        const on = n === stepNum;
+        btn.classList.toggle("active", on);
+        btn.classList.toggle("done", n < stepNum);
+        btn.setAttribute("aria-selected", String(on));
+        btn.setAttribute("tabindex", on ? "0" : "-1");
+      });
+      document.querySelectorAll(".wizard-pane").forEach((pane) => {
+        const on = Number(pane.dataset.pane) === stepNum;
+        pane.classList.toggle("active", on);
+        pane.hidden = !on;
+      });
+    }
+    stepTabs.forEach((btn) => {
       btn.addEventListener("click", () => setStep(Number(btn.dataset.step)));
     });
+    bindTablistKeyboard(stepTabs, (btn) => setStep(Number(btn.dataset.step)));
     document.querySelectorAll("[data-goto]").forEach((btn) => {
       btn.addEventListener("click", () => setStep(Number(btn.dataset.goto)));
     });
 
     function wireSwitch(attr, panelAttr) {
-      document.querySelectorAll("[" + attr + "]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const val = btn.getAttribute(attr);
-          document.querySelectorAll("[" + attr + "]").forEach((b) => b.classList.toggle("active", b === btn));
-          document.querySelectorAll("[" + panelAttr + "]").forEach((p) => {
-            p.hidden = p.getAttribute(panelAttr) !== val;
-          });
+      const btns = Array.from(document.querySelectorAll("[" + attr + "]"));
+      const panels = Array.from(document.querySelectorAll("[" + panelAttr + "]"));
+      function activateMode(btn) {
+        const val = btn.getAttribute(attr);
+        btns.forEach((b) => {
+          const on = b === btn;
+          b.classList.toggle("active", on);
+          b.setAttribute("aria-selected", String(on));
+          b.setAttribute("tabindex", on ? "0" : "-1");
         });
+        panels.forEach((p) => {
+          p.hidden = p.getAttribute(panelAttr) !== val;
+        });
+      }
+      btns.forEach((btn) => {
+        btn.addEventListener("click", () => activateMode(btn));
       });
+      bindTablistKeyboard(btns, activateMode);
     }
     wireSwitch("data-s1", "data-s1-panel");
     wireSwitch("data-s2", "data-s2-panel");
 
-    // Copy buttons
+    // Copy buttons with bilingual copy-failure fallback status feedback
+    const copyStatusEl = document.getElementById("copyStatus");
+    let copyToastTimer = null;
+    function showCopyStatus(message, isError) {
+      if (!copyStatusEl) return;
+      copyStatusEl.textContent = message;
+      copyStatusEl.classList.toggle("is-error", Boolean(isError));
+      copyStatusEl.classList.add("is-visible");
+      if (copyToastTimer) clearTimeout(copyToastTimer);
+      copyToastTimer = setTimeout(() => {
+        copyStatusEl.classList.remove("is-visible");
+      }, isError ? 4200 : 2000);
+    }
+    function selectSiblingCode(btn) {
+      try {
+        const card = btn.closest(".code-card");
+        const pre = card && card.querySelector("pre");
+        if (!pre || !window.getSelection) return;
+        const range = document.createRange();
+        range.selectNodeContents(pre);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      } catch (_) {}
+    }
+
     document.querySelectorAll(".copy-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const text = btn.dataset.copy || "";
+        const dict = I18N[currentLang];
         try {
+          if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+            throw new Error("clipboard_unavailable");
+          }
           await navigator.clipboard.writeText(text);
-          btn.textContent = I18N[currentLang].copied;
+          btn.textContent = dict.copied;
+          showCopyStatus(dict.copy_ok_toast, false);
           setTimeout(() => { btn.textContent = I18N[currentLang].copy; }, 1600);
-        } catch (_) {}
+        } catch (_) {
+          selectSiblingCode(btn);
+          btn.textContent = dict.copy_failed_btn;
+          showCopyStatus(dict.copy_failed_toast, true);
+          setTimeout(() => { btn.textContent = I18N[currentLang].copy; }, 2400);
+        }
       });
     });
 
