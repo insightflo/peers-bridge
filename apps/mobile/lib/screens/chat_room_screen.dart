@@ -436,7 +436,6 @@ class _SlashMacro {
 class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final _textCtrl = TextEditingController();
   final _textFocus = FocusNode();
-  final Object _composerTapRegionGroupId = Object();
   final _scrollCtrl = ScrollController();
   final _searchCtrl = TextEditingController();
   final _searchFocusNode = FocusNode();
@@ -8114,8 +8113,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 pendingOutgoing: pendingOutgoing,
               ),
             if (mentionCandidates.isNotEmpty)
-              TapRegion(
-                groupId: _composerTapRegionGroupId,
+              TextFieldTapRegion(
                 child: Container(
                   key: const ValueKey('chat-mention-menu'),
                 constraints: const BoxConstraints(maxHeight: 168),
@@ -8180,8 +8178,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
               ),
             if (showSlashPopup)
-              TapRegion(
-                groupId: _composerTapRegionGroupId,
+              TextFieldTapRegion(
                 child: Container(
                   key: const ValueKey('chat-slash-menu'),
                 constraints: const BoxConstraints(maxHeight: 240),
@@ -8436,8 +8433,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
               ),
             if (_replyTo != null)
-              TapRegion(
-                groupId: _composerTapRegionGroupId,
+              TextFieldTapRegion(
                 child: Container(
                   decoration: BoxDecoration(
                     color: isDark ? AppColors.darkCard : cs.surface,
@@ -8474,8 +8470,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   ),
                 ),
               ),
-            TapRegion(
-              groupId: _composerTapRegionGroupId,
+            TextFieldTapRegion(
               child: SafeArea(
                 top: false,
                 child: Container(
@@ -8612,7 +8607,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           child: TextField(
                             controller: _textCtrl,
                             focusNode: _textFocus,
-                            groupId: _composerTapRegionGroupId,
                             onTapOutside: (_) => _textFocus.unfocus(),
                             minLines: 1,
                             maxLines: 4,
