@@ -140,11 +140,20 @@ class DashboardTelephonyUiTest(unittest.TestCase):
             "telephonyCloseBtn",
             "telephonySaveBtn",
         ]
+        lang_start = DASHBOARD.index("function applyStaticLang()")
+        lang_end = DASHBOARD.index("function applyTheme(", lang_start)
+        lang_block = DASHBOARD[lang_start:lang_end]
         for element_id in expected_language_keys:
             with self.subTest(element_id=element_id):
-                self.assertIn(f"setTxt('#{element_id}'", DASHBOARD)
-        self.assertIn("setPh('telephonyAllowedNumbers'", DASHBOARD)
-        self.assertIn("renderTelephonyIfOpen()", DASHBOARD)
+                direct = f"setTxt('#{element_id}'"
+                kub_lbl = f"setTxt('#{element_id} .kub-lbl'"
+                self.assertTrue(
+                    direct in lang_block or kub_lbl in lang_block,
+                    f"Missing static language wiring in applyStaticLang() for #{element_id} "
+                    f"(expected {direct!r} or {kub_lbl!r})",
+                )
+        self.assertIn("setPh('telephonyAllowedNumbers'", lang_block)
+        self.assertIn("renderTelephonyIfOpen()", lang_block)
 
 
 if __name__ == "__main__":

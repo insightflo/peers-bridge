@@ -84,16 +84,98 @@ def _contrast(fg: tuple[int, int, int], bg: tuple[int, int, int]) -> float:
     return (hi + 0.05) / (lo + 0.05)
 
 
-def _extract_css_decl(html: str, selector: str, prop: str) -> str:
-    pattern = re.compile(re.escape(selector) + r"\s*\{([^}]+)\}")
+def _extract_css_vars(html: str, theme: str = "dark") -> dict[str, str]:
+    """Extract CSS custom properties from :root (dark) and :root[data-theme="light"] (light, falling back to :root)."""
+
+    def _collect(selector: str) -> dict[str, str]:
+        pattern = re.compile(r"(?:^|[}\n;])\s*" + re.escape(selector) + r"\s*\{([^}]+)\}")
+        matches = list(pattern.finditer(html))
+        if not matches:
+            raise AssertionError(f"CSS rule not found for theme root selector {selector!r}")
+        found: dict[str, str] = {}
+        for m in matches:
+            for decl in re.finditer(r"(--[a-zA-Z0-9_-]+)\s*:\s*([^;}]+)", m.group(1)):
+                found[decl.group(1).strip()] = decl.group(2).strip()
+        return found
+
+    vars_map = _collect(":root")
+    if theme == "light":
+        vars_map.update(_collect(':root[data-theme="light"]'))
+    elif theme != "dark":
+        raise AssertionError(f"Unsupported theme {theme!r}")
+    return vars_map
+
+
+def _find_matching_paren(text: str, open_idx: int) -> int:
+    depth = 0
+    for idx in range(open_idx, len(text)):
+        ch = text[idx]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return idx
+    raise AssertionError(f"Unclosed '(' in CSS expression: {text!r}")
+
+
+def _split_var_args(inner: str) -> tuple[str, str | None]:
+    depth = 0
+    for idx, ch in enumerate(inner):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            return inner[:idx].strip(), inner[idx + 1 :].strip()
+    return inner.strip(), None
+
+
+def _resolve_css_var(value: str, css_vars: dict[str, str], _seen: frozenset[str] = frozenset()) -> str:
+    """Recursively resolve CSS var(--token[, fallback]) expressions; fail loudly on unresolved or cyclic vars."""
+    out = value.strip()
+    while True:
+        start = out.find("var(")
+        if start == -1:
+            return out
+        open_idx = start + 3
+        close_idx = _find_matching_paren(out, open_idx)
+        inner = out[open_idx + 1 : close_idx]
+        token, fallback = _split_var_args(inner)
+        if not re.fullmatch(r"--[a-zA-Z0-9_-]+", token):
+            raise AssertionError(f"Invalid CSS custom property {token!r} in {value!r}")
+        if token in _seen:
+            raise AssertionError(f"Circular CSS custom property reference: {token!r}")
+        if token in css_vars:
+            replacement = _resolve_css_var(css_vars[token], css_vars, _seen | {token})
+        elif fallback is not None:
+            if not fallback:
+                raise AssertionError(f"Empty fallback for unresolved CSS variable {token!r} in {value!r}")
+            replacement = _resolve_css_var(fallback, css_vars, _seen | {token})
+        else:
+            raise AssertionError(f"Unresolved CSS variable {token!r} in {value!r}")
+        out = out[:start] + replacement + out[close_idx + 1 :]
+
+
+def _extract_css_decl(html: str, selector: str, prop: str, *, theme: str | None = None) -> str:
+    # Anchor selector start after start-of-string, '}', newline, or ';' so dark selectors
+    # never match ':root[data-theme="light"] <selector>' or unrelated descendant rules.
+    pattern = re.compile(r"(?:^|[}\n;])\s*" + re.escape(selector) + r"\s*\{([^}]+)\}")
     matches = list(pattern.finditer(html))
     if not matches:
         raise AssertionError(f"CSS rule not found for selector {selector!r}")
+    raw: str | None = None
     for m in reversed(matches):
         decl = re.search(rf"(?:^|;)\s*{re.escape(prop)}\s*:\s*([^;}}]+)", m.group(1))
         if decl:
-            return decl.group(1).strip()
-    raise AssertionError(f"Property {prop!r} not found in selector {selector!r}")
+            raw = decl.group(1).strip()
+            break
+    if raw is None:
+        raise AssertionError(f"Property {prop!r} not found in selector {selector!r}")
+    if "var(" in raw:
+        resolved_theme = theme or ("light" if ':root[data-theme="light"]' in selector else "dark")
+        return _resolve_css_var(raw, _extract_css_vars(html, resolved_theme))
+    return raw
 
 
 class _TopActionsParser(HTMLParser):
@@ -326,6 +408,46 @@ class DashboardHeaderFocusTests(unittest.TestCase):
                 bg = _parse_hex(_extract_css_decl(self.html, sel, bg_p))
                 ratio = _contrast(fg, bg)
                 self.assertGreaterEqual(ratio, 4.5, f"{sel} contrast {ratio:.2f}:1 < 4.5:1")
+
+        # Kubai popover card overrides (var(--ktm-tools-muted) / var(--text) over var(--kub-pop-bg)) in dark & light
+        self.assertEqual(
+            _extract_css_decl(self.html, ".more-tools-menu.kub-pop-card .mtm-title", "background"),
+            "transparent",
+        )
+        for theme in ("dark", "light"):
+            with self.subTest(kubai_theme=theme, element=".more-tools-menu.kub-pop-card .mtm-title"):
+                fg = _parse_hex(
+                    _extract_css_decl(self.html, ".more-tools-menu.kub-pop-card .mtm-title", "color", theme=theme)
+                )
+                bg = _parse_hex(
+                    _extract_css_decl(self.html, ".more-tools-menu.kub-pop-card", "background", theme=theme)
+                )
+                ratio = _contrast(fg, bg)
+                self.assertGreaterEqual(
+                    ratio, 4.5, f"{theme} .more-tools-menu.kub-pop-card .mtm-title contrast {ratio:.2f}:1 < 4.5:1"
+                )
+            with self.subTest(kubai_theme=theme, element=".kub-pop-card"):
+                fg = _parse_hex(_extract_css_decl(self.html, ".kub-pop-card", "color", theme=theme))
+                bg = _parse_hex(
+                    _extract_css_decl(self.html, ".more-tools-menu.kub-pop-card", "background", theme=theme)
+                )
+                ratio = _contrast(fg, bg)
+                self.assertGreaterEqual(ratio, 4.5, f"{theme} .kub-pop-card contrast {ratio:.2f}:1 < 4.5:1")
+
+    def test_css_var_resolver_handles_recursion_fallbacks_and_fails_loudly(self) -> None:
+        sample_css = (
+            ":root{--base:#112233;--alias:var(--base);--only-root:#aabbcc;--loop-a:var(--loop-b);--loop-b:var(--loop-a)}\n"
+            ':root[data-theme="light"]{--base:#ddeeff}\n'
+            ".sample{color:var(--alias);background:var(--missing, var(--only-root, #000000))}\n"
+        )
+        self.assertEqual(_extract_css_decl(sample_css, ".sample", "color", theme="dark"), "#112233")
+        self.assertEqual(_extract_css_decl(sample_css, ".sample", "color", theme="light"), "#ddeeff")
+        self.assertEqual(_extract_css_decl(sample_css, ".sample", "background", theme="light"), "#aabbcc")
+        self.assertEqual(_resolve_css_var("var(--nope, #123456)", {}), "#123456")
+        with self.assertRaises(AssertionError):
+            _resolve_css_var("var(--unresolved-token)", _extract_css_vars(sample_css, "dark"))
+        with self.assertRaises(AssertionError):
+            _resolve_css_var("var(--loop-a)", _extract_css_vars(sample_css, "dark"))
 
 
 if __name__ == "__main__":
