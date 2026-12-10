@@ -98,6 +98,8 @@ func TestDynamicOpenBotHostRegistrationServedDispatchAndEnvelope(t *testing.T) {
 	var heartbeatPayloads []map[string]any
 	posts := map[string]post{}
 	postNotify := make(chan post, 4)
+	sendPayloads := map[int64]map[string]any{}
+	sendNotify := make(chan map[string]any, 4)
 	var pollCount int32
 
 	openbotTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -159,6 +161,17 @@ func TestDynamicOpenBotHostRegistrationServedDispatchAndEnvelope(t *testing.T) {
 			}
 		case "/attachments/att1":
 			fmt.Fprint(w, "data")
+		case "/send-message":
+			b, _ := io.ReadAll(r.Body)
+			var payload map[string]any
+			_ = json.Unmarshal(b, &payload)
+			mu.Lock()
+			if id, ok := payload["reply_to_id"].(float64); ok {
+				sendPayloads[int64(id)] = payload
+			}
+			mu.Unlock()
+			sendNotify <- payload
+			fmt.Fprint(w, `{"ok":true,"id":900}`)
 		case "/mark-message-delivered", "/activity", "/unregister":
 			fmt.Fprint(w, `{"ok":true}`)
 		case "/events":
@@ -180,12 +193,17 @@ func TestDynamicOpenBotHostRegistrationServedDispatchAndEnvelope(t *testing.T) {
 		done <- RunDynamicOpenBotHost(ctx, hc, ob, 20*time.Millisecond, 20*time.Millisecond, HostHooks{})
 	}()
 
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 2; i++ {
 		select {
 		case <-postNotify:
 		case <-time.After(4 * time.Second):
 			t.Fatal("timed out waiting for dynamic host OpenBot deliveries")
 		}
+	}
+	select {
+	case <-sendNotify:
+	case <-time.After(4 * time.Second):
+		t.Fatal("timed out waiting for unknown-target error reply")
 	}
 	cancel()
 	select {
@@ -242,12 +260,19 @@ func TestDynamicOpenBotHostRegistrationServedDispatchAndEnvelope(t *testing.T) {
 	if hostPost.agent != "agent-a" || !strings.Contains(hostPost.text, "self_alias: OpenBot-Mac") || !strings.Contains(hostPost.text, "host task") {
 		t.Fatalf("host fallback delivery=%+v text=%s", hostPost, hostPost.text)
 	}
-	unknownPost, ok := posts["unknown"]
-	if !ok {
-		t.Fatalf("no unknown-target fallback delivery posts=%v", posts)
+	if unknownPost, exists := posts["unknown"]; exists {
+		t.Fatalf("unknown target was misrouted to OpenBot: %+v", unknownPost)
 	}
-	if unknownPost.agent != "agent-a" || !strings.Contains(unknownPost.text, "self_alias: OpenBot-Mac") || !strings.Contains(unknownPost.text, "unknown task") {
-		t.Fatalf("unknown-target fallback delivery=%+v text=%s", unknownPost, unknownPost.text)
+	errorPayload, ok := sendPayloads[103]
+	if !ok {
+		t.Fatalf("no unknown-target error reply sends=%v", sendPayloads)
+	}
+	if errorPayload["to_id"] != "human-1" || errorPayload["room_id"] != "room-1" {
+		t.Fatalf("unknown-target error reply payload=%v", errorPayload)
+	}
+	errorText, _ := errorPayload["text"].(string)
+	if !strings.HasPrefix(errorText, "OpenBot 대상 에이전트를 찾을 수 없습니다:") || !strings.Contains(errorText, "child-unknown") {
+		t.Fatalf("unknown-target error reply text=%q", errorText)
 	}
 }
 

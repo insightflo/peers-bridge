@@ -30,12 +30,15 @@ type OpenBotApiError struct {
 
 func (e *OpenBotApiError) Error() string { return e.Message }
 
+var ErrBridgeRestartRequested = errors.New("bridge restart requested")
+
 type OpenBotClient struct {
 	CLIPath, NodeBin, AutomationDir, Transport string
 	APIURL, APIToken                           string
 	HTTP                                       *http.Client
 	LastDeliveryID, LastDeliveryError          string
 	mu                                         sync.Mutex
+	automationDirPinned                        bool
 }
 
 func DefaultAutomationDir() string {
@@ -131,8 +134,12 @@ func NewOpenBotClient(cliPath, nodeBin, automationDir, transport string) *OpenBo
 	if nodeBin == "" {
 		nodeBin = "node"
 	}
+	automationDirPinned := strings.TrimSpace(automationDir) != ""
 	if automationDir == "" {
-		automationDir = os.Getenv("OPENBOT_AUTOMATION_DIR")
+		if envDir := os.Getenv("OPENBOT_AUTOMATION_DIR"); envDir != "" {
+			automationDir = envDir
+			automationDirPinned = true
+		}
 	}
 	if automationDir == "" {
 		automationDir = DefaultAutomationDir()
@@ -144,7 +151,7 @@ func NewOpenBotClient(cliPath, nodeBin, automationDir, transport string) *OpenBo
 	if transport != "api" && transport != "cli" && transport != "auto" {
 		transport = "auto"
 	}
-	c := &OpenBotClient{CLIPath: cliPath, NodeBin: nodeBin, AutomationDir: automationDir, Transport: transport, HTTP: &http.Client{Timeout: 20 * time.Second}}
+	c := &OpenBotClient{CLIPath: cliPath, NodeBin: nodeBin, AutomationDir: automationDir, Transport: transport, HTTP: &http.Client{Timeout: 20 * time.Second}, automationDirPinned: automationDirPinned}
 	c.APIURL = strings.TrimSpace(os.Getenv("OPENBOT_API_URL"))
 	c.APIToken = strings.TrimSpace(os.Getenv("OPENBOT_API_TOKEN"))
 	return c
@@ -152,7 +159,7 @@ func NewOpenBotClient(cliPath, nodeBin, automationDir, transport string) *OpenBo
 
 const defaultOpenBotAPIURL = "http://127.0.0.1:18789"
 
-func (o *OpenBotClient) companionToken() string {
+func (o *OpenBotClient) companionTokenLocked() string {
 	if token := strings.TrimSpace(o.APIToken); token != "" {
 		return token
 	}
@@ -162,8 +169,16 @@ func (o *OpenBotClient) companionToken() string {
 	return ""
 }
 
+func (o *OpenBotClient) companionToken() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.companionTokenLocked()
+}
+
 func (o *OpenBotClient) connection() (string, string, error) {
-	token := o.companionToken()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	token := o.companionTokenLocked()
 	if explicit := strings.TrimSpace(o.APIURL); explicit != "" {
 		return strings.TrimRight(explicit, "/"), token, nil
 	}
@@ -175,8 +190,36 @@ func (o *OpenBotClient) connection() (string, string, error) {
 	return defaultOpenBotAPIURL, token, nil
 }
 
+func (o *OpenBotClient) automationDirSnapshot() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.AutomationDir
+}
+
+func (o *OpenBotClient) ReprobeAutomationDir() string {
+	if o == nil {
+		return ""
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if envDir := strings.TrimSpace(os.Getenv("OPENBOT_AUTOMATION_DIR")); envDir != "" {
+		o.AutomationDir = envDir
+		o.automationDirPinned = true
+		return o.AutomationDir
+	}
+	if o.automationDirPinned {
+		return o.AutomationDir
+	}
+	if candidate := DefaultAutomationDir(); strings.TrimSpace(candidate) != "" {
+		o.AutomationDir = candidate
+	}
+	return o.AutomationDir
+}
+
 func (o *OpenBotClient) Clone() *OpenBotClient {
-	return &OpenBotClient{CLIPath: o.CLIPath, NodeBin: o.NodeBin, AutomationDir: o.AutomationDir, Transport: o.Transport, APIURL: o.APIURL, APIToken: o.APIToken, HTTP: o.HTTP}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return &OpenBotClient{CLIPath: o.CLIPath, NodeBin: o.NodeBin, AutomationDir: o.AutomationDir, Transport: o.Transport, APIURL: o.APIURL, APIToken: o.APIToken, HTTP: o.HTTP, automationDirPinned: o.automationDirPinned}
 }
 
 func (o *OpenBotClient) LastError() string {
@@ -536,6 +579,19 @@ func findAgentInList(agents []map[string]string, ref string) (map[string]string,
 	return nil, fmt.Errorf("OpenBot agent %q not found", ref)
 }
 
+func shouldReplyError(m hub.Message, selfID string) bool {
+	fromID := strings.TrimSpace(m.FromID)
+	if fromID == "" || fromID == strings.TrimSpace(selfID) {
+		return false
+	}
+	for _, prefix := range []string{"OpenBot 대상 에이전트를 찾을 수 없습니다", "OpenBot 전달에 실패했습니다"} {
+		if strings.HasPrefix(strings.TrimSpace(m.Text), prefix) {
+			return false
+		}
+	}
+	return true
+}
+
 func terminalDeliveryStatus(status string) bool {
 	switch strings.ToLower(strings.TrimSpace(status)) {
 	case "completed", "complete", "done", "succeeded", "success", "failed", "failure", "error", "cancelled", "canceled":
@@ -586,6 +642,7 @@ func (a *OpenBotAgent) waitForDelivery(ctx context.Context, agentID string) (str
 }
 
 func (a *OpenBotAgent) HandleMessages(ctx context.Context, msgs []hub.Message) error {
+	var firstErr error
 	for _, m := range msgs {
 		_, _ = a.Hub.SetActivity(ctx, "working", "OpenBot agent로 전달중")
 		agentRef := a.AgentRef
@@ -593,18 +650,28 @@ func (a *OpenBotAgent) HandleMessages(ctx context.Context, msgs []hub.Message) e
 		if listErr == nil {
 			if agent, err := findAgentInList(agents, agentRef); err == nil {
 				agentRef = agent["id"]
-			} else if a.AgentRef != "" {
+			} else {
+				if firstErr == nil {
+					firstErr = err
+				}
+				if shouldReplyError(m, a.Hub.PeerID()) {
+					_, _ = a.Hub.SendMessage(ctx, m.FromID, "OpenBot 대상 에이전트를 찾을 수 없습니다: "+err.Error(), m.RoomID, m.ID, false, nil)
+				}
 				_, _ = a.Hub.SetActivity(ctx, "idle", "")
-				return err
+				continue
 			}
 		}
 		prompt := FormatOpenBotPeerPrompt(m, a.Alias)
 		agentID, err := a.Client.Send(ctx, agentRef, prompt, fmt.Sprintf("peers-%d", m.ID))
 		if err != nil {
+			if isOpenBotBackendFailure(err) {
+				a.Hub.SetBackendHealth("degraded", err.Error())
+			}
 			_, _ = a.Hub.SendMessage(ctx, m.FromID, "OpenBot 전달에 실패했습니다: "+err.Error(), m.RoomID, m.ID, false, nil)
 			_, _ = a.Hub.SetActivity(ctx, "idle", "")
 			continue
 		}
+		a.Hub.SetBackendHealth("ok", "")
 		_, _ = a.Hub.SetActivity(ctx, "waiting", "OpenBot 응답 대기중")
 		status, waitErr := a.waitForDelivery(ctx, agentID)
 		if waitErr != nil {
@@ -618,7 +685,7 @@ func (a *OpenBotAgent) HandleMessages(ctx context.Context, msgs []hub.Message) e
 		}
 		_, _ = a.Hub.SetActivity(ctx, "idle", "")
 	}
-	return nil
+	return firstErr
 }
 
 type openBotAgentInfo struct {
@@ -635,30 +702,33 @@ type DynamicOpenBotHost struct {
 	Alias  string
 	Logger func(string)
 
-	AgentsRefreshInterval time.Duration
-	RoutineStatePath      string
-	ReportRoutines        bool
-	ReportQuietRoutines   bool
-	RoutineMaxChars       int
+	AgentsRefreshInterval      time.Duration
+	AgentsFailureRetryCooldown time.Duration
+	RoutineStatePath           string
+	ReportRoutines             bool
+	ReportQuietRoutines        bool
+	RoutineMaxChars            int
 
-	mu                      sync.RWMutex
-	agents                  []openBotAgentInfo
-	served                  map[string]hub.ServedPeer
-	lastAgentsRefresh       time.Time
-	routineMu               sync.Mutex
-	routineStateInitialized bool
-	reportedRoutineOrder    []string
-	reportedRoutineSet      map[string]bool
+	mu                       sync.RWMutex
+	agents                   []openBotAgentInfo
+	served                   map[string]hub.ServedPeer
+	lastAgentsRefresh        time.Time
+	lastAgentsRefreshAttempt time.Time
+	routineMu                sync.Mutex
+	routineStateInitialized  bool
+	reportedRoutineOrder     []string
+	reportedRoutineSet       map[string]bool
 }
 
 func NewDynamicOpenBotHost(hc *hub.Client, client *OpenBotClient, alias string) *DynamicOpenBotHost {
 	return &DynamicOpenBotHost{
 		Hub: hc, Client: client, Alias: alias, served: map[string]hub.ServedPeer{}, Logger: func(string) {},
-		AgentsRefreshInterval: openBotAgentsRefreshInterval(),
-		ReportRoutines:        config.ParseBoolEnv("OPENBOT_REPORT_ROUTINES", true),
-		ReportQuietRoutines:   config.ParseBoolEnv("OPENBOT_REPORT_QUIET_ROUTINES", false),
-		RoutineMaxChars:       defaultRoutineMaxChars,
-		reportedRoutineSet:    map[string]bool{},
+		AgentsRefreshInterval:      openBotAgentsRefreshInterval(),
+		AgentsFailureRetryCooldown: 15 * time.Second,
+		ReportRoutines:             config.ParseBoolEnv("OPENBOT_REPORT_ROUTINES", true),
+		ReportQuietRoutines:        config.ParseBoolEnv("OPENBOT_REPORT_QUIET_ROUTINES", false),
+		RoutineMaxChars:            defaultRoutineMaxChars,
+		reportedRoutineSet:         map[string]bool{},
 	}
 }
 
@@ -711,29 +781,71 @@ func (h *DynamicOpenBotHost) refreshAgentsDue(ctx context.Context) error {
 	if interval <= 0 {
 		interval = 300 * time.Second
 	}
+	retryCooldown := h.AgentsFailureRetryCooldown
+	if retryCooldown <= 0 {
+		retryCooldown = 15 * time.Second
+	}
+	now := time.Now()
 	h.mu.RLock()
 	last := h.lastAgentsRefresh
+	lastAttempt := h.lastAgentsRefreshAttempt
 	h.mu.RUnlock()
-	if !last.IsZero() && time.Since(last) < interval {
+	if !last.IsZero() && now.Sub(last) < interval {
+		return nil
+	}
+	if !lastAttempt.IsZero() && lastAttempt.After(last) && now.Sub(lastAttempt) < retryCooldown {
 		return nil
 	}
 	return h.RefreshAgents(ctx)
 }
 
 func (h *DynamicOpenBotHost) RefreshAgents(ctx context.Context) error {
-	h.mu.Lock()
-	h.lastAgentsRefresh = time.Now()
-	h.mu.Unlock()
+	if h.Client == nil {
+		err := errors.New("OpenBot client is not configured")
+		h.mu.Lock()
+		h.lastAgentsRefreshAttempt = time.Now()
+		h.mu.Unlock()
+		if h.Hub != nil {
+			h.Hub.SetBackendHealth("degraded", err.Error())
+		}
+		return err
+	}
 	raw, err := h.Client.ListAgents(ctx)
 	if err != nil {
+		h.Client.ReprobeAutomationDir()
+		h.mu.Lock()
+		h.lastAgentsRefreshAttempt = time.Now()
+		h.mu.Unlock()
+		if h.Hub != nil {
+			h.Hub.SetBackendHealth("degraded", err.Error())
+		}
 		return err
 	}
 	infos, specs := openBotAgentInfos(raw)
 	h.mu.Lock()
 	h.agents = infos
+	h.lastAgentsRefresh = time.Now()
+	h.lastAgentsRefreshAttempt = time.Time{}
 	h.mu.Unlock()
-	h.Hub.SetAgents(specs)
+	if h.Hub != nil {
+		h.Hub.SetAgents(specs)
+		if len(infos) == 0 {
+			h.Hub.SetBackendHealth("degraded", "no OpenBot agents available")
+		} else {
+			h.Hub.SetBackendHealth("ok", "")
+		}
+	}
 	return nil
+}
+
+func (h *DynamicOpenBotHost) ForceProbe(ctx context.Context) error {
+	h.mu.Lock()
+	h.lastAgentsRefreshAttempt = time.Time{}
+	h.mu.Unlock()
+	if h.Client != nil {
+		h.Client.ReprobeAutomationDir()
+	}
+	return h.RefreshAgents(ctx)
 }
 
 func (h *DynamicOpenBotHost) UpdateServed(peers []hub.ServedPeer) {
@@ -812,8 +924,28 @@ func (h *DynamicOpenBotHost) resolveTarget(ctx context.Context, m hub.Message) (
 			return target, nil
 		}
 	}
-	h.log(fmt.Sprintf("message targets unknown OpenBot child peer %q; falling back to first agent", toID))
-	return h.firstAgentTarget()
+	if h.Client != nil {
+		if err := h.ForceProbe(ctx); err == nil {
+			if err := h.refreshServed(ctx); err == nil {
+				if target, ok := h.servedTargetLocked(toID); ok {
+					return target, nil
+				}
+			}
+		}
+	}
+	return openBotTarget{}, fmt.Errorf("OpenBot child peer %q is not served by this host", toID)
+}
+
+func isOpenBotBackendFailure(err error) bool {
+	if err == nil {
+		return false
+	}
+	var apiErr *OpenBotApiError
+	if errors.As(err, &apiErr) && apiErr.Stale {
+		return true
+	}
+	lower := strings.ToLower(err.Error())
+	return strings.Contains(lower, "unreachable") || strings.Contains(lower, "connection refused") || strings.Contains(lower, "no such host") || strings.Contains(lower, "stale")
 }
 
 func (h *DynamicOpenBotHost) HandleMessages(ctx context.Context, msgs []hub.Message) error {
@@ -825,16 +957,28 @@ func (h *DynamicOpenBotHost) HandleMessages(ctx context.Context, msgs []hub.Mess
 				firstErr = err
 			}
 			h.log(err.Error())
+			selfID := ""
+			if h.Hub != nil {
+				selfID = h.Hub.PeerID()
+			}
+			if shouldReplyError(m, selfID) {
+				_, _ = h.Hub.SendMessage(ctx, m.FromID, "OpenBot 대상 에이전트를 찾을 수 없습니다: "+err.Error(), m.RoomID, m.ID, false, nil)
+			}
 			continue
 		}
 		_, _ = h.Hub.SetActivity(ctx, "working", "OpenBot agent로 전달중")
 		prompt := FormatOpenBotPeerPrompt(m, target.SelfAlias)
 		_, err = h.Client.Send(ctx, target.AgentRef, prompt, fmt.Sprintf("peers-%d", m.ID))
 		if err != nil {
+			if isOpenBotBackendFailure(err) {
+				h.Hub.SetBackendHealth("degraded", err.Error())
+			}
 			_, _ = h.Hub.SendMessage(ctx, m.FromID, "OpenBot 전달에 실패했습니다: "+err.Error(), m.RoomID, m.ID, false, nil)
 			if firstErr == nil {
 				firstErr = err
 			}
+		} else {
+			h.Hub.SetBackendHealth("ok", "")
 		}
 		_, _ = h.Hub.SetActivity(ctx, "idle", "")
 	}
@@ -868,7 +1012,23 @@ func RunDynamicOpenBotHost(ctx context.Context, base *hub.Client, clientTemplate
 	if hooks.WireDaemon != nil {
 		hooks.WireDaemon(host, d)
 	}
-	return runDynamicOpenBotDaemon(ctx, d, dyn)
+	runCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	d.ReconnectRequest = func(mode string) {
+		if mode == "restart" {
+			dyn.log("[openbot-bridge] restart requested by hub; exiting for service manager restart")
+			d.SetSkipUnregisterOnExit(true)
+			cancel(ErrBridgeRestartRequested)
+			return
+		}
+		if err := dyn.ForceProbe(runCtx); err != nil {
+			dyn.log("OpenBot probe refresh failed: " + err.Error())
+		}
+		if err := dynamicOpenBotHeartbeat(runCtx, d, dyn); err != nil && runCtx.Err() == nil {
+			dyn.log("OpenBot probe heartbeat failed: " + err.Error())
+		}
+	}
+	return runDynamicOpenBotDaemon(runCtx, d, dyn)
 }
 
 func dynamicOpenBotHeartbeat(ctx context.Context, d *Daemon, dyn *DynamicOpenBotHost) error {
@@ -888,17 +1048,30 @@ func dynamicOpenBotHeartbeat(ctx context.Context, d *Daemon, dyn *DynamicOpenBot
 		if hb.UpdateRequested && d.UpdateRequest != nil {
 			d.UpdateRequest()
 		}
+		if hb.ReconnectRequested {
+			d.handleReconnect(hb.ReconnectSeq, hb.ReconnectMode, hb.ReconnectRequestedAt)
+		}
 	}
 	return nil
 }
 
 func pollDynamicRoutineResults(ctx context.Context, dyn *DynamicOpenBotHost) {
-	if dyn == nil || dyn.Client == nil || !openBotRoutineDBExists(dyn.Client.AutomationDir) {
+	if dyn == nil || dyn.Client == nil || !openBotRoutineDBExists(dyn.Client.automationDirSnapshot()) {
 		return
 	}
-	if sent := dyn.PollRoutineResults(ctx); sent > 0 {
+	dyn.Client.mu.Lock()
+	sent := dyn.PollRoutineResults(ctx)
+	dyn.Client.mu.Unlock()
+	if sent > 0 {
 		dyn.log(fmt.Sprintf("proactively reported %d OpenBot routine result(s)", sent))
 	}
+}
+
+func dynamicOpenBotDaemonExitErr(ctx context.Context) error {
+	if errors.Is(context.Cause(ctx), ErrBridgeRestartRequested) {
+		return ErrBridgeRestartRequested
+	}
+	return nil
 }
 
 func runDynamicOpenBotDaemon(ctx context.Context, d *Daemon, dyn *DynamicOpenBotHost) error {
@@ -914,7 +1087,9 @@ func runDynamicOpenBotDaemon(ctx context.Context, d *Daemon, dyn *DynamicOpenBot
 		cancel()
 		wg.Wait()
 		d.setActiveSSE(nil)
-		_, _ = d.Hub.Unregister(context.Background(), d.Hub.PeerID())
+		if !d.shouldSkipUnregisterOnExit() {
+			_, _ = d.Hub.Unregister(context.Background(), d.Hub.PeerID())
+		}
 	}()
 
 	wg.Add(1)
@@ -967,11 +1142,11 @@ func runDynamicOpenBotDaemon(ctx context.Context, d *Daemon, dyn *DynamicOpenBot
 	pollDynamicRoutineResults(runCtx, dyn)
 	for {
 		if runCtx.Err() != nil {
-			return nil
+			return dynamicOpenBotDaemonExitErr(runCtx)
 		}
 		select {
 		case <-runCtx.Done():
-			return nil
+			return dynamicOpenBotDaemonExitErr(runCtx)
 		case err := <-sseErr:
 			if strings.Contains(err.Error(), "410") {
 				_ = d.Hub.ClearPeerID()

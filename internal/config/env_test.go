@@ -86,3 +86,85 @@ func TestExpandPath(t *testing.T) {
 		t.Fatalf("env expand=%q", got)
 	}
 }
+
+func unsetEnvForTest(t *testing.T, key string) {
+	t.Helper()
+	old, existed := os.LookupEnv(key)
+	if err := os.Unsetenv(key); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if existed {
+			_ = os.Setenv(key, old)
+		} else {
+			_ = os.Unsetenv(key)
+		}
+	})
+}
+
+func TestResolveExportsAdapterEnvFileValues(t *testing.T) {
+	keys := []string{
+		"OPENBOT_AUTOMATION_DIR",
+		"OPENBOT_TRANSPORT",
+		"OPENBOT_AGENTS_REFRESH_SECONDS",
+		"PEERS_BRIDGE_ATTACHMENT_DIR",
+		"HERMES_API_URL",
+		"GROKBOT_CDP_URL",
+		"PEERS_STATE_DIR",
+	}
+	for _, key := range keys {
+		unsetEnvForTest(t, key)
+	}
+	stateDir := filepath.Join(t.TempDir(), "state")
+	envPath := filepath.Join(t.TempDir(), "hub.env")
+	text := "OPENBOT_AUTOMATION_DIR=/tmp/openbot-automation\n" +
+		"OPENBOT_TRANSPORT=api\n" +
+		"OPENBOT_AGENTS_REFRESH_SECONDS=17\n" +
+		"PEERS_BRIDGE_ATTACHMENT_DIR=/tmp/peers-attachments\n" +
+		"HERMES_API_URL=http://hermes-file.test\n" +
+		"GROKBOT_CDP_URL=http://grok-file.test\n" +
+		"PEERS_STATE_DIR=" + stateDir + "\n"
+	if err := os.WriteFile(envPath, []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Resolve(Options{EnvFile: envPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{
+		"OPENBOT_AUTOMATION_DIR":         "/tmp/openbot-automation",
+		"OPENBOT_TRANSPORT":              "api",
+		"OPENBOT_AGENTS_REFRESH_SECONDS": "17",
+		"PEERS_BRIDGE_ATTACHMENT_DIR":    "/tmp/peers-attachments",
+		"HERMES_API_URL":                 "http://hermes-file.test",
+		"GROKBOT_CDP_URL":                "http://grok-file.test",
+		"PEERS_STATE_DIR":                stateDir,
+	} {
+		if got := os.Getenv(key); got != want {
+			t.Fatalf("%s=%q want %q", key, got, want)
+		}
+	}
+	if cfg.StateDir != stateDir {
+		t.Fatalf("state dir=%q want %q", cfg.StateDir, stateDir)
+	}
+}
+
+func TestResolveDoesNotOverrideProcessEnvWithEnvFile(t *testing.T) {
+	unsetEnvForTest(t, "OPENBOT_TRANSPORT")
+	unsetEnvForTest(t, "HERMES_API_URL")
+	t.Setenv("OPENBOT_TRANSPORT", "cli")
+	t.Setenv("HERMES_API_URL", "http://hermes-shell.test")
+	envPath := filepath.Join(t.TempDir(), "hub.env")
+	if err := os.WriteFile(envPath, []byte("OPENBOT_TRANSPORT=api\nHERMES_API_URL=http://hermes-file.test\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Resolve(Options{EnvFile: envPath}); err != nil {
+		t.Fatal(err)
+	}
+	if got := os.Getenv("OPENBOT_TRANSPORT"); got != "cli" {
+		t.Fatalf("OPENBOT_TRANSPORT=%q want shell value", got)
+	}
+	if got := os.Getenv("HERMES_API_URL"); got != "http://hermes-shell.test" {
+		t.Fatalf("HERMES_API_URL=%q want shell value", got)
+	}
+}
