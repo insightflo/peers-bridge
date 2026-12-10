@@ -2135,8 +2135,49 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  @keyframes ktmIcoMicPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
  @keyframes ktmIcoPlaneLaunch{0%,100%{transform:translate(0,0)}50%{transform:translate(1.5px,-1.5px)}}
  @keyframes ktmIcoPromptNudge{0%,100%{transform:translateX(0)}50%{transform:translateX(1.2px)}}
+ /* --- Onboarding R6 (#155-#164): Mobile Pairing QR, Unified 5-Step Checklist, Interactive Onboarding --- */
+ .mobile-pair-block{margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:grid;gap:8px}
+ .mobile-pair-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:12px}
+ .mobile-pair-toggle{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--soft);cursor:pointer;margin:0}
+ .mobile-pair-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+ .mobile-pair-qr-box{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px;border-radius:10px;border:1px solid #2d3e56;background:#0c1422;color:#cbd5e1}
+ :root[data-theme="light"] .mobile-pair-qr-box{border-color:#cbd5e1;background:#f8fafc;color:#334155}
+ .mobile-pair-qr-box[hidden]{display:none!important}
+ .mobile-pair-qr-frame{padding:10px;border-radius:10px;background:#ffffff;box-shadow:0 2px 10px rgba(0,0,0,.22);display:inline-flex;align-items:center;justify-content:center}
+ .mobile-pair-qr-frame svg{width:184px;height:184px;display:block}
+ .mobile-pair-qr-note{font-size:11px;color:#cbd5e1;text-align:center}
+ :root[data-theme="light"] .mobile-pair-qr-note{color:#334155}
+ .ob-card-head-tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+ .ob-card-progress-track{width:84px;height:6px;border-radius:999px;background:#1e293b;overflow:hidden;flex-shrink:0}
+ :root[data-theme="light"] .ob-card-progress-track{background:#cbd5e1}
+ .ob-card-progress-fill{width:100%;height:100%;border-radius:999px;background:#2dd4bf;transform-origin:left center;transition:transform 150ms ease}
+ :root[data-theme="light"] .ob-card-progress-fill{background:#0d9488}
+ .ob-card-reopen{padding:3px 8px;font-size:11px;font-weight:600;border-radius:6px;border:1px solid #2c6f68;background:#0f2d2b;color:#99f6e4;transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease,transform 140ms ease}
+ :root[data-theme="light"] .ob-card-reopen{border-color:#0f766e;background:#ccfbf1;color:#115e59}
+ .ob-card-item-btn{cursor:pointer;justify-content:space-between;transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease,transform 140ms ease}
+ .ob-card-item-btn.is-active{border-color:#38bdf8;background:#0f2238;color:#e0f2fe}
+ :root[data-theme="light"] .ob-card-item-btn.is-active{border-color:#0284c7;background:#e0f2fe;color:#0c4a6e}
+ .ob-card-item-act{font-size:10.5px;font-weight:700;opacity:.9;white-space:nowrap}
+ .ob-step1-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:8px 0 4px}
+ .ob-conn-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid #2d3e56;background:#141e2d;color:#e8eef8;font-variant-numeric:tabular-nums}
+ .ob-conn-badge.is-ok{border-color:#2c6f68;background:#0f2d2b;color:#99f6e4}
+ .ob-conn-badge.is-err{border-color:#9f1239;background:#2f141e;color:#fda4af}
+ :root[data-theme="light"] .ob-conn-badge{border-color:#cbd5e1;background:#f8fafc;color:#0f172a}
+ :root[data-theme="light"] .ob-conn-badge.is-ok{border-color:#0f766e;background:#ccfbf1;color:#115e59}
+ :root[data-theme="light"] .ob-conn-badge.is-err{border-color:#be123c;background:#ffe4e6;color:#9f1239}
+ .ob-live-info{display:grid;gap:2px;min-width:0;flex:1}
+ .ob-live-meta{font-size:11px;color:var(--soft);font-variant-numeric:tabular-nums}
+ .ob-live-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+ .ob-chat-hint{flex-basis:100%;font-size:11px;color:var(--soft);margin-top:2px}
+ #obOpenChatBtn:disabled{opacity:.55;cursor:not-allowed}
+ .gs-preset-chips{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+ .gs-preset-chip{padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid #355873;background:#0f2238;color:#e0f2fe;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease,transform 140ms ease}
+ :root[data-theme="light"] .gs-preset-chip{border-color:#7dd3fc;background:#e0f2fe;color:#075985}
+ .gs-preset-chip.is-selected{border-color:#2dd4bf;background:#0f2d2b;color:#99f6e4}
+ :root[data-theme="light"] .gs-preset-chip.is-selected{border-color:#0d9488;background:#ccfbf1;color:#115e59}
  @media (prefers-reduced-motion: no-preference){
   @media (hover: hover){
+   .ob-card-item-btn:hover,.ob-card-reopen:hover,.gs-preset-chip:hover{transform:translateY(-1px)}
    .ktm-head .ktm-head-acts button:hover .ktm-ico-duo,.ktm-util-btn:hover .ktm-ico-duo,.ktm-attach-btn:hover .ktm-ico-duo,.ktm-send-btn:hover:not(:disabled) .ktm-ico-duo,.ktm-fmt-btn:hover .ktm-ico-duo{fill-opacity:.22}
    .ktm-util-btn:hover{background-color:var(--kt-head-btn-hover);color:var(--text)}
    :root[data-theme="light"] .ktm-util-btn:hover{background-color:#eef2f7;color:#0f172a}
@@ -2163,6 +2204,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   .editor-avatar-btn,.bot-av-trigger-btn,.ktm-head-av-btn,.bot-av-char-tile,.bot-av-shape-btn,.bot-av-color-btn,.bot-av-motion-btn,.bot-av-action-btn,.bot-av-primary-btn,.host-explainer-btn{transition:none!important}
   .slime-body,.slime-eyes,.slime-pop{animation:none!important;transition:none!important}
   .ktm-tools-popover,.ktm-pill-switch,.ktm-pill-thumb,.ktm-util-btn,.ktm-attach-btn,.ktm-send-btn,.ktm-ico-gear,.ktm-ico-clip,.ktm-ico-plane{transition:none!important;animation:none!important}
+  .ob-card-progress-fill,.ob-card-reopen,.ob-card-item-btn,.gs-preset-chip{transition:none!important}
  }
  </style>
 </head>
@@ -2258,7 +2300,12 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   <section id="onboardingChecklistCard" class="onboarding-card" aria-label="시작 체크리스트" hidden>
    <div class="ob-card-head">
     <strong id="onboardingCardTitle">🧭 빠른 시작 체크리스트</strong>
-    <div class="group"><span id="onboardingProgress" class="kt-read-chip">0 / 4</span><button type="button" id="onboardingDismissBtn" class="ob-card-dismiss" aria-label="시작 체크리스트 닫기">닫기</button></div>
+    <div class="group ob-card-head-tools">
+     <div id="onboardingCardProgressTrack" class="ob-card-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0" aria-label="온보딩 진행률"><div id="onboardingCardProgressFill" class="ob-card-progress-fill" style="transform:scaleX(0)"></div></div>
+     <span id="onboardingProgress" class="kt-read-chip">0 / 5</span>
+     <button type="button" id="onboardingReopenGuideBtn" class="ob-card-reopen" aria-label="설정 가이드 다시 열기">가이드 다시 열기</button>
+     <button type="button" id="onboardingDismissBtn" class="ob-card-dismiss" aria-label="시작 체크리스트 닫기">닫기</button>
+    </div>
    </div>
    <div id="onboardingCardList" class="ob-card-list"></div>
   </section>
@@ -2780,6 +2827,19 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  <div id="savedTokenTools" class="svc-box" style="margin-bottom:12px" hidden>
   <div class="svc-box-title"><span id="savedTokenTitle">📱 모바일 앱 연결용 복사</span><span class="badge ok" id="savedTokenState">저장됨</span></div>
   <div class="group" style="margin-top:8px;flex-wrap:wrap"><button type="button" id="copyHubOrigin">🌐 허브 주소 복사</button><button type="button" id="copySavedToken" class="primary">📋 현재 토큰 복사</button><button type="button" id="openVoiceSettingsFromToken">🎙️ 음성 (STT·TTS·통화) 설정</button><button type="button" id="openTelephonySettingsFromToken">📞 전화·문자(010) 연동</button></div>
+  <div id="mobilePairBlock" class="mobile-pair-block">
+   <div class="mobile-pair-head">
+    <label class="mobile-pair-toggle" for="pairIncludeToken"><input type="checkbox" id="pairIncludeToken"><span id="pairIncludeTokenLabel">페어링 링크에 토큰 포함 (주의)</span></label>
+    <div class="mobile-pair-actions">
+     <button type="button" id="copyMobilePairUriBtn" aria-label="모바일 페어링 링크 복사">🔗 모바일 페어링 링크 복사</button>
+     <button type="button" id="toggleMobilePairQrBtn" aria-expanded="false" aria-controls="mobilePairQrBox" aria-label="모바일 페어링 QR 코드 표시">📷 QR 코드 보기</button>
+    </div>
+   </div>
+   <div id="mobilePairQrBox" class="mobile-pair-qr-box" hidden>
+    <div id="mobilePairQrFrame" class="mobile-pair-qr-frame"></div>
+    <small id="mobilePairQrNote" class="mobile-pair-qr-note">모바일 앱에서 스캔해 허브를 바로 연결하세요.</small>
+   </div>
+  </div>
  </div>
  <form id="tokenForm" class="form">
   <label><span id="tokenInputLabel">Hub token</span><input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="허브 접속 토큰 입력"></label>
@@ -3394,6 +3454,11 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  <section class="svc-step" id="obStep1">
   <div class="svc-step-head"><span id="obStep1Title">1단계 · 허브 연결과 내 프로필 확인</span></div>
   <div id="obHubStatusList" class="ob-status-list"></div>
+  <div class="group ob-step1-actions">
+   <button type="button" id="obCopyHubUrlBtn" aria-label="허브 주소 복사">🌐 허브 주소 복사</button>
+   <button type="button" id="obTestConnBtn" aria-label="허브 연결 테스트">🔌 연결 테스트</button>
+   <span id="obConnBadge" class="ob-conn-badge" role="status" aria-live="polite" hidden></span>
+  </div>
   <div id="obMeStatus" class="inline-status" role="status" hidden></div>
  </section>
  <section class="svc-step" id="obStep2" hidden>
@@ -3408,11 +3473,15 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   </div>
   <div id="obStep3Body"></div>
   <div id="obLiveBanner" class="ob-live-banner">
-   <span id="obLiveText">⏳ 새 봇 연결을 실시간으로 기다리는 중…</span>
-   <div class="group">
-    <button type="button" id="obRefreshBtn">🔄 지금 확인</button>
-    <button type="button" id="obOpenChatBtn" class="chat-launch" hidden>💬 바로 대화해 보기</button>
+   <div class="ob-live-info">
+    <span id="obLiveText">⏳ 새 봇 연결을 실시간으로 기다리는 중…</span>
+    <small id="obLiveMeta" class="ob-live-meta" aria-live="off"></small>
    </div>
+   <div class="group ob-live-actions">
+    <button type="button" id="obRefreshBtn">🔄 지금 확인</button>
+    <button type="button" id="obOpenChatBtn" class="chat-launch" disabled aria-describedby="obOpenChatHint">💬 바로 대화해 보기</button>
+   </div>
+   <small id="obOpenChatHint" class="ob-chat-hint"></small>
   </div>
  </section>
  <div class="ob-foot">
@@ -3632,6 +3701,11 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <section class="gs-panel" aria-labelledby="gsQuickTitle">
     <div class="gs-panel-head">
      <h3 id="gsQuickTitle">어떤 봇을 연결할까요?</h3>
+    </div>
+    <div id="gsQuickPresetChips" class="gs-preset-chips" role="group" aria-label="빠른 봇 프리셋">
+     <button type="button" class="gs-preset-chip" data-gs-preset="coding-cli" aria-label="Coding CLI 빠른 프리셋 선택">💻 Coding CLI</button>
+     <button type="button" class="gs-preset-chip" data-gs-preset="openbot" aria-label="OpenBot 빠른 프리셋 선택">🤖 OpenBot</button>
+     <button type="button" class="gs-preset-chip" data-gs-preset="webhook" aria-label="Webhook 빠른 프리셋 선택">🔌 Webhook</button>
     </div>
     <label class="sr-only" for="gsQuickInput" id="gsQuickInputLabel">연결할 봇 또는 작업 설명</label>
     <textarea id="gsQuickInput" class="gs-quick-input" rows="3" placeholder="예: 매일 뉴스 요약하는 뮤즈 봇, 배포 전 승인 필요 / Claude Code on Mac"></textarea>
@@ -6193,7 +6267,16 @@ function createOnboardingStore(storage, dismissedKey = 'peers_bridge.onboardingD
  return {
   getState() {
    let dismissed = false;
-   try { dismissed = Boolean(storage && typeof storage.getItem === 'function' && storage.getItem(dismissedKey) === '1'); } catch {}
+   try {
+    if (storage && typeof storage.getItem === 'function') {
+     dismissed = storage.getItem(dismissedKey) === '1';
+     if (!dismissed && dismissedKey === 'peers_bridge.onboardingDismissed' && storage.getItem('peers_onboard_dismissed') === '1') {
+      dismissed = true;
+      if (typeof storage.setItem === 'function') storage.setItem(dismissedKey, '1');
+      if (typeof storage.removeItem === 'function') storage.removeItem('peers_onboard_dismissed');
+     }
+    }
+   } catch {}
    const done = [...new Set(readSteps())];
    return { dismissed, done, total: ONBOARDING_MILESTONES.length, allDone: done.length >= ONBOARDING_MILESTONES.length };
   },
@@ -6204,7 +6287,12 @@ function createOnboardingStore(storage, dismissedKey = 'peers_bridge.onboardingD
    return this.getState();
   },
   dismiss() {
-   try { if (storage && typeof storage.setItem === 'function') storage.setItem(dismissedKey, '1'); } catch {}
+   try {
+    if (storage && typeof storage.setItem === 'function') storage.setItem(dismissedKey, '1');
+    if (dismissedKey === 'peers_bridge.onboardingDismissed' && storage && typeof storage.removeItem === 'function') {
+     storage.removeItem('peers_onboard_dismissed');
+    }
+   } catch {}
    return this.getState();
   },
  };
@@ -6889,6 +6977,393 @@ function buildHostCliBotsPayload(entries) {
  return { bots };
 }
 // --- End Post-v0.8.0 UX Pure Helpers ---
+// --- Onboarding R6 Pure Helpers (#155-#164) ---
+const ONBOARDING_DISMISSED_KEY = 'peers_bridge.onboardingDismissed';
+const LEGACY_ONBOARDING_DISMISSED_KEY = 'peers_onboard_dismissed';
+function readUnifiedOnboardingDismissed(storage) {
+ if (!storage || typeof storage.getItem !== 'function') return false;
+ try {
+  if (storage.getItem(ONBOARDING_DISMISSED_KEY) === '1') return true;
+  if (storage.getItem(LEGACY_ONBOARDING_DISMISSED_KEY) === '1') {
+   if (typeof storage.setItem === 'function') storage.setItem(ONBOARDING_DISMISSED_KEY, '1');
+   if (typeof storage.removeItem === 'function') storage.removeItem(LEGACY_ONBOARDING_DISMISSED_KEY);
+   return true;
+  }
+ } catch {}
+ return false;
+}
+function writeUnifiedOnboardingDismissed(storage, dismissed = true) {
+ if (!storage || typeof storage.setItem !== 'function') return false;
+ try {
+  if (dismissed) storage.setItem(ONBOARDING_DISMISSED_KEY, '1');
+  else if (typeof storage.removeItem === 'function') storage.removeItem(ONBOARDING_DISMISSED_KEY);
+  if (typeof storage.removeItem === 'function') storage.removeItem(LEGACY_ONBOARDING_DISMISSED_KEY);
+  return true;
+ } catch { return false; }
+}
+function buildMobilePairingFragmentUri(opts = {}) {
+ const origin = String(opts.origin || '').trim().replace(/\/+$/, '');
+ const hubName = String(opts.hubName || '').trim() || (() => {
+  try { return new URL(origin).host; } catch { return 'peers-bridge'; }
+ })();
+ const includeToken = Boolean(opts.includeToken);
+ const savedToken = String(opts.savedToken || '').trim();
+ const params = new URLSearchParams({ url: origin, name: hubName });
+ if (includeToken && savedToken) params.set('token', savedToken);
+ return 'peersbridge://pair#' + params.toString();
+}
+function formatElapsedMmSs(elapsedMs) {
+ const totalSec = Math.max(0, Math.floor(Number(elapsedMs || 0) / 1000));
+ const mm = String(Math.floor(totalSec / 60)).padStart(2, '0');
+ const ss = String(totalSec % 60).padStart(2, '0');
+ return mm + ':' + ss;
+}
+const GS_QUICK_PRESETS = Object.freeze([
+ Object.freeze({
+  id: 'coding-cli',
+  labelKo: '💻 Coding CLI',
+  labelEn: '💻 Coding CLI',
+  promptKo: 'Claude Code 로컬 CLI 코딩 에이전트 (Mac, 실시간 SSE)',
+  promptEn: 'Claude Code local CLI coding agent on Mac with real-time SSE',
+ }),
+ Object.freeze({
+  id: 'openbot',
+  labelKo: '🤖 OpenBot',
+  labelEn: '🤖 OpenBot',
+  promptKo: 'OpenBot 상시 호스트 브릿지 (배포 전 대표님 승인 필요)',
+  promptEn: 'OpenBot always-on host bridge with approval required before deploy',
+ }),
+ Object.freeze({
+  id: 'webhook',
+  labelKo: '🔌 Webhook',
+  labelEn: '🔌 Webhook',
+  promptKo: '매일 아침 브리핑 Webhook / 클라우드 봇 (승인 필요)',
+  promptEn: 'Daily briefing Webhook / cloud bot with approval required',
+ }),
+]);
+const _QR_GF_EXP = new Uint8Array(512);
+const _QR_GF_LOG = new Uint8Array(256);
+(() => {
+ let x = 1;
+ for (let i = 0; i < 255; i++) {
+  _QR_GF_EXP[i] = x;
+  _QR_GF_LOG[x] = i;
+  x <<= 1;
+  if (x & 0x100) x ^= 0x11d;
+ }
+ for (let i = 255; i < 512; i++) _QR_GF_EXP[i] = _QR_GF_EXP[i - 255];
+})();
+function _qrGfMul(a, b) {
+ return (a === 0 || b === 0) ? 0 : _QR_GF_EXP[_QR_GF_LOG[a] + _QR_GF_LOG[b]];
+}
+function _qrRsRemainder(data, ecCount) {
+ let gen = [1];
+ for (let i = 0; i < ecCount; i++) {
+  const next = new Array(gen.length + 1).fill(0);
+  const f = _QR_GF_EXP[i];
+  for (let j = 0; j < gen.length; j++) {
+   next[j] ^= gen[j];
+   next[j + 1] ^= _qrGfMul(gen[j], f);
+  }
+  gen = next;
+ }
+ const rem = new Array(ecCount).fill(0);
+ for (let i = 0; i < data.length; i++) {
+  const factor = data[i] ^ rem[0];
+  rem.shift();
+  rem.push(0);
+  if (factor !== 0) {
+   for (let j = 0; j < ecCount; j++) rem[j] ^= _qrGfMul(gen[j + 1], factor);
+  }
+ }
+ return rem;
+}
+const _QR_EC_SPECS = Object.freeze({
+ L: [
+  null,
+  [7, 1, 19, 0, 0],
+  [10, 1, 34, 0, 0],
+  [15, 1, 55, 0, 0],
+  [20, 1, 80, 0, 0],
+  [26, 1, 108, 0, 0],
+  [18, 2, 68, 0, 0],
+  [20, 2, 78, 0, 0],
+  [24, 2, 97, 0, 0],
+  [30, 2, 116, 0, 0],
+  [18, 2, 68, 2, 69],
+ ],
+ M: [
+  null,
+  [10, 1, 16, 0, 0],
+  [16, 1, 28, 0, 0],
+  [26, 1, 44, 0, 0],
+  [18, 2, 32, 0, 0],
+  [24, 2, 43, 0, 0],
+  [16, 4, 27, 0, 0],
+  [18, 4, 31, 0, 0],
+  [22, 2, 38, 2, 39],
+  [22, 3, 36, 2, 37],
+  [26, 4, 43, 1, 44],
+ ],
+});
+const _QR_ALIGN = [
+ null,
+ [],
+ [6, 18],
+ [6, 22],
+ [6, 26],
+ [6, 30],
+ [6, 34],
+ [6, 22, 38],
+ [6, 24, 42],
+ [6, 26, 46],
+ [6, 28, 50],
+];
+function _qrUtf8Bytes(str) {
+ const s = String(str == null ? '' : str);
+ if (typeof TextEncoder !== 'undefined') return Array.from(new TextEncoder().encode(s));
+ const out = [];
+ for (let i = 0; i < s.length; i++) {
+  const c = s.charCodeAt(i);
+  if (c < 0x80) out.push(c);
+  else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+  else out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+ }
+ return out;
+}
+function _qrMaskBit(maskId, r, c) {
+ if (maskId === 0) return (r + c) % 2 === 0;
+ if (maskId === 1) return r % 2 === 0;
+ if (maskId === 2) return c % 3 === 0;
+ if (maskId === 3) return (r + c) % 3 === 0;
+ if (maskId === 4) return (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0;
+ if (maskId === 5) return ((r * c) % 2) + ((r * c) % 3) === 0;
+ if (maskId === 6) return (((r * c) % 2) + ((r * c) % 3)) % 2 === 0;
+ return (((r + c) % 2) + ((r * c) % 3)) % 2 === 0;
+}
+function _qrApplyFormatBits(grid, size, ecc, maskId) {
+ const ecIndicator = ecc === 'L' ? 1 : 0;
+ const data = (ecIndicator << 3) | (maskId & 7);
+ let rem = data;
+ for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+ const bits = ((data << 10) | rem) ^ 0x5412;
+ const getBit = idx => (bits >>> idx) & 1;
+ for (let i = 0; i <= 5; i++) grid[8][i] = getBit(14 - i);
+ grid[8][7] = getBit(8);
+ grid[8][8] = getBit(7);
+ grid[7][8] = getBit(6);
+ for (let i = 0; i <= 5; i++) grid[5 - i][8] = getBit(5 - i);
+ for (let i = 0; i < 7; i++) grid[size - 1 - i][8] = getBit(14 - i);
+ for (let i = 0; i < 8; i++) grid[8][size - 8 + i] = getBit(7 - i);
+}
+function _qrApplyVersionBits(grid, size, version) {
+ if (version < 7) return;
+ let rem = version;
+ for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+ const bits = (version << 12) | rem;
+ for (let i = 0; i < 18; i++) {
+  const bit = (bits >>> i) & 1;
+  const a = Math.floor(i / 3);
+  const b = size - 11 + (i % 3);
+  grid[a][b] = bit;
+  grid[b][a] = bit;
+ }
+}
+function _qrPenalty(grid, size) {
+ let penalty = 0;
+ let dark = 0;
+ for (let r = 0; r < size; r++) {
+  let runColor = grid[r][0], runLen = 1;
+  for (let c = 1; c < size; c++) {
+   if (grid[r][c] === runColor) { runLen++; }
+   else { if (runLen >= 5) penalty += 3 + (runLen - 5); runColor = grid[r][c]; runLen = 1; }
+  }
+  if (runLen >= 5) penalty += 3 + (runLen - 5);
+  for (let c = 0; c < size; c++) {
+   if (grid[r][c]) dark++;
+   if (r < size - 1 && c < size - 1) {
+    const v = grid[r][c];
+    if (v === grid[r][c + 1] && v === grid[r + 1][c] && v === grid[r + 1][c + 1]) penalty += 3;
+   }
+  }
+ }
+ for (let c = 0; c < size; c++) {
+  let runColor = grid[0][c], runLen = 1;
+  for (let r = 1; r < size; r++) {
+   if (grid[r][c] === runColor) { runLen++; }
+   else { if (runLen >= 5) penalty += 3 + (runLen - 5); runColor = grid[r][c]; runLen = 1; }
+  }
+  if (runLen >= 5) penalty += 3 + (runLen - 5);
+ }
+ const k = Math.floor(Math.abs(dark * 20 - size * size * 10) / (size * size));
+ penalty += k * 10;
+ return penalty;
+}
+function encodeQrMatrix(input, preferredEcc = 'M') {
+ const bytes = _qrUtf8Bytes(input);
+ const tryOrder = preferredEcc === 'L' ? ['L'] : ['M', 'L'];
+ let version = 0, ecc = 'M', spec = null;
+ for (const candEcc of tryOrder) {
+  const table = _QR_EC_SPECS[candEcc];
+  for (let v = 1; v <= 10; v++) {
+   const s = table[v];
+   const totalDataCw = s[1] * s[2] + s[3] * s[4];
+   const needBits = 4 + (v <= 9 ? 8 : 16) + bytes.length * 8;
+   if (needBits <= totalDataCw * 8) {
+    version = v; ecc = candEcc; spec = s; break;
+   }
+  }
+  if (version) break;
+ }
+ if (!version || !spec) return null;
+ const [ecPerBlock, g1Blocks, g1DataCw, g2Blocks, g2DataCw] = spec;
+ const totalDataCw = g1Blocks * g1DataCw + g2Blocks * g2DataCw;
+ const bits = [];
+ const pushBits = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+ pushBits(0x4, 4);
+ pushBits(bytes.length, version <= 9 ? 8 : 16);
+ for (const b of bytes) pushBits(b, 8);
+ const capBits = totalDataCw * 8;
+ const termLen = Math.min(4, capBits - bits.length);
+ for (let i = 0; i < termLen; i++) bits.push(0);
+ while (bits.length % 8 !== 0) bits.push(0);
+ const dataCw = [];
+ for (let i = 0; i < bits.length; i += 8) {
+  let byte = 0;
+  for (let j = 0; j < 8; j++) byte = (byte << 1) | bits[i + j];
+  dataCw.push(byte);
+ }
+ const padBytes = [0xec, 0x11];
+ for (let idx = 0; dataCw.length < totalDataCw; idx++) dataCw.push(padBytes[idx & 1]);
+ const dataBlocks = [], ecBlocks = [];
+ let offset = 0;
+ for (let b = 0; b < g1Blocks; b++) {
+  const blk = dataCw.slice(offset, offset + g1DataCw);
+  offset += g1DataCw;
+  dataBlocks.push(blk);
+  ecBlocks.push(_qrRsRemainder(blk, ecPerBlock));
+ }
+ for (let b = 0; b < g2Blocks; b++) {
+  const blk = dataCw.slice(offset, offset + g2DataCw);
+  offset += g2DataCw;
+  dataBlocks.push(blk);
+  ecBlocks.push(_qrRsRemainder(blk, ecPerBlock));
+ }
+ const interleaved = [];
+ const maxDataLen = Math.max(g1DataCw, g2DataCw);
+ for (let i = 0; i < maxDataLen; i++) {
+  for (const blk of dataBlocks) { if (i < blk.length) interleaved.push(blk[i]); }
+ }
+ for (let i = 0; i < ecPerBlock; i++) {
+  for (const blk of ecBlocks) { if (i < blk.length) interleaved.push(blk[i]); }
+ }
+ const size = version * 4 + 17;
+ const base = Array.from({ length: size }, () => new Uint8Array(size));
+ const isFunc = Array.from({ length: size }, () => new Uint8Array(size));
+ const setFunc = (r, c, v) => {
+  if (r < 0 || r >= size || c < 0 || c >= size) return;
+  base[r][c] = v ? 1 : 0;
+  isFunc[r][c] = 1;
+ };
+ const drawFinder = (top, left) => {
+  for (let dr = -1; dr <= 7; dr++) {
+   for (let dc = -1; dc <= 7; dc++) {
+    const r = top + dr, c = left + dc;
+    if (r < 0 || r >= size || c < 0 || c >= size) continue;
+    const inOuter = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
+    const isBorder = dr === 0 || dr === 6 || dc === 0 || dc === 6;
+    const isInner = dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4;
+    setFunc(r, c, inOuter && (isBorder || isInner) ? 1 : 0);
+   }
+  }
+ };
+ drawFinder(0, 0);
+ drawFinder(0, size - 7);
+ drawFinder(size - 7, 0);
+ for (let i = 8; i < size - 8; i++) {
+  setFunc(6, i, i % 2 === 0 ? 1 : 0);
+  setFunc(i, 6, i % 2 === 0 ? 1 : 0);
+ }
+ const centers = _QR_ALIGN[version];
+ for (const cr of centers) {
+  for (const cc of centers) {
+   if ((cr === 6 && cc === 6) || (cr === 6 && cc === size - 7) || (cr === size - 7 && cc === 6)) continue;
+   for (let dr = -2; dr <= 2; dr++) {
+    for (let dc = -2; dc <= 2; dc++) {
+     const dark = Math.max(Math.abs(dr), Math.abs(dc)) !== 1;
+     setFunc(cr + dr, cc + dc, dark ? 1 : 0);
+    }
+   }
+  }
+ }
+ setFunc(4 * version + 9, 8, 1);
+ for (let i = 0; i <= 8; i++) {
+  if (i !== 6) { setFunc(8, i, 0); setFunc(i, 8, 0); }
+ }
+ for (let i = 0; i < 8; i++) setFunc(8, size - 8 + i, 0);
+ for (let i = 0; i < 7; i++) setFunc(size - 7 + i, 8, 0);
+ if (version >= 7) {
+  for (let i = 0; i < 18; i++) {
+   const a = Math.floor(i / 3), b = size - 11 + (i % 3);
+   setFunc(a, b, 0);
+   setFunc(b, a, 0);
+  }
+ }
+ const totalBits = interleaved.length * 8;
+ let bitIdx = 0;
+ let upward = true;
+ for (let col = size - 1; col >= 1; col -= 2) {
+  if (col === 6) col = 5;
+  for (let step = 0; step < size; step++) {
+   const row = upward ? (size - 1 - step) : step;
+   for (let dx = 0; dx < 2; dx++) {
+    const c = col - dx;
+    if (isFunc[row][c]) continue;
+    let bit = 0;
+    if (bitIdx < totalBits) {
+     bit = (interleaved[bitIdx >>> 3] >>> (7 - (bitIdx & 7))) & 1;
+     bitIdx++;
+    }
+    base[row][c] = bit;
+   }
+  }
+  upward = !upward;
+ }
+ let bestGrid = null, bestPenalty = Infinity, bestMask = 0;
+ for (let maskId = 0; maskId < 8; maskId++) {
+  const cand = base.map((row, r) => {
+   const copy = new Uint8Array(row);
+   for (let c = 0; c < size; c++) {
+    if (!isFunc[r][c] && _qrMaskBit(maskId, r, c)) copy[c] ^= 1;
+   }
+   return copy;
+  });
+  _qrApplyFormatBits(cand, size, ecc, maskId);
+  _qrApplyVersionBits(cand, size, version);
+  const pen = _qrPenalty(cand, size);
+  if (pen < bestPenalty) { bestPenalty = pen; bestGrid = cand; bestMask = maskId; }
+ }
+ return {
+  version,
+  ecc,
+  mask: bestMask,
+  size,
+  modules: bestGrid.map(row => Array.from(row)),
+ };
+}
+function buildQrSvgPath(matrix, quiet = 4) {
+ if (!matrix || !Array.isArray(matrix.modules)) return '';
+ const q = Math.max(0, Math.floor(Number(quiet) || 0));
+ const parts = [];
+ for (let r = 0; r < matrix.size; r++) {
+  const row = matrix.modules[r];
+  for (let c = 0; c < matrix.size; c++) {
+   if (row[c]) parts.push('M' + (c + q) + ' ' + (r + q) + 'h1v1h-1z');
+  }
+ }
+ return parts.join('');
+}
+// --- End Onboarding R6 Pure Helpers ---
 // --- Bot Character Avatar Pure Helpers ---
 const SLIME_EYE_INK = '#1C1726';
 const SLIME_EYE_SOFT = '#342B44';
@@ -8262,9 +8737,10 @@ let tokenFlowState = { active: false, candidate: '', clearMode: false, phase: 'i
 function setConnection(connected, label) { live = connected; $('sseDot').classList.toggle('off', !connected); $('sseDot').setAttribute('aria-label', connected ? 'Stream connected' : 'Stream disconnected'); $('connection').textContent = label || (connected ? 'LIVE STREAM' : 'RECONNECTING'); const ring = document.getElementById('hubRing'); if (ring) ring.classList.toggle('live', live); if ($('tokenDialog') && $('tokenDialog').open && !tokenFlowState.active) renderTokenDialogMeta(); if (typeof updateNetDiagStrip === 'function') updateNetDiagStrip({ connected, label }); }
 function syncSavedTokenTools() {
  const curTok = effectiveMcpToken();
- if ($('savedTokenTools')) $('savedTokenTools').hidden = tokenFlowState.active || !curTok;
+ if ($('savedTokenTools')) $('savedTokenTools').hidden = tokenFlowState.active || (!curTok && !live);
  if ($('savedTokenState')) $('savedTokenState').textContent = token ? t('저장됨', 'Saved') : t('허브 인증됨', 'Hub Ready');
  if ($('installCopyHubToken')) $('installCopyHubToken').hidden = !curTok && !live;
+ if (typeof syncMobilePairUi === 'function') syncMobilePairUi();
 }
 function renderTokenFlow() {
  const s = tokenFlowState;
@@ -9376,7 +9852,7 @@ function render() {
  $('clients').textContent = 'SSE · ' + (num(hub.sse_peer_clients) + num(hub.sse_dashboard_clients)) + ' clients';
  $('peerTotal').textContent = t(peers().length + ' 세션', peers().length + ' sessions'); updateCanvasSubtitle();
  $('updated').textContent = t('갱신 ', 'Updated ') + relative(data.ts);
- renderOptions(); if (registerKind === 'openbot') renderOpenbotRegister(); renderPeers(); renderFlow(); renderSelectedMessages(); renderTopology(); refreshOpenPairPopover(); refreshOpenHostPopover(); updateUnreadBadge(); updateBoardBadge(); renderBoardIfOpen(); renderMessengerIfOpen(); renderServiceGuideIfOpen(); renderOnboardingIfOpen(); renderInstallWizardIfOpen(); if (selected) refreshEditorLiveStatus(); renderMcpDialogIfOpen(); renderPeerUpdateIfOpen(); renderTelephonyIfOpen(); checkVoiceCallSnapshotReplies(); if (typeof renderActivityFeedIfOpen === 'function') renderActivityFeedIfOpen(); if (typeof updateActivityFeedBadge === 'function') updateActivityFeedBadge(); if (typeof renderGetStartedIfOpen === 'function') renderGetStartedIfOpen(); if (typeof renderHostCliManagerIfOpen === 'function') renderHostCliManagerIfOpen();
+ renderOptions(); if (registerKind === 'openbot') renderOpenbotRegister(); renderPeers(); renderFlow(); renderSelectedMessages(); renderTopology(); refreshOpenPairPopover(); refreshOpenHostPopover(); updateUnreadBadge(); updateBoardBadge(); renderBoardIfOpen(); renderMessengerIfOpen(); renderServiceGuideIfOpen(); renderOnboardingIfOpen(); renderInstallWizardIfOpen(); if (selected) refreshEditorLiveStatus(); renderMcpDialogIfOpen(); renderPeerUpdateIfOpen(); renderTelephonyIfOpen(); checkVoiceCallSnapshotReplies(); if (typeof renderActivityFeedIfOpen === 'function') renderActivityFeedIfOpen(); if (typeof updateActivityFeedBadge === 'function') updateActivityFeedBadge(); if (typeof renderGetStartedIfOpen === 'function') renderGetStartedIfOpen(); if (typeof renderHostCliManagerIfOpen === 'function') renderHostCliManagerIfOpen(); if (typeof renderOnboardingChecklistCard === 'function') renderOnboardingChecklistCard();
 }
 function renderOptions() {
  const select = $('flowPeer');
@@ -10957,6 +11433,99 @@ if ($('copySavedToken')) $('copySavedToken').addEventListener('click',async () =
  if (cur) copyPlainText(cur, $('copySavedToken'));
  else showToast(t('설정된 허브 토큰이 없습니다 (로컬 무인증 모드)', 'No hub token configured (unauthenticated local hub)'));
 });
+function currentMobilePairUri() {
+ const includeToken = Boolean($('pairIncludeToken') && $('pairIncludeToken').checked);
+ const hub = (displayed && displayed.hub) ? displayed.hub : {};
+ const origin = text(hub.public_url || hub.external_url || location.origin || 'http://127.0.0.1:7899');
+ const hubName = text(hub.name || hub.alias || '').trim();
+ const savedToken = stripBearerPrefix(typeof effectiveMcpToken === 'function' ? effectiveMcpToken() : '');
+ return buildMobilePairingFragmentUri({ origin, hubName, includeToken, savedToken });
+}
+function renderMobilePairQr() {
+ const box = $('mobilePairQrBox'), frame = $('mobilePairQrFrame'), note = $('mobilePairQrNote');
+ if (!box || !frame || box.hidden) return;
+ const uri = currentMobilePairUri();
+ const matrix = encodeQrMatrix(uri, 'M');
+ frame.replaceChildren();
+ if (!matrix) {
+  if (note) note.textContent = t('페어링 URI가 너무 길어 QR을 생성할 수 없습니다. 링크 복사를 이용하세요.', 'Pairing URI is too long for a QR code. Use Copy Pairing Link instead.');
+  return;
+ }
+ const quiet = 4;
+ const total = matrix.size + quiet * 2;
+ const svgNS = 'http://www.w3.org/2000/svg';
+ const svgEl = document.createElementNS(svgNS, 'svg');
+ svgEl.setAttribute('viewBox', '0 0 ' + total + ' ' + total);
+ svgEl.setAttribute('width', '184');
+ svgEl.setAttribute('height', '184');
+ svgEl.setAttribute('role', 'img');
+ svgEl.setAttribute('shape-rendering', 'crispEdges');
+ svgEl.setAttribute('aria-label', t('모바일 앱 허브 페어링 QR 코드', 'Mobile app hub pairing QR code'));
+ const bg = document.createElementNS(svgNS, 'rect');
+ bg.setAttribute('x', '0');
+ bg.setAttribute('y', '0');
+ bg.setAttribute('width', String(total));
+ bg.setAttribute('height', String(total));
+ bg.setAttribute('fill', '#ffffff');
+ const path = document.createElementNS(svgNS, 'path');
+ path.setAttribute('d', buildQrSvgPath(matrix, quiet));
+ path.setAttribute('fill', '#0b1220');
+ svgEl.append(bg, path);
+ frame.append(svgEl);
+ const includeToken = Boolean($('pairIncludeToken') && $('pairIncludeToken').checked);
+ if (note) {
+  note.textContent = includeToken
+   ? t('⚠️ 토큰 포함 QR — 화면 공유·캡처에 주의하세요 (URL #fragment 사용)', '⚠️ Token included in QR — avoid screen sharing (uses URL #fragment)')
+   : t('모바일 앱에서 스캔해 허브 주소를 바로 연결하세요 (토큰 미포함 안전 모드).', 'Scan in the mobile app to pair this hub (safe mode without token).');
+ }
+}
+function syncMobilePairUi() {
+ if ($('pairIncludeTokenLabel')) $('pairIncludeTokenLabel').textContent = t('페어링 링크에 토큰 포함 (주의)', 'Include saved token in pairing link');
+ if ($('copyMobilePairUriBtn')) {
+  $('copyMobilePairUriBtn').textContent = t('🔗 모바일 페어링 링크 복사', '🔗 Copy Mobile Pairing Link');
+  $('copyMobilePairUriBtn').setAttribute('aria-label', t('모바일 페어링 링크 복사', 'Copy mobile pairing link'));
+ }
+ const qrBtn = $('toggleMobilePairQrBtn'), qrBox = $('mobilePairQrBox');
+ if (qrBtn && qrBox) {
+  const open = !qrBox.hidden;
+  qrBtn.setAttribute('aria-expanded', String(open));
+  qrBtn.textContent = open ? t('🙈 QR 코드 숨기기', '🙈 Hide QR Code') : t('📷 QR 코드 보기', '📷 Show QR Code');
+  qrBtn.setAttribute('aria-label', open ? t('모바일 페어링 QR 코드 숨기기', 'Hide mobile pairing QR code') : t('모바일 페어링 QR 코드 표시', 'Show mobile pairing QR code'));
+  if (open) renderMobilePairQr();
+ }
+}
+if ($('pairIncludeToken')) {
+ $('pairIncludeToken').addEventListener('change', async () => {
+  if ($('pairIncludeToken').checked && !effectiveMcpToken()) await ensureMcpTokenLoaded();
+  syncMobilePairUi();
+ });
+}
+if ($('copyMobilePairUriBtn')) {
+ $('copyMobilePairUriBtn').addEventListener('click', async () => {
+  const includeToken = Boolean($('pairIncludeToken') && $('pairIncludeToken').checked);
+  if (includeToken && !effectiveMcpToken()) await ensureMcpTokenLoaded();
+  const uri = currentMobilePairUri();
+  copyPlainText(uri, $('copyMobilePairUriBtn'));
+  showToast(
+   includeToken
+    ? t('🔗 모바일 페어링 링크 복사 완료 (토큰 포함 #fragment)', '🔗 Copied mobile pairing link (with #fragment token)')
+    : t('🔗 모바일 페어링 링크 복사 완료 (토큰 미포함)', '🔗 Copied mobile pairing link (token omitted)'),
+   'success'
+  );
+ });
+}
+if ($('toggleMobilePairQrBtn')) {
+ $('toggleMobilePairQrBtn').addEventListener('click', async () => {
+  const qrBox = $('mobilePairQrBox');
+  if (!qrBox) return;
+  const willOpen = qrBox.hidden;
+  if (willOpen && $('pairIncludeToken') && $('pairIncludeToken').checked && !effectiveMcpToken()) {
+   await ensureMcpTokenLoaded();
+  }
+  qrBox.hidden = !willOpen;
+  syncMobilePairUi();
+ });
+}
 if ($('installCopyHubOrigin')) $('installCopyHubOrigin').addEventListener('click',() => copyPlainText(location.origin, $('installCopyHubOrigin')));
 if ($('installCopyHubToken')) $('installCopyHubToken').addEventListener('click',async () => {
  if (!effectiveMcpToken()) await ensureMcpTokenLoaded();
@@ -11008,6 +11577,9 @@ $('tokenFlowReauthLink').addEventListener('click', event => {
 $('tokenDialog').addEventListener('close', () => {
  tokenFlowSeq++;
  tokenFlowState.active = false;
+ if ($('mobilePairQrBox')) $('mobilePairQrBox').hidden = true;
+ if ($('pairIncludeToken')) $('pairIncludeToken').checked = false;
+ if ($('toggleMobilePairQrBtn')) $('toggleMobilePairQrBtn').setAttribute('aria-expanded', 'false');
 });
 function syncOnlineState() {
  const off = typeof navigator !== 'undefined' && navigator.onLine === false;
@@ -11542,13 +12114,47 @@ if ($('installPrevBtn')) $('installPrevBtn').addEventListener('click', () => { i
 if ($('installNextBtn')) $('installNextBtn').addEventListener('click', () => { installWizDone.add(installWizStep); installWizStep += 1; renderInstallWizard(); });
 
 // --- First-Time Installer Onboarding Wizard (#onboardingDialog) ---
-const ONBOARD_DISMISS_KEY = 'peers_onboard_dismissed';
+const ONBOARD_DISMISS_KEY = LEGACY_ONBOARDING_DISMISSED_KEY;
 let onboardingStep = 1;
 const onboardingDone = new Set();
 let onboardingChoice = 'ai-app';
 let onboardingAutoChecked = false;
+let obLiveTimerId = null;
+let obLiveStartedAt = 0;
+let obLiveLastCheckedAt = 0;
 function isOnboardingDismissed() {
- try { return localStorage.getItem(ONBOARD_DISMISS_KEY) === '1'; } catch { return false; }
+ return readUnifiedOnboardingDismissed(typeof localStorage !== 'undefined' ? localStorage : null);
+}
+function stopOnboardingLiveTimer() {
+ if (obLiveTimerId !== null) {
+  clearInterval(obLiveTimerId);
+  obLiveTimerId = null;
+ }
+}
+function updateOnboardingLiveMeta() {
+ const meta = $('obLiveMeta');
+ const dlg = $('onboardingDialog');
+ if (!dlg || !dlg.open || onboardingStep !== 3) {
+  stopOnboardingLiveTimer();
+  return;
+ }
+ if (!meta) return;
+ const elapsed = obLiveStartedAt > 0 ? formatElapsedMmSs(Date.now() - obLiveStartedAt) : '00:00';
+ const checkedStr = obLiveLastCheckedAt > 0 ? new Date(obLiveLastCheckedAt).toTimeString().slice(0, 8) : '—';
+ meta.textContent = t('대기 ' + elapsed + ' · 마지막 확인 ' + checkedStr, 'Waiting ' + elapsed + ' · Last checked ' + checkedStr);
+}
+function startOnboardingLiveTimer() {
+ const dlg = $('onboardingDialog');
+ if (!dlg || !dlg.open || onboardingStep !== 3) {
+  stopOnboardingLiveTimer();
+  return;
+ }
+ if (!obLiveStartedAt) obLiveStartedAt = Date.now();
+ if (!obLiveLastCheckedAt) obLiveLastCheckedAt = Date.now();
+ updateOnboardingLiveMeta();
+ if (obLiveTimerId === null) {
+  obLiveTimerId = setInterval(updateOnboardingLiveMeta, 1000);
+ }
 }
 function maybeAutoOpenOnboarding() {
  if (onboardingAutoChecked) return;
@@ -11565,8 +12171,11 @@ function openOnboardingDialog(step = 1) {
  const dlg = $('onboardingDialog'); if (!dlg) return;
  onboardingStep = Math.max(1, Math.min(3, step));
  status('obMeStatus', '');
- renderOnboardingDialog();
+ if ($('obConnBadge')) { $('obConnBadge').hidden = true; $('obConnBadge').textContent = ''; $('obConnBadge').className = 'ob-conn-badge'; }
+ obLiveStartedAt = 0;
+ obLiveLastCheckedAt = Date.now();
  if (!dlg.open) dlg.showModal();
+ renderOnboardingDialog();
  ensureMcpTokenLoaded();
 }
 function renderOnboardingIfOpen() {
@@ -11610,6 +12219,14 @@ function renderOnboardingDialog() {
  // Step 1: Hub & Operator Profile
  if (onboardingStep === 1) {
   if ($('obStep1Title')) $('obStep1Title').textContent = t('1단계 · 허브 연결과 내 프로필 확인', 'Step 1 · Verify Hub & Your Profile');
+  if ($('obCopyHubUrlBtn')) {
+   $('obCopyHubUrlBtn').textContent = t('🌐 허브 주소 복사', '🌐 Copy Hub URL');
+   $('obCopyHubUrlBtn').setAttribute('aria-label', t('허브 주소 복사', 'Copy hub URL'));
+  }
+  if ($('obTestConnBtn')) {
+   $('obTestConnBtn').textContent = t('🔌 연결 테스트', '🔌 Test Connection');
+   $('obTestConnBtn').setAttribute('aria-label', t('허브 연결 테스트', 'Test hub connection'));
+  }
   const list = $('obHubStatusList');
   if (list) {
    const frag = document.createDocumentFragment();
@@ -11673,16 +12290,22 @@ function renderOnboardingDialog() {
     { key: 'hermes', ico: '🪽', titleKo: 'Hermes 에이전트', titleEn: 'Hermes Agent', badgeKo: '멀티프로필', badgeEn: 'Multi-Profile', descKo: '로컬 API 게이트웨이(8642) + 멀티프로필 Host로 Hermes 봇 연결', descEn: 'Connect Hermes via local API gateway (8642) & multi-profile Host' },
    ];
    const frag = document.createDocumentFragment();
-   for (const c of choices) {
+   const hasSelectedMatch = choices.some(c => c.key === onboardingChoice);
+   choices.forEach((c, idx) => {
     const isSelected = onboardingChoice === c.key;
     const btn = el('button', 'ob-card' + (isSelected ? ' selected' : ''));
     btn.type = 'button';
+    btn.dataset.choiceKey = c.key;
+    btn.tabIndex = (isSelected || (!hasSelectedMatch && idx === 0)) ? 0 : -1;
     btn.setAttribute('aria-pressed', String(isSelected));
     const body = el('div', 'ob-card-body');
     const titleRow = el('div', 'ob-card-title');
     titleRow.append(el('span', '', t(c.titleKo, c.titleEn)));
     if (c.badgeKo) titleRow.append(el('span', 'badge ok', t(c.badgeKo, c.badgeEn)));
-    body.append(titleRow, el('span', 'ob-card-desc', t(c.descKo, c.descEn)));
+    const descEl = el('span', 'ob-card-desc', t(c.descKo, c.descEn));
+    descEl.id = 'obChoiceDesc-' + c.key;
+    btn.setAttribute('aria-describedby', descEl.id);
+    body.append(titleRow, descEl);
     const icoSpan = el('span', 'ob-card-ico', c.ico);
     icoSpan.setAttribute('aria-hidden', 'true');
     btn.append(icoSpan, body);
@@ -11694,7 +12317,7 @@ function renderOnboardingDialog() {
      renderOnboardingDialog();
     });
     frag.append(btn);
-   }
+   });
    grid.replaceChildren(frag);
   }
  }
@@ -11861,7 +12484,7 @@ function renderOnboardingDialog() {
 
    body.replaceChildren(frag);
   }
-  const liveBanner = $('obLiveBanner'), liveText = $('obLiveText'), openChatBtn = $('obOpenChatBtn'), refBtn = $('obRefreshBtn');
+  const liveBanner = $('obLiveBanner'), liveText = $('obLiveText'), openChatBtn = $('obOpenChatBtn'), refBtn = $('obRefreshBtn'), chatHint = $('obOpenChatHint');
   const detected = onlineNonHuman.length > 0 || nonHumanPeers.length > 0;
   if (liveBanner) liveBanner.classList.toggle('detected', detected);
   if (liveText) {
@@ -11880,9 +12503,24 @@ function renderOnboardingDialog() {
    refBtn.textContent = t('🔄 지금 확인', '🔄 Check Now');
   }
   if (openChatBtn) {
-   openChatBtn.hidden = !detected;
+   openChatBtn.hidden = false;
+   openChatBtn.disabled = !detected;
    openChatBtn.textContent = t('💬 바로 대화해 보기', '💬 Start Chatting Now');
+   const hintCopy = t('첫 번째 봇이 연결되면 바로 대화를 시작할 수 있습니다.', 'Unlocks as soon as your first bot connects.');
+   openChatBtn.title = detected ? t('연결된 봇과 대화방 열기', 'Open chat with your connected bot') : hintCopy;
+   if (chatHint) {
+    chatHint.hidden = detected;
+    chatHint.textContent = detected ? '' : hintCopy;
+   }
   }
+  if (onlineNonHuman.length > 0) {
+   updateOnboardingLiveMeta();
+   stopOnboardingLiveTimer();
+  } else {
+   startOnboardingLiveTimer();
+  }
+ } else {
+  stopOnboardingLiveTimer();
  }
 
  const prevBtn = $('obPrevBtn'), nextBtn = $('obNextBtn');
@@ -11900,9 +12538,73 @@ function renderOnboardingDialog() {
 if ($('openOnboardingBtn')) $('openOnboardingBtn').addEventListener('click', () => openOnboardingDialog(1));
 if ($('obCloseX')) $('obCloseX').addEventListener('click', () => $('onboardingDialog').close());
 if ($('obCloseBtn')) $('obCloseBtn').addEventListener('click', () => $('onboardingDialog').close());
-if ($('onboardingDialog')) $('onboardingDialog').addEventListener('click', ev => { if (ev.target === $('onboardingDialog')) $('onboardingDialog').close(); });
+if ($('onboardingDialog')) {
+ $('onboardingDialog').addEventListener('click', ev => { if (ev.target === $('onboardingDialog')) $('onboardingDialog').close(); });
+ $('onboardingDialog').addEventListener('close', () => { stopOnboardingLiveTimer(); obLiveStartedAt = 0; });
+}
+if ($('obCopyHubUrlBtn')) {
+ $('obCopyHubUrlBtn').addEventListener('click', () => {
+  const origin = text((displayed && displayed.hub && (displayed.hub.public_url || displayed.hub.external_url)) || location.origin || 'http://127.0.0.1:7899');
+  copyPlainText(origin, $('obCopyHubUrlBtn'));
+  showToast(t('🌐 허브 주소를 복사했습니다: ' + origin, '🌐 Copied hub URL: ' + origin), 'success');
+ });
+}
+if ($('obTestConnBtn')) {
+ $('obTestConnBtn').addEventListener('click', async () => {
+  const btn = $('obTestConnBtn'), badge = $('obConnBadge');
+  if (btn) btn.disabled = true;
+  if (badge) { badge.hidden = false; badge.className = 'ob-conn-badge'; badge.textContent = t('⏳ 연결 확인 중…', '⏳ Testing…'); }
+  const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+  try {
+   const tok = stripBearerPrefix(typeof effectiveMcpToken === 'function' ? effectiveMcpToken() : '');
+   const headers = tok ? { Authorization: 'Bearer ' + tok } : {};
+   let resp = await fetch(API_BASE + '/snapshot', { credentials: 'same-origin', cache: 'no-store', headers });
+   if (resp.status === 404) {
+    resp = await fetch('/health', { credentials: 'same-origin', cache: 'no-store', headers });
+   }
+   const elapsedMs = Math.max(1, Math.round(((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - t0));
+   if (resp.ok) {
+    onboardingDone.add(1);
+    if (badge) { badge.className = 'ob-conn-badge is-ok'; badge.textContent = t('✅ 연결 정상 (' + elapsedMs + 'ms)', '✅ Connected (' + elapsedMs + 'ms)'); }
+    showToast(t('✅ 허브 연결 테스트 성공 (' + elapsedMs + 'ms)', '✅ Hub connection verified (' + elapsedMs + 'ms)'), 'success');
+   } else if (resp.status === 401 || resp.status === 403) {
+    if (badge) { badge.className = 'ob-conn-badge is-err'; badge.textContent = t('🔐 토큰 인증 필요 (HTTP ' + resp.status + ')', '🔐 Auth required (HTTP ' + resp.status + ')'); }
+   } else {
+    if (badge) { badge.className = 'ob-conn-badge is-err'; badge.textContent = t('⚠️ 응답 오류 (HTTP ' + resp.status + ')', '⚠️ HTTP ' + resp.status); }
+   }
+  } catch {
+   if (badge) { badge.className = 'ob-conn-badge is-err'; badge.textContent = t('⚠️ 허브 연결 실패', '⚠️ Connection failed'); }
+  } finally {
+   if (btn) btn.disabled = false;
+  }
+ });
+}
+if ($('obChoiceGrid')) {
+ $('obChoiceGrid').addEventListener('keydown', ev => {
+  const keys = ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End'];
+  if (!keys.includes(ev.key)) return;
+  const grid = $('obChoiceGrid');
+  const cards = [...grid.querySelectorAll('button.ob-card')];
+  if (!cards.length) return;
+  const curIdx = cards.indexOf(document.activeElement);
+  if (curIdx < 0) return;
+  ev.preventDefault();
+  const cols = (typeof window !== 'undefined' && window.innerWidth <= 560) ? 1 : 2;
+  let nextIdx = curIdx;
+  if (ev.key === 'ArrowRight') nextIdx = (curIdx + 1) % cards.length;
+  else if (ev.key === 'ArrowLeft') nextIdx = (curIdx - 1 + cards.length) % cards.length;
+  else if (ev.key === 'ArrowDown') nextIdx = (curIdx + cols < cards.length) ? (curIdx + cols) : (curIdx % cols);
+  else if (ev.key === 'ArrowUp') nextIdx = (curIdx - cols >= 0) ? (curIdx - cols) : (cards.length - 1);
+  else if (ev.key === 'Home') nextIdx = 0;
+  else if (ev.key === 'End') nextIdx = cards.length - 1;
+  cards.forEach((card, i) => { card.tabIndex = i === nextIdx ? 0 : -1; });
+  cards[nextIdx].focus();
+ });
+}
 if ($('obDismissBtn')) $('obDismissBtn').addEventListener('click', () => {
- try { localStorage.setItem(ONBOARD_DISMISS_KEY, '1'); } catch {}
+ writeUnifiedOnboardingDismissed(typeof localStorage !== 'undefined' ? localStorage : null, true);
+ if (typeof onboardingStore !== 'undefined' && onboardingStore && typeof onboardingStore.dismiss === 'function') onboardingStore.dismiss();
+ if (typeof renderOnboardingChecklistCard === 'function') renderOnboardingChecklistCard();
  $('onboardingDialog').close();
 });
 if ($('obStepper')) for (const tab of $('obStepper').querySelectorAll('.wiz-step-tab')) {
@@ -11914,9 +12616,23 @@ if ($('obIncludeToken')) $('obIncludeToken').addEventListener('change', renderOn
 if ($('obRefreshBtn')) $('obRefreshBtn').addEventListener('click', async () => {
  const b = $('obRefreshBtn'); b.disabled = true;
  try { await refresh(); } catch {}
- finally { b.disabled = false; renderOnboardingDialog(); }
+ finally {
+  obLiveLastCheckedAt = Date.now();
+  b.disabled = false;
+  renderOnboardingDialog();
+  const nonHuman = peers().filter(p => !isHuman(p));
+  const onlineCnt = nonHuman.filter(online).length;
+  if (onlineCnt > 0) {
+   showToast(t('✅ 온라인 봇 ' + onlineCnt + '개를 감지했습니다', '✅ Detected ' + onlineCnt + ' online bot(s)'), 'success');
+  } else if (nonHuman.length > 0) {
+   showToast(t('⏳ 등록된 봇 ' + nonHuman.length + '개 · 온라인 연결 대기 중', '⏳ ' + nonHuman.length + ' bot(s) registered · waiting to come online'), 'info');
+  } else {
+   showToast(t('🔄 확인 완료 · 아직 연결된 봇이 없습니다', '🔄 Checked · no bots connected yet'), 'info');
+  }
+ }
 });
 if ($('obOpenChatBtn')) $('obOpenChatBtn').addEventListener('click', () => {
+ if ($('obOpenChatBtn').disabled) return;
  $('onboardingDialog').close();
  const firstBot = peers().find(p => !isHuman(p) && !isHost(p) && online(p)) || peers().find(p => !isHuman(p) && !isHost(p));
  openMessengerRoom(firstBot ? ('direct:' + firstBot.id) : 'all');
@@ -12016,6 +12732,8 @@ function applyStaticLang() {
  setTxt('#hostPopoverInspect', '봇 관리에서 보기', 'Open in Bot Manager');
  if (typeof renderGetStartedIfOpen === 'function') renderGetStartedIfOpen();
  if (typeof renderHostCliManagerIfOpen === 'function') renderHostCliManagerIfOpen();
+ if (typeof renderOnboardingChecklistCard === 'function') renderOnboardingChecklistCard();
+ if (typeof syncMobilePairUi === 'function') syncMobilePairUi();
  setTxt('.inspector-title strong', '봇 관리', 'Bot Manager');
  setTxt('#tab-peers', '봇 목록', 'Bots');
  setTxt('#tab-flow', '전달 로그', 'Delivery Log');
@@ -23968,33 +24686,66 @@ function syncR5StaticLang() {
   });
  }
 
- // #68 First-Run Guided Onboarding Checklist Card
+ // #68 / #158-#160 Unified 5-Step Guided Onboarding Checklist Card
+ function runOnboardingCardStepAction(stepId) {
+  if (stepId === 'hub_connected' || stepId === 'tunnel_ready') {
+   openToken(false);
+  } else if (stepId === 'first_bot_online') {
+   openOnboardingDialog(2);
+  } else if (stepId === 'first_test_msg') {
+   openMessengerRoom(firstUnreadRoomId() || activeRoomId || 'all');
+  } else if (stepId === 'rules_configured') {
+   if ($('pushToggle')) $('pushToggle').click();
+   else if (typeof openCommandPalette === 'function') openCommandPalette();
+  }
+ }
  function renderOnboardingChecklistCard() {
   const card = $('onboardingChecklistCard'), list = $('onboardingCardList'), prog = $('onboardingProgress');
   if (!card || !list) return;
   const st = onboardingStore.getState();
-  card.hidden = st.dismissed;
-  if (st.dismissed) return;
-  if (prog) prog.textContent = st.done.length + ' / ' + st.total;
-  const defs = [
-   { key: 'room', label: t('💬 대화방 열기', '💬 Open a Room'), run: () => openMessengerRoom(activeRoomId || 'all') },
-   { key: 'cmdk', label: t('⌘K 명령 팔레트', '⌘K Command Palette'), run: () => openCommandPalette() },
-   { key: 'board', label: t('📋 업무 보드 보기', '📋 Open Task Board'), run: () => setBoardMode(true) },
-   { key: 'search', label: t('🔎 전체 검색 열기', '🔎 Global Search'), run: () => openGlobalSearch() },
-  ];
+  const dismissed = st.dismissed || readUnifiedOnboardingDismissed(_r6Storage);
+  card.hidden = dismissed;
+  if (dismissed) return;
+  const wsSnap = typeof buildWorkspaceOnboardingSnapshot === 'function' ? buildWorkspaceOnboardingSnapshot() : {};
+  const computed = computeWorkspaceOnboardingSteps(wsSnap);
+  if ($('onboardingCardTitle')) $('onboardingCardTitle').textContent = t('🧭 빠른 시작 체크리스트', '🧭 Quick Start Checklist');
+  if (prog) prog.textContent = computed.completedCount + ' / ' + computed.total;
+  if ($('onboardingCardProgressTrack')) {
+   $('onboardingCardProgressTrack').setAttribute('aria-valuemax', String(computed.total));
+   $('onboardingCardProgressTrack').setAttribute('aria-valuenow', String(computed.completedCount));
+  }
+  if ($('onboardingCardProgressFill')) {
+   $('onboardingCardProgressFill').style.transform = 'scaleX(' + computed.progressRatio.toFixed(4) + ')';
+  }
+  if ($('onboardingReopenGuideBtn')) {
+   $('onboardingReopenGuideBtn').textContent = t('가이드 다시 열기', 'Re-open Setup Guide');
+   $('onboardingReopenGuideBtn').setAttribute('aria-label', t('설정 가이드 다시 열기', 'Re-open setup guide'));
+  }
+  if ($('onboardingDismissBtn')) {
+   $('onboardingDismissBtn').textContent = t('닫기', 'Dismiss');
+   $('onboardingDismissBtn').setAttribute('aria-label', t('시작 체크리스트 닫기', 'Dismiss onboarding checklist'));
+  }
   list.replaceChildren();
-  for (const d of defs) {
-   const isDone = st.done.includes(d.key);
-   const btn = el('button', 'ob-card-item' + (isDone ? ' is-done' : ''), (isDone ? '✅ ' : '○ ') + d.label);
+  for (const step of computed.steps) {
+   const isDone = Boolean(step.done);
+   const btn = el('button', 'ob-card-item ob-card-item-btn' + (isDone ? ' is-done' : (step.active ? ' is-active' : '')));
    btn.type = 'button';
+   btn.dataset.stepId = step.id;
    btn.setAttribute('aria-pressed', String(isDone));
-   btn.setAttribute('aria-label', d.label);
-   btn.addEventListener('click', d.run);
+   const titleTxt = t(step.titleKo, step.titleEn);
+   const actTxt = t(step.actionLabelKo, step.actionLabelEn);
+   btn.setAttribute('aria-label', titleTxt + ' — ' + actTxt);
+   btn.append(
+    el('span', '', (isDone ? '✅ ' : '○ ') + titleTxt),
+    el('span', 'ob-card-item-act', isDone ? t('완료', 'Done') : (actTxt + ' →'))
+   );
+   btn.addEventListener('click', () => runOnboardingCardStepAction(step.id));
    list.append(btn);
   }
  }
  function markOnboardingMilestone(step) { onboardingStore.complete(step); renderOnboardingChecklistCard(); }
- if ($('onboardingDismissBtn')) $('onboardingDismissBtn').addEventListener('click', () => { onboardingStore.dismiss(); renderOnboardingChecklistCard(); });
+ if ($('onboardingReopenGuideBtn')) $('onboardingReopenGuideBtn').addEventListener('click', () => openOnboardingDialog(1));
+ if ($('onboardingDismissBtn')) $('onboardingDismissBtn').addEventListener('click', () => { writeUnifiedOnboardingDismissed(_r6Storage, true); onboardingStore.dismiss(); renderOnboardingChecklistCard(); });
  renderOnboardingChecklistCard();
 
  // #69 Export / Import Local UI Preferences JSON Backup
@@ -24482,6 +25233,13 @@ function syncR5StaticLang() {
 
   setTxt('#gsQuickTitle', '어떤 봇을 연결할까요?', 'Describe the bot or job');
   setPh('gsQuickInput', '예: 매일 뉴스 요약하는 뮤즈 봇, 배포 전 승인 필요 / Claude Code on Mac', 'e.g. Muse bot for daily briefing with approval required / Claude Code on Mac');
+  const presetBox = $('gsQuickPresetChips');
+  if (presetBox) {
+   for (const chip of presetBox.querySelectorAll('button[data-gs-preset]')) {
+    const p = GS_QUICK_PRESETS.find(item => item.id === chip.dataset.gsPreset);
+    if (p) chip.textContent = t(p.labelKo, p.labelEn);
+   }
+  }
   setTxt('#gsQuickCreateBtn', '생성 및 프롬프트 복사', 'Create & Copy Prompt');
   setTxt('#gsReviewNote', '실행 전 모든 설정을 직접 확인합니다 · You review everything before it runs', 'You review everything before it runs');
   renderGetStartedQuickPreview();
@@ -24553,11 +25311,28 @@ function syncR5StaticLang() {
  if ($('gsCloseBtn')) $('gsCloseBtn').addEventListener('click', () => closeGetStartedDialog(true));
  if ($('gsSkipSetupBtn')) {
   $('gsSkipSetupBtn').addEventListener('click', () => {
-   try { localStorage.setItem('peers_bridge.onboardingDismissed', '1'); } catch {}
+   writeUnifiedOnboardingDismissed(_r6Storage, true);
    if (typeof onboardingStore !== 'undefined' && onboardingStore && typeof onboardingStore.dismiss === 'function') onboardingStore.dismiss();
    if (typeof renderOnboardingChecklistCard === 'function') renderOnboardingChecklistCard();
    closeGetStartedDialog(true);
    showToast(t('온보딩 설정을 건너뛰었습니다. 상단 [시작하기]에서 언제든 다시 열 수 있습니다.', 'Skipped setup. You can reopen Get started anytime from the header.'), 'info');
+  });
+ }
+ if ($('gsQuickPresetChips')) {
+  $('gsQuickPresetChips').addEventListener('click', ev => {
+   const btn = ev.target && ev.target.closest ? ev.target.closest('button[data-gs-preset]') : null;
+   if (!btn) return;
+   const preset = GS_QUICK_PRESETS.find(item => item.id === btn.dataset.gsPreset);
+   if (!preset) return;
+   const input = $('gsQuickInput');
+   if (input) {
+    input.value = t(preset.promptKo, preset.promptEn);
+    input.focus();
+   }
+   for (const c of $('gsQuickPresetChips').querySelectorAll('button[data-gs-preset]')) {
+    c.classList.toggle('is-selected', c === btn);
+   }
+   renderGetStartedQuickPreview();
   });
  }
  if ($('gsQuickInput')) $('gsQuickInput').addEventListener('input', renderGetStartedQuickPreview);
