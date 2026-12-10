@@ -341,6 +341,35 @@ dialog.kt-messenger.dragging .ktm-side-head,dialog.kt-messenger.dragging .ktm-he
  .ktm-head .ktm-head-acts .ktm-call-btn.calling{animation:vcBtnPulse 1.8s ease-in-out infinite}
 }
 @keyframes vcBtnPulse{0%,100%{box-shadow:0 0 0 0 color-mix(in srgb,var(--live-dot) 45%,transparent)}50%{box-shadow:0 0 0 5px transparent}}
+@media (min-width: 761px){
+ dialog.kt-messenger[open]{grid-template-columns:clamp(208px,27%,276px) minmax(0,1fr)}
+ .ktm-main{container-type:inline-size;container-name:ktm-main}
+ .ktm-head{flex-wrap:wrap;row-gap:4px}
+ .ktm-head-left{flex:1 1 160px;min-width:min(160px,100%)}
+ .ktm-head-title{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-wrap:nowrap;max-width:100%}
+ .ktm-head-title .kub-ico-slot{display:inline-flex;vertical-align:-2px;margin-right:6px}
+ .ktm-bot-relay-badge{flex-shrink:0}
+ .ktm-head-acts{flex:0 1 auto;max-width:100%;margin-left:auto}
+ @container ktm-main (max-width: 980px){
+  .ktm-head{padding:8px 12px 0;gap:4px 8px}
+  .ktm-head-left{flex:1 1 100%;min-width:0;padding-bottom:4px}
+  .ktm-head-title{font-size:14px}
+  .ktm-chips{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;margin-top:4px}
+  .ktm-chips::-webkit-scrollbar{display:none}
+  .ktm-chip,.ktm-degraded-chip{flex-shrink:0;white-space:nowrap}
+  .ktm-head-acts{width:100%;justify-content:flex-start;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;-webkit-overflow-scrolling:touch;scroll-padding-inline-end:40px}
+  .ktm-head .ktm-head-acts button{padding:5px 8px 6px;min-height:30px;font-size:11px;flex-shrink:0;border-radius:9px 9px 0 0}
+  .ktm-head .ktm-head-acts button:focus-visible{outline-offset:-2px}
+  .ktm-head .ktm-head-acts button.ktm-icon-tab{padding:5px 7px 6px;min-width:30px}
+  .ktm-head .ktm-head-acts .ktm-tab-fillet{display:none!important}
+  .ktm-head .ktm-head-acts button:is([aria-pressed="true"],[aria-expanded="true"],.is-active,.active,.on,.auto-read-on,.is-muted,.calling,.muted-on,.mute-active){margin-bottom:0;border-radius:9px 9px 0 0;border-bottom:none;box-shadow:inset 0 -2px 0 var(--accent)}
+  .ktm-head .ktm-head-acts .ktm-close-btn{position:sticky;right:0;margin-left:auto;z-index:3;background:var(--kt-head-bg);box-shadow:-6px 0 8px -4px var(--kt-head-bg)}
+ }
+ @container ktm-main (max-width: 520px){
+  .ktm-head .ktm-head-acts button{padding:4px 6px 5px}
+  .ktm-head .ktm-head-acts button.ktm-icon-tab{padding:4px 6px 5px;min-width:28px}
+ }
+}
 .ktm-work-bar{flex-shrink:0;border-top:1px solid rgba(45,212,191,.3);background:linear-gradient(90deg,rgba(45,212,191,.11),rgba(56,189,248,.06));color:var(--text);font-size:11.5px;transition:background .18s ease,border-color .18s ease}
 .ktm-work-bar.waiting{border-top-color:rgba(245,158,11,.38);background:linear-gradient(90deg,rgba(245,158,11,.15),rgba(245,158,11,.05))}
 :root[data-theme="light"] .ktm-work-bar{border-top-color:rgba(13,148,136,.28);background:linear-gradient(90deg,rgba(13,148,136,.10),rgba(2,132,199,.05));color:#0f172a}
