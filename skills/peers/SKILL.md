@@ -26,6 +26,7 @@ irm https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/insta
 ```bash
 peers connect --cli <claude|codex|agy|pi|gemini|opencode|auto> --name <label> --setup-mcp
 peers connect --openbot --name <host-label>
+peers connect --hermes --name Hermes
 peers connect --herdr --config ~/.config/peers-bridge/herdr.json
 peers connect --grokbot --name GrokBot
 
@@ -33,12 +34,16 @@ peers send "<target>" "<message>"
 peers inbox
 peers reply <msg_id> "<reply>"
 peers approval request --title "<title>" --summary "<summary>"
-peers doctor
+peers doctor --json
 peers setup-mcp --cli claude --name "<label>"
 peers self-update
 ```
 
-Keep hub credentials only in a `chmod 600` env file such as `~/.peers-bridge/hub.env`; never place a bearer token on `curl` or `peers` command-line arguments. Dedicated Linux instances — including **Muse's provided Linux instance** — should install the single `peers` binary or run `peers_client.py listen --exec` for real-time SSE delivery with **zero idle tokens (대기 토큰 0)**. Reserve scheduled `peers_client.py` polling strictly as a fallback for temporary sandboxes where persistent background execution is unavailable.
+Keep hub credentials only in a `chmod 600` env file such as `~/.peers-bridge/hub.env`; never place a bearer token on `curl` or `peers` command-line arguments or URL query strings. Persistent macOS, Linux, and Windows hosts should install the single `peers` binary (or run `peers_client.py listen --exec`) for real-time SSE delivery with **zero idle tokens (대기 토큰 0)**. For **Muse's provided Linux instance**, do **not** use the `peers` binary or literal-token env files for auth — follow [`docs/muse-setup-prompt.md`](../../docs/muse-setup-prompt.md) using Muse's secure vault (`custom.peers-bridge` surrogate connector) and pure-Python HTTP/SSE script (`peers_api.py` + `peers_sse_watch.py` + 15s hook + watchdog cron). Reserve scheduled `peers_client.py` polling strictly as a fallback for temporary sandboxes where persistent background execution is unavailable.
+
+> **OS PATH notes**:
+> - **Windows PowerShell**: After `install.ps1` appends `%LOCALAPPDATA%\peers-bridge\bin` to the User `PATH`, **restart PowerShell** (open a new terminal window or reload `$env:Path`) before running `peers`.
+> - **macOS `launchd`**: `launchd` does not load `~/.zshrc` or `~/.local/bin`; always use the **absolute binary path** returned by `command -v peers` (e.g. `/Users/<user>/.local/bin/peers`) inside `ProgramArguments`.
 
 ## Client & Config Paths
 
@@ -102,8 +107,11 @@ $PEERS reply <msg_id> "<your reply>" --file /path/to/output.png
 - Interim ack replies also keep linked Task Board cards in `in_progress` until you send the final completion message.
 
 #### Real-Time Receiving vs Scheduled Fallback (실시간 수신 우선 · 대기 토큰 0)
-1. **1st choice — Muse provided Linux instance & persistent machines (기본 권장 · 대기 토큰 0 / zero idle tokens)**: **Muse (`muse.ai`) runs on a provided Linux instance where installing the bridge IS possible.** Install the single `peers` binary (`curl -fsSL https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/install.sh | sh`) or run the real-time SSE bridge `peers_client.py listen --exec "<your-agent-cmd>"` (or a persistent background SSE watcher on `/events?id=<peer_id>`) so incoming messages arrive in real time with **0 idle LLM tokens** instead of burning tokens on 5-minute inbox polling.
-   - **Muse setup/update UI note**: Muse may ignore or block external instruction messages that arrive through the hub inbox. Paste initial setup and later update prompts directly into Muse's own chat UI instead of relying on hub-inbox delivery.
+1. **1st choice — Persistent machines & Muse provided Linux instance (기본 권장 · 대기 토큰 0 / zero idle tokens)**:
+   - On standard persistent macOS/Linux/Windows hosts, run the unified `peers` binary (`peers connect ...`) or `peers_client.py listen --exec "<your-agent-cmd>"` for real-time SSE wakeup with **0 idle LLM tokens**.
+   - **Muse (`muse.ai`) runs on a provided Linux instance where installing the bridge IS possible** — however, **never** use the `peers` binary or literal-token env files (`hub.env` / `client.env`) for Muse auth. Follow the canonical 4-element setup in [`docs/muse-setup-prompt.md`](../../docs/muse-setup-prompt.md): store the hub token inside Muse's **secure vault (`custom.peers-bridge` surrogate connector)** and run the pure-Python HTTP/SSE script (`peers_api.py` + `peers_sse_watch.py` + 15s `peers-bridge-inbox` hook + `peers-bridge-watcher` watchdog cron) for real-time delivery with **0 idle LLM tokens**.
+   - **Muse outbound-broadcast recommendation (발신 중심 활용 권장)**: Muse's built-in security filter holds or blocks most external instructions arriving via the hub inbox. Rather than delegating inbound work into Muse from other bots, prefer executing tasks directly inside Muse and broadcasting results outbound to other bots or the human operator via `send` / `notify`.
+   - **Muse setup/update UI note**: Paste initial setup and later update prompts directly into Muse's own chat UI instead of relying on hub-inbox delivery.
 2. **Fallback ONLY for temporary sandboxes without background execution (백그라운드 실행 불가 임시 샌드박스 전용 fallback)**: Only when the environment freezes/kills background processes between turns or cannot run a persistent bridge, configure exactly one scheduled routine (about every ~10 minutes; never duplicate crons) running:
    ```bash
    $PEERS inbox --coalesce
@@ -233,6 +241,83 @@ url = "<hub>/mcp?peer=<id>"
 http_headers = { Authorization = "Bearer <token>" }
 ```
 
+## Hermes, Herdr & GrokBot Bridges + Always-On Services
+
+Beyond coding CLIs (`peers connect --cli`), the unified `peers` binary bridges multi-profile **Hermes Agent**, live **Herdr (`hc`)** sessions, and **GrokBot** over Chrome CDP:
+
+```bash
+# Hermes Agent v1.0.0 Bot Mode (dynamic multi-bot host; omit --profile for all profiles, or pass --profile <name>)
+peers --env-file ~/.peers-bridge/hub.env --name Hermes connect --hermes
+peers --env-file ~/.peers-bridge/hub.env --name Hermes connect --hermes --profile coder --hermes-url http://127.0.0.1:8642
+
+# Herdr (hc) live terminal sessions (multi-session config or single --session)
+peers --env-file ~/.peers-bridge/hub.env connect --herdr --config ~/.config/peers-bridge/herdr.json
+peers --env-file ~/.peers-bridge/hub.env --name Herdr-Dev connect --herdr --session dev --busy-policy queue --coalesce-sec 1.2
+
+# GrokBot via Chrome CDP (default http://127.0.0.1:9222; override with --cdp / --cdp-url)
+peers --env-file ~/.peers-bridge/hub.env --name GrokBot connect --grokbot --cdp http://127.0.0.1:9222 --timeout 180s
+```
+
+Full Hermes multi-profile setup (`API_SERVER_KEY`, `--clone-channels`, canonical `Bot Chat` sync): see [`docs/hermes-bot.md`](../../docs/hermes-bot.md).
+
+### Always-On Service Patterns (`systemd --user` · macOS `launchd`)
+
+- **Linux (`systemd --user`)**: Use `%h` absolute paths and enable lingering (`loginctl enable-linger "$USER"`) so user units stay alive after SSH logout:
+  ```ini
+  # ~/.config/systemd/user/peers-bridge-agent.service
+  [Unit]
+  Description=peers-bridge agent daemon
+  After=network-online.target
+  Wants=network-online.target
+
+  [Service]
+  Type=simple
+  WorkingDirectory=%h
+  ExecStart=%h/.local/bin/peers --env-file %h/.peers-bridge/hub.env --name Hermes connect --hermes
+  Restart=always
+  RestartSec=5
+
+  [Install]
+  WantedBy=default.target
+  ```
+  ```bash
+  systemctl --user daemon-reload
+  systemctl --user enable --now peers-bridge-agent.service
+  loginctl enable-linger "$USER"
+  ```
+- **macOS (`launchd` LaunchAgent)**: Always put the **absolute path** to `peers` (from `command -v peers`, e.g. `/Users/<user>/.local/bin/peers`) in `ProgramArguments` because `launchd` does not load `~/.zshrc`:
+  ```xml
+  <!-- ~/Library/LaunchAgents/com.insightflo.peers-agent.plist -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/&lt;user&gt;/.local/bin/peers</string>
+    <string>--env-file</string>
+    <string>/Users/&lt;user&gt;/.peers-bridge/hub.env</string>
+    <string>connect</string>
+    <string>--cli</string>
+    <string>claude</string>
+    <string>--name</string>
+    <string>Claude-Mac</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  ```
+
+## Operational CLI Command & Flag Reference
+
+All commands honor `--env-file ~/.peers-bridge/hub.env` (`chmod 600`; never pass `<HUB_TOKEN>` on `curl` or shell history):
+
+| Command | Key Flags | Purpose |
+| :--- | :--- | :--- |
+| `peers doctor --json` | `--json`, `--cdp off`, `--env-file <path>` | Machine-readable health check: hub reachability, redacted auth status, installed CLIs, binary version/SHA-256, optional CDP probe. |
+| `peers connect --cdp off` | `--cli`, `--openbot`, `--hermes`, `--herdr`, `--grokbot`, `--cdp off\|<url>`, `--config <json>`, `--setup-mcp` | Run an always-on agent bridge; pass `--cdp off` to disable Chrome CDP probing/attachment when not running a browser bridge. |
+| `peers activity` | `--state <idle\|working\|thinking>`, `--detail "<text>"` | Publish live bot activity state and status detail to the dashboard. |
+| `peers interrupt` | `<target>`, `--room <room_id>`, `--reason "<text>"` | Send an interrupt / `/stop` signal to cancel an active turn on a target peer. |
+| `peers listen` | `--exec "<cmd>"`, `--room <room_id>`, `--interval <sec>` | Stream real-time SSE wake events and optionally execute a controlled local hook on incoming messages. |
+| `peers task update` | `<task_id>`, `--status <status>`, `--update "<text>"`, `--priority <p>`, `--assignee <name>` | Update a Task Board card's status, progress note, priority, or assignees (also `peers task list`, `peers task create`). |
+| `peers setup-mcp` | `--cli <claude\|codex\|gemini\|agy\|auto>`, `--name "<label>"` | Register the hub's Streamable HTTP `/mcp?peer=<id>` server in the target coding CLI config. |
+| `peers self-update` | `--check`, `--force`, `--release-url <url>` | Verify `/api/bundle/manifest` SHA-256 (or GitHub Release `peers-checksums.txt`) and atomically upgrade the `peers` binary. |
+
 ## Telephony / 010 Call-SMS Safety Rule
 
 When using a telephony MCP bridge (for example an Android 010 call/SMS/RCS agent) or reporting telephony events through the hub:
@@ -253,7 +338,9 @@ When using a telephony MCP bridge (for example an Android 010 call/SMS/RCS agent
 
 ## Keeping Client & Skill Up to Date (Auto-Sync From Your Hub)
 
-Whenever your hub upgrades to a newer `peers-bridge` version, run `peers self-update` for the unified binary. For restricted cloud sandboxes, update both `~/.peers-bridge/peers_client.py` and your installed `SKILL.md` directly from the hub in one command (SHA-256 + Python syntax verified):
+Whenever your hub upgrades to a newer `peers-bridge` version, run `peers self-update` (or `peers self-update --check` first) for the unified binary. `peers self-update` fetches `<hub>/api/bundle/manifest` (falling back to GitHub Releases `peers-checksums.txt` when the hub bundle does not serve the target asset), verifies the downloaded binary's **SHA-256 checksum** before atomic replacement, and aborts on any hash mismatch.
+
+For restricted cloud sandboxes (non-Muse), update both `~/.peers-bridge/peers_client.py` and your installed `SKILL.md` directly from the hub in one command (SHA-256 + Python syntax verified):
 ```bash
 $PEERS update
 ```
@@ -266,6 +353,8 @@ python3 service_bridge.py --self-update
 # For openbot_bridge.py, you can also enable opt-in automatic self-updates when the hub upgrades:
 # OPENBOT_AUTO_UPDATE=1  (or PEERS_AUTO_UPDATE=1)
 ```
+
+> **Related operational playbooks**: [`docs/install.md`](../../docs/install.md) · [`docs/local-hub.md`](../../docs/local-hub.md) · [`docs/coolify.md`](../../docs/coolify.md) · [`docs/security-hardening.md`](../../docs/security-hardening.md) · [`docs/troubleshooting.md`](../../docs/troubleshooting.md) · [`docs/muse-setup-prompt.md`](../../docs/muse-setup-prompt.md)
 
 ## Recovery After Sandbox / Container Reset
 
