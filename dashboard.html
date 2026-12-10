@@ -1264,7 +1264,7 @@ dialog.global-search-dialog[open]{display:flex;flex-direction:column}
 .kt-thread-pill:hover{background:#16344a;border-color:#38bdf8;color:#e0f2fe}
 :root[data-theme="light"] .kt-thread-pill{background:#e0f2fe;border-color:#7dd3fc;color:#075985}
 :root[data-theme="light"] .kt-thread-pill:hover{background:#bae6fd;border-color:#0369a1;color:#0c4a6e}
-.ktm-thread-drawer{position:absolute;top:0;right:0;bottom:0;z-index:32;width:min(380px,92%);background:#0e1725;color:#e8eef8;border-left:1px solid var(--dialog-border);box-shadow:-12px 0 36px rgba(0,0,0,.45);display:flex;flex-direction:column;transform:translateX(100%);opacity:0;transition:transform 170ms ease-out,opacity 170ms ease-out}
+.ktm-thread-drawer{position:absolute;top:0;right:0;bottom:0;z-index:32;width:min(380px,92%);background:var(--dialog-bg);color:var(--text);border-left:1px solid var(--dialog-border);box-shadow:-12px 0 36px rgba(0,0,0,.45);display:flex;flex-direction:column;transform:translateX(100%);opacity:0;transition:transform 170ms ease-out,opacity 170ms ease-out}
 .ktm-thread-drawer.open{transform:translateX(0);opacity:1}
 :root[data-theme="light"] .ktm-thread-drawer{background:#ffffff;color:#0f172a;border-left-color:#cbd5e1;box-shadow:-12px 0 28px rgba(15,23,42,.18)}
 .ktm-thread-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border);background:var(--panel-card-head)}
@@ -1358,7 +1358,7 @@ dialog.global-search-dialog[open]{display:flex;flex-direction:column}
 :root[data-theme="light"] .ktm-split-btn[aria-pressed="true"]{background:#0f766e;color:#ffffff;border-color:#0f766e}
 dialog.kt-messenger.split-open:not(.custom-pos){width:min(1340px,calc(100vw - 28px))}
 dialog.kt-messenger.split-open[open]{grid-template-columns:276px minmax(0,1fr) minmax(300px,360px)}
-.ktm-split-pane{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;border-left:1px solid var(--border);background:#0e1725;color:#e8eef8}
+.ktm-split-pane{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;border-left:1px solid var(--border);background:var(--dialog-bg);color:var(--text)}
 :root[data-theme="light"] .ktm-split-pane{background:#ffffff;color:#0f172a;border-left-color:#cbd5e1}
 .ktm-split-head{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:9px 11px;border-bottom:1px solid var(--border);background:#111b29;flex-shrink:0}
 :root[data-theme="light"] .ktm-split-head{background:#f8fafc;border-bottom-color:#dbe3ee}
@@ -1394,7 +1394,7 @@ dialog.kt-messenger.split-open[open]{grid-template-columns:276px minmax(0,1fr) m
 .ktm-gallery-btn{display:inline-flex;align-items:center;justify-content:center;font-size:13px;transition:background-color 140ms ease-out,border-color 140ms ease-out}
 .ktm-gallery-btn[aria-expanded="true"]{background:#122737;color:#bae6fd;border-color:#38bdf8}
 :root[data-theme="light"] .ktm-gallery-btn[aria-expanded="true"]{background:#0f766e;color:#ffffff;border-color:#0f766e}
-.ktm-gallery-drawer{position:absolute;top:0;right:0;bottom:0;z-index:32;width:min(380px,92%);background:#0e1725;color:#e8eef8;border-left:1px solid var(--dialog-border);box-shadow:-12px 0 36px rgba(0,0,0,.45);display:flex;flex-direction:column;transform:translateX(100%);opacity:0;transition:transform 170ms ease-out,opacity 170ms ease-out}
+.ktm-gallery-drawer{position:absolute;top:0;right:0;bottom:0;z-index:32;width:min(380px,92%);background:var(--dialog-bg);color:var(--text);border-left:1px solid var(--dialog-border);box-shadow:-12px 0 36px rgba(0,0,0,.45);display:flex;flex-direction:column;transform:translateX(100%);opacity:0;transition:transform 170ms ease-out,opacity 170ms ease-out}
 .ktm-gallery-drawer.open{transform:translateX(0);opacity:1}
 :root[data-theme="light"] .ktm-gallery-drawer{background:#ffffff;color:#0f172a;border-left-color:#cbd5e1;box-shadow:-12px 0 28px rgba(15,23,42,.18)}
 .ktm-gallery-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border);background:#111b29}
@@ -1436,7 +1436,7 @@ dialog.kt-messenger.split-open[open]{grid-template-columns:276px minmax(0,1fr) m
 .kt-code-expand:hover{background:#1c334a;border-color:#38bdf8}
 :root[data-theme="light"] .kt-code-expand{background:#e0f2fe;color:#075985;border-color:#7dd3fc}
 :root[data-theme="light"] .kt-code-expand:hover{background:#bae6fd;border-color:#0369a1}
-dialog.code-artifact-dialog{width:min(980px,calc(100vw - 24px));max-height:min(88dvh,820px);padding:0;overflow:hidden;border:1px solid var(--dialog-border);border-radius:14px;background:#0e1725;color:#e8eef8;box-shadow:var(--dialog-shadow)}
+dialog.code-artifact-dialog{width:min(980px,calc(100vw - 24px));max-height:min(88dvh,820px);padding:0;overflow:hidden;border:1px solid var(--dialog-border);border-radius:14px;background:var(--dialog-bg);color:var(--text);box-shadow:var(--dialog-shadow)}
 dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 :root[data-theme="light"] dialog.code-artifact-dialog{background:#ffffff;color:#0f172a;border-color:#cbd5e1}
 .ca-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;border-bottom:1px solid var(--border);background:#111b29;flex-wrap:wrap}
@@ -2095,10 +2095,10 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  .ktm-tool-meta{display:grid;gap:2px;min-width:0;flex:1}
  .ktm-tool-name{font-size:12.5px;font-weight:600;color:var(--text);line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  .ktm-tool-desc{font-size:11px;color:var(--ktm-tools-muted);line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
- .ktm-pill-switch{position:relative;display:inline-flex;align-items:center;width:40px;height:22px;padding:2px;border-radius:999px;border:1px solid var(--ktm-switch-off-border);background-color:var(--ktm-switch-off-bg);flex-shrink:0;cursor:pointer;transition:background-color 140ms ease-out,border-color 140ms ease-out,box-shadow 140ms ease-out}
+ .ktm-pill-switch{position:relative;display:inline-flex;align-items:center;width:40px;height:22px;padding:2px;border-radius:999px;border:1px solid var(--ktm-switch-off-border);background-color:var(--ktm-switch-off-bg);flex-shrink:0;cursor:pointer;transition:opacity 140ms ease-out,transform 140ms ease-out}
  .ktm-pill-switch:not(:disabled):active{transform:none}
  .ktm-pill-switch[aria-checked="true"]{background-color:var(--ktm-switch-on-bg);border-color:var(--ktm-switch-on-bg)}
- .ktm-pill-thumb{display:block;width:16px;height:16px;border-radius:50%;background-color:var(--ktm-switch-off-thumb);box-shadow:0 1px 2px rgba(15,23,42,.25);transform:translateX(0);transition:transform 140ms ease-out,background-color 140ms ease-out;pointer-events:none}
+ .ktm-pill-thumb{display:block;width:16px;height:16px;border-radius:50%;background-color:var(--ktm-switch-off-thumb);box-shadow:0 1px 2px rgba(15,23,42,.25);transform:translateX(0);transition:transform 140ms ease-out;pointer-events:none}
  .ktm-pill-switch[aria-checked="true"] .ktm-pill-thumb{background-color:var(--ktm-switch-on-thumb);transform:translateX(18px)}
  @media (max-width: 760px){
   .ktm-tools-popover{left:8px;right:auto;max-width:calc(100vw - 24px);max-height:min(62vh,360px);overflow-y:auto}
@@ -2152,9 +2152,9 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  :root[data-theme="light"] .ob-card-progress-track{background:#cbd5e1}
  .ob-card-progress-fill{width:100%;height:100%;border-radius:999px;background:#2dd4bf;transform-origin:left center;transition:transform 150ms ease}
  :root[data-theme="light"] .ob-card-progress-fill{background:#0d9488}
- .ob-card-reopen{padding:3px 8px;font-size:11px;font-weight:600;border-radius:6px;border:1px solid #2c6f68;background:#0f2d2b;color:#99f6e4;transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease,transform 140ms ease}
+ .ob-card-reopen{padding:3px 8px;font-size:11px;font-weight:600;border-radius:6px;border:1px solid #2c6f68;background:#0f2d2b;color:#99f6e4;transition:opacity 140ms ease,transform 140ms ease}
  :root[data-theme="light"] .ob-card-reopen{border-color:#0f766e;background:#ccfbf1;color:#115e59}
- .ob-card-item-btn{cursor:pointer;justify-content:space-between;transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease,transform 140ms ease}
+ .ob-card-item-btn{cursor:pointer;justify-content:space-between;transition:opacity 140ms ease,transform 140ms ease}
  .ob-card-item-btn.is-active{border-color:#38bdf8;background:#0f2238;color:#e0f2fe}
  :root[data-theme="light"] .ob-card-item-btn.is-active{border-color:#0284c7;background:#e0f2fe;color:#0c4a6e}
  .ob-card-item-act{font-size:10.5px;font-weight:700;opacity:.9;white-space:nowrap}
@@ -2171,7 +2171,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  .ob-chat-hint{flex-basis:100%;font-size:11px;color:var(--soft);margin-top:2px}
  #obOpenChatBtn:disabled{opacity:.55;cursor:not-allowed}
  .gs-preset-chips{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:6px}
- .gs-preset-chip{padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid #355873;background:#0f2238;color:#e0f2fe;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease,transform 140ms ease}
+ .gs-preset-chip{padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid #355873;background:#0f2238;color:#e0f2fe;cursor:pointer;transition:opacity 140ms ease,transform 140ms ease}
  :root[data-theme="light"] .gs-preset-chip{border-color:#7dd3fc;background:#e0f2fe;color:#075985}
  .gs-preset-chip.is-selected{border-color:#2dd4bf;background:#0f2d2b;color:#99f6e4}
  :root[data-theme="light"] .gs-preset-chip.is-selected{border-color:#0d9488;background:#ccfbf1;color:#115e59}
@@ -2216,6 +2216,11 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  .kub-ico-slot{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;line-height:1;pointer-events:none}
  .kub-lbl{display:inline;min-width:0}
  .top-actions button,.manage-actions button,.wiz-target-pills button,.board-col-title,.board-bulk-bar button,.ba-toggle,.today-head h2,.af-head h2,.mob-sheet-head h2,.today-jump-row>span:first-child,.af-item-title,.task-cl-badge,.board-prio-pill,.badge,.peer-add-cta{display:inline-flex;align-items:center;gap:5px}
+ dialog :is(h2,button,a,.svc-step-head span,.svc-box-title,.svc-box-title span,.kub-ico-wrap,.token-step-title,.link-safety-badge,.vc-voice-pill,.ktm-side-head strong,.ktm-top-popover-head span,.ktm-sum-head span,.ktm-relay-opt span,.inline-status,.ob-live-info>span,.token-conn-banner-main>span,.wiz-celebrate>span,.svc-guide-status>span):not([hidden]):has(.kub-ico-slot){display:inline-flex;align-items:center;gap:6px}
+ dialog .ktm-drop-overlay{gap:8px}
+ dialog .vc-circle-btn .kub-ico{width:22px;height:22px}
+ dialog .ob-card-ico .kub-ico{width:20px;height:20px}
+ dialog .ob-status-ico{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
  .cmd-palette-ico,.gs-ico,.cmd-palette-item-ico,.mob-sheet-ico{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
  .kub-pop-card{border-radius:14px;border:1px solid var(--kub-pop-border);background:var(--kub-pop-bg);color:var(--text);box-shadow:var(--kub-pop-shadow)}
  .more-tools-menu.kub-pop-card{border-radius:14px;border-color:var(--kub-pop-border);background:var(--kub-pop-bg);box-shadow:var(--kub-pop-shadow);padding:12px}
@@ -2672,48 +2677,48 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 </dialog>
 <dialog id="installAppDialog" class="svc-guide-dialog" aria-labelledby="installAppTitle">
  <div class="svc-guide-head">
-  <div><h2 id="installAppTitle">📲 스마트폰 · PC 앱 설치</h2><p class="form-note" id="installAppDesc">안드로이드는 네이티브 앱(APK) 설치를 권장하며, iOS·PC에서는 설치 없는 브라우저 웹앱(PWA)을 바로 추가할 수 있습니다.</p></div>
+  <div><h2 id="installAppTitle"><span class="kub-ico-slot" data-kub-ico="mobile-install" aria-hidden="true"></span><span class="kub-lbl">스마트폰 · PC 앱 설치</span></h2><p class="form-note" id="installAppDesc">안드로이드는 네이티브 앱(APK) 설치를 권장하며, iOS·PC에서는 설치 없는 브라우저 웹앱(PWA)을 바로 추가할 수 있습니다.</p></div>
   <button type="button" id="installAppCloseX" aria-label="Close">×</button>
  </div>
  <div id="installApkBox" class="svc-step" style="border-color:var(--ok-border);background:var(--success-bg)">
-  <div class="svc-step-head"><span id="installApkTitle">🤖 안드로이드 네이티브 앱 (APK · 권장)</span><span class="badge ok" id="installApkBadge">Native App</span></div>
+  <div class="svc-step-head"><span id="installApkTitle"><span class="kub-ico-slot" data-kub-ico="bot" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">안드로이드 네이티브 앱 (APK · 권장)</span></span><span class="badge ok" id="installApkBadge">Native App</span></div>
   <p class="svc-inline-note" id="installApkDesc">초절전 백그라운드 알림, 마크다운 표, 실시간 음성 통화를 지원하는 Android 전용 네이티브 앱입니다. 내려받은 APK 파일을 열어 바로 설치하세요.</p>
   <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-   <a id="installApkDownloadBtn" class="attachment" style="border-color:var(--primary-border);background:var(--primary-bg);color:var(--primary-text);font-weight:700;padding:7px 12px" href="https://github.com/insightflo/peers-bridge/releases/latest/download/peers-bridge-android.apk" target="_blank" rel="noopener noreferrer">📥 최신 Android 앱 (APK) 다운로드</a>
-   <a id="installApkReleasesLink" class="attachment" href="https://github.com/insightflo/peers-bridge/releases" target="_blank" rel="noopener noreferrer">🏷️ 전체 릴리스 보기</a>
+   <a id="installApkDownloadBtn" class="attachment" style="border-color:var(--primary-border);background:var(--primary-bg);color:var(--primary-text);font-weight:700;padding:7px 12px" href="https://github.com/insightflo/peers-bridge/releases/latest/download/peers-bridge-android.apk" target="_blank" rel="noopener noreferrer"><span class="kub-ico-slot" data-kub-ico="download" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">최신 Android 앱 (APK) 다운로드</span></a>
+   <a id="installApkReleasesLink" class="attachment" href="https://github.com/insightflo/peers-bridge/releases" target="_blank" rel="noopener noreferrer"><span class="kub-ico-slot" data-kub-ico="tag" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">전체 릴리스 보기</span></a>
   </div>
   <div id="installMobileCreds" style="margin-top:10px;padding-top:9px;border-top:1px solid var(--ok-border);display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-   <span class="form-note" id="installMobileCredsNote" style="margin-right:auto">📱 앱 설치 후 바로 붙여넣기:</span>
-   <button type="button" id="installCopyHubOrigin">🌐 허브 주소 복사</button>
-   <button type="button" id="installCopyHubToken" class="primary">📋 현재 토큰 복사</button>
+   <span class="form-note" id="installMobileCredsNote" style="margin-right:auto"><span class="kub-ico-slot" data-kub-ico="smartphone" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">앱 설치 후 바로 붙여넣기:</span></span>
+   <button type="button" id="installCopyHubOrigin"><span class="kub-ico-slot" data-kub-ico="globe" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">허브 주소 복사</span></button>
+   <button type="button" id="installCopyHubToken" class="primary"><span class="kub-ico-slot" data-kub-ico="copy" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">현재 토큰 복사</span></button>
   </div>
  </div>
  <div id="installIosPushHint" class="svc-step" style="border-color:var(--warn-border);background:var(--notice-bg)" hidden>
-  <div class="svc-step-head"><span style="color:var(--notice-text)">🔔 아이폰 푸시 알림을 켜려면 먼저 홈 화면에 추가해 주세요</span></div>
-  <p class="svc-inline-note" style="color:var(--notice-text)">iOS 보안 정책상 Safari 탭에서는 푸시 알림이 비활성화됩니다. 아래 순서대로 <strong>홈 화면에 추가</strong>한 뒤, 생성된 아이콘으로 열어 <strong>🔔 알림</strong>을 켜면 봇 답장을 아이폰 잠금화면·배지 알림으로 받을 수 있습니다.</p>
+  <div class="svc-step-head"><span style="color:var(--notice-text)"><span class="kub-ico-slot" data-kub-ico="bell" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">아이폰 푸시 알림을 켜려면 먼저 홈 화면에 추가해 주세요</span></span></div>
+  <p class="svc-inline-note" style="color:var(--notice-text)">iOS 보안 정책상 Safari 탭에서는 푸시 알림이 비활성화됩니다. 아래 순서대로 <strong>홈 화면에 추가</strong>한 뒤, 생성된 아이콘으로 열어 <strong>알림</strong>을 켜면 봇 답장을 아이폰 잠금화면·배지 알림으로 받을 수 있습니다.</p>
  </div>
  <div id="installAppNativeWrap" class="svc-step" hidden>
-  <div class="svc-step-head"><span id="installAppNativeTitle">🌐 브라우저 웹앱 (PWA) 1클릭 추가</span></div>
+  <div class="svc-step-head"><span id="installAppNativeTitle"><span class="kub-ico-slot" data-kub-ico="globe" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">브라우저 웹앱 (PWA) 1클릭 추가</span></span></div>
   <p class="svc-inline-note" id="installAppNativeNote">APK를 설치하지 않고 지금 브라우저에서 바로 홈 화면 웹앱(PWA)으로 추가할 수도 있습니다.</p>
-  <div style="margin-top:8px"><button type="button" id="installAppTriggerBtn">🌐 홈 화면에 웹앱(PWA) 추가</button></div>
+  <div style="margin-top:8px"><button type="button" id="installAppTriggerBtn"><span class="kub-ico-slot" data-kub-ico="globe" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">홈 화면에 웹앱(PWA) 추가</span></button></div>
  </div>
  <div class="svc-step">
-  <div class="svc-step-head"><span id="installAndroidPwaTitle">🌐 안드로이드 웹앱 대안 (Chrome PWA · 설치 없이 쓰기)</span></div>
-  <p class="svc-inline-note" id="installAndroidPwaDesc">APK 대신 브라우저 웹앱(PWA)으로 쓰려면: 1. <strong>크롬 주소창 오른쪽 위 <code>⋮</code> 버튼</strong> → 2. <strong>홈 화면에 추가 / 앱 설치</strong> → 3. 상단 <strong>🔔 알림</strong> 켜기.</p>
+  <div class="svc-step-head"><span id="installAndroidPwaTitle"><span class="kub-ico-slot" data-kub-ico="globe" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">안드로이드 웹앱 대안 (Chrome PWA · 설치 없이 쓰기)</span></span></div>
+  <p class="svc-inline-note" id="installAndroidPwaDesc">APK 대신 브라우저 웹앱(PWA)으로 쓰려면: 1. <strong>크롬 주소창 오른쪽 위 <code>⋮</code> 버튼</strong> → 2. <strong>홈 화면에 추가 / 앱 설치</strong> → 3. 상단 <strong>알림</strong> 켜기.</p>
  </div>
  <div class="svc-step">
-  <div class="svc-step-head"><span id="installIosPwaTitle">🍎 아이폰 / 아이패드 (Safari 웹앱 · PWA)</span></div>
-  <p class="svc-inline-note" id="installIosPwaDesc">1. <strong>사파리 화면 아래 공유(⬆️) 버튼</strong>을 누르세요.<br>2. 아래로 내려 <strong>홈 화면에 추가</strong>를 누릅니다.<br>3. 홈 화면에 생긴 <strong>peers-bridge</strong> 아이콘으로 연 뒤 상단 <strong>🔔 알림</strong>을 켜세요.</p>
+  <div class="svc-step-head"><span id="installIosPwaTitle"><span class="kub-ico-slot" data-kub-ico="smartphone" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">아이폰 / 아이패드 (Safari 웹앱 · PWA)</span></span></div>
+  <p class="svc-inline-note" id="installIosPwaDesc">1. <strong>사파리 화면 아래 공유 버튼</strong>을 누르세요.<br>2. 아래로 내려 <strong>홈 화면에 추가</strong>를 누릅니다.<br>3. 홈 화면에 생긴 <strong>peers-bridge</strong> 아이콘으로 연 뒤 상단 <strong>알림</strong>을 켜세요.</p>
  </div>
  <div class="svc-step">
-  <div class="svc-step-head"><span id="installPcPwaTitle">💻 PC (Chrome / Edge 웹앱 · PWA)</span></div>
-  <p class="svc-inline-note" id="installPcPwaDesc">주소창 오른쪽 끝의 <strong>설치 아이콘(🖥️↓)</strong> 또는 브라우저 메뉴(<code>⋮</code>) → <strong>전송, 저장 및 공유 → 페이지 앱으로 설치</strong>를 누르세요.</p>
+  <div class="svc-step-head"><span id="installPcPwaTitle"><span class="kub-ico-slot" data-kub-ico="laptop" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">PC (Chrome / Edge 웹앱 · PWA)</span></span></div>
+  <p class="svc-inline-note" id="installPcPwaDesc">주소창 오른쪽 끝의 <strong>설치 아이콘</strong> 또는 브라우저 메뉴(<code>⋮</code>) → <strong>전송, 저장 및 공유 → 페이지 앱으로 설치</strong>를 누르세요.</p>
  </div>
  <div id="installStarBox" class="svc-step" hidden>
-  <div class="svc-step-head"><span id="installStarTitle">⭐ GitHub Star로 응원해 주세요</span></div>
+  <div class="svc-step-head"><span id="installStarTitle"><span class="kub-ico-slot" data-kub-ico="star" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">GitHub Star로 응원해 주세요</span></span></div>
   <p class="svc-inline-note" id="installStarDesc">peers-bridge가 유용하셨다면 GitHub 저장소에 Star를 눌러주세요. 이미 누르셨다면 제외할 수 있습니다.</p>
   <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-   <a id="installStarGo" class="star-cta" href="https://github.com/insightflo/peers-bridge" target="_blank" rel="noopener noreferrer">⭐ GitHub Star 하러 가기</a>
+   <a id="installStarGo" class="star-cta" href="https://github.com/insightflo/peers-bridge" target="_blank" rel="noopener noreferrer"><span class="kub-ico-slot" data-kub-ico="star" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">GitHub Star 하러 가기</span></a>
    <button type="button" id="installStarAlready" class="star-ghost">이미 했어요</button>
   </div>
  </div>
@@ -2723,34 +2728,34 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 </dialog>
 <dialog id="updateDialog" class="svc-guide-dialog" aria-labelledby="updateDialogTitle">
  <div class="svc-guide-head">
-  <div><h2 id="updateDialogTitle">⬆️ 앱 · 서버 버전 및 업데이트</h2><p class="form-note" id="updateDialogDesc">허브와 모바일 앱의 최신 버전을 확인하고 바로 업데이트할 수 있습니다.</p></div>
+  <div><h2 id="updateDialogTitle"><span class="kub-ico-slot" data-kub-ico="update-arrow" aria-hidden="true"></span><span class="kub-lbl">앱 · 서버 버전 및 업데이트</span></h2><p class="form-note" id="updateDialogDesc">허브와 모바일 앱의 최신 버전을 확인하고 바로 업데이트할 수 있습니다.</p></div>
   <button type="button" id="updateDialogCloseX" aria-label="Close">×</button>
  </div>
  <div class="svc-step">
-  <div class="svc-step-head"><span id="updateVerSummaryTitle">버전 현황</span><button type="button" id="updateRefreshBtn" style="padding:3px 9px;font-size:11px">🔄 다시 확인</button></div>
+  <div class="svc-step-head"><span id="updateVerSummaryTitle">버전 현황</span><button type="button" id="updateRefreshBtn" style="padding:3px 9px;font-size:11px"><span class="kub-ico-slot" data-kub-ico="refresh" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">다시 확인</span></button></div>
   <p class="svc-inline-note" id="updateVerSummaryText">버전 정보를 확인하는 중…</p>
   <pre id="updateReleaseNotes" style="margin:8px 0 0;max-height:140px;overflow:auto;white-space:pre-wrap;font-size:12px;opacity:.85" hidden></pre>
  </div>
  <div class="svc-step">
-  <div class="svc-step-head"><span>📱 Android 앱 (APK)</span></div>
+  <div class="svc-step-head"><span><span class="kub-ico-slot" data-kub-ico="smartphone" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Android 앱 (APK)</span></span></div>
   <p class="svc-inline-note" id="updateApkDesc">최신 릴리스와 동일한 버전의 Android APK를 바로 내려받아 설치할 수 있습니다.</p>
   <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
-   <a id="updateApkLink" class="attachment" href="https://github.com/insightflo/peers-bridge/releases/latest" target="_blank" rel="noopener noreferrer">📥 최신 Android APK 다운로드</a>
-   <a id="updateReleaseLink" class="attachment" href="https://github.com/insightflo/peers-bridge/releases" target="_blank" rel="noopener noreferrer">🏷️ 릴리스 노트 보기</a>
+   <a id="updateApkLink" class="attachment" href="https://github.com/insightflo/peers-bridge/releases/latest" target="_blank" rel="noopener noreferrer"><span class="kub-ico-slot" data-kub-ico="download" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">최신 Android APK 다운로드</span></a>
+   <a id="updateReleaseLink" class="attachment" href="https://github.com/insightflo/peers-bridge/releases" target="_blank" rel="noopener noreferrer"><span class="kub-ico-slot" data-kub-ico="tag" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">릴리스 노트 보기</span></a>
   </div>
  </div>
  <div class="svc-step">
-  <div class="svc-step-head"><span id="updateServerHead">🖥️ 서버 업데이트</span><span id="updateDeployBadge" class="badge">local</span></div>
+  <div class="svc-step-head"><span id="updateServerHead"><span class="kub-ico-slot" data-kub-ico="host" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">서버 업데이트</span></span><span id="updateDeployBadge" class="badge">local</span></div>
   <p class="svc-inline-note" id="updateServerDesc"></p>
-  <div id="updateSelfRunWrap" style="margin-top:8px" hidden><button type="button" id="updateServerRunBtn" class="primary">⬆️ 지금 업데이트</button></div>
+  <div id="updateSelfRunWrap" style="margin-top:8px" hidden><button type="button" id="updateServerRunBtn" class="primary"><span class="kub-ico-slot" data-kub-ico="update-arrow" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">지금 업데이트</span></button></div>
   <details id="updateManualDetails" class="mcp-advanced" style="margin-top:8px"><summary id="updateManualSummary">관리자용 · 수동 업데이트 명령 보기</summary><div id="updateCmdWrap" class="code" style="margin-top:8px"><pre><code id="updateCmdPre"></code></pre><button type="button" id="updateCmdCopyBtn" class="copy">복사</button></div></details>
   <div class="inline-status" id="updateDialogStatus" role="status" hidden></div>
  </div>
  <div id="updateStarBox" class="svc-step" hidden>
-  <div class="svc-step-head"><span id="updateStarTitle">⭐ GitHub Star로 응원해 주세요</span></div>
+  <div class="svc-step-head"><span id="updateStarTitle"><span class="kub-ico-slot" data-kub-ico="star" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">GitHub Star로 응원해 주세요</span></span></div>
   <p class="svc-inline-note" id="updateStarDesc">오픈소스 peers-bridge가 도움이 되셨다면 Star로 응원해 주세요. 이미 하셨다면 숨길 수 있습니다.</p>
   <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-   <a id="updateStarGo" class="star-cta" href="https://github.com/insightflo/peers-bridge" target="_blank" rel="noopener noreferrer">⭐ GitHub Star 하러 가기</a>
+   <a id="updateStarGo" class="star-cta" href="https://github.com/insightflo/peers-bridge" target="_blank" rel="noopener noreferrer"><span class="kub-ico-slot" data-kub-ico="star" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">GitHub Star 하러 가기</span></a>
    <button type="button" id="updateStarAlready" class="star-ghost">이미 했어요</button>
   </div>
  </div>
@@ -2760,7 +2765,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 </dialog>
 <dialog id="peerUpdateDialog" class="svc-guide-dialog" aria-labelledby="peerUpdateTitle">
  <div class="svc-guide-head">
-  <div><h2 id="peerUpdateTitle">⬆️ 봇 업데이트</h2><p class="form-note" id="peerUpdateDesc">버튼 한 번으로 최신 버전 업데이트를 요청할 수 있습니다.</p></div>
+  <div><h2 id="peerUpdateTitle"><span class="kub-ico-slot" data-kub-ico="update-arrow" aria-hidden="true"></span><span class="kub-lbl">봇 업데이트</span></h2><p class="form-note" id="peerUpdateDesc">버튼 한 번으로 최신 버전 업데이트를 요청할 수 있습니다.</p></div>
   <button type="button" id="peerUpdateCloseX" aria-label="Close">×</button>
  </div>
  <div class="svc-step">
@@ -2768,8 +2773,8 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   <p class="svc-inline-note" id="peerUpdateDetail"></p>
   <div class="inline-status" id="peerUpdateStatus" role="status" hidden></div>
   <div class="group" style="margin-top:8px;flex-wrap:wrap">
-   <button type="button" id="peerUpdateRunBtn" class="primary">⬆️ 지금 업데이트</button>
-   <button type="button" id="peerUpdateOpenChatBtn" hidden>💬 대화방 열기</button>
+   <button type="button" id="peerUpdateRunBtn" class="primary"><span class="kub-ico-slot" data-kub-ico="update-arrow" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">지금 업데이트</span></button>
+   <button type="button" id="peerUpdateOpenChatBtn" hidden><span class="kub-ico-slot" data-kub-ico="chat" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">대화방 열기</span></button>
   </div>
   <details id="peerUpdateAdvanced" class="peer-update-advanced" style="margin-top:8px">
    <summary id="peerUpdateAdvancedSummary">고급 · 수동 실행 명령 보기</summary>
@@ -2792,7 +2797,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
     <label class="task-tpl-lbl" for="taskTemplateSelect"><span id="taskTemplateLbl">템플릿</span></label>
     <select id="taskTemplateSelect" class="task-tpl-select" aria-label="업무 템플릿 선택"></select>
     <button type="button" id="taskTemplateSaveBtn" class="task-tpl-btn" aria-label="현재 내용을 템플릿으로 저장">＋ 템플릿 저장</button>
-    <button type="button" id="taskTemplateDelBtn" class="task-tpl-btn" aria-label="선택한 사용자 템플릿 삭제" hidden>🗑</button>
+    <button type="button" id="taskTemplateDelBtn" class="task-tpl-btn" aria-label="선택한 사용자 템플릿 삭제" hidden><span class="kub-ico-slot" data-kub-ico="trash" data-kub-size="sm" aria-hidden="true"></span></button>
    </div>
    <div id="taskTemplateSaveRow" class="task-tpl-row" hidden>
     <input type="text" id="taskTemplateNameInput" maxlength="48" autocomplete="off" placeholder="템플릿 이름 (예: 주간 점검)" aria-label="새 템플릿 이름">
@@ -2803,7 +2808,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   <label><span id="taskTitleLbl">업무 제목</span><input id="taskTitleInput" maxlength="140" required placeholder="예: 화요일 홍보글 예약 확인"></label>
   <label><span id="taskDescLbl">상세 내용 / 지시사항</span><textarea id="taskDescInput" rows="3" maxlength="4000" placeholder="봇에게 전달할 상세 지시나 메모"></textarea></label>
   <div class="group">
-   <label><span id="taskStatusLbl">상태</span><select id="taskStatusSelect"><option value="queued">⏳ 대기</option><option value="in_progress">⚡ 진행 중</option><option value="review">👀 확인 필요</option><option value="done">✅ 완료</option></select></label>
+   <label><span id="taskStatusLbl">상태</span><select id="taskStatusSelect"><option value="queued">대기</option><option value="in_progress">진행 중</option><option value="review">확인 필요</option><option value="done">완료</option></select></label>
    <label><span id="taskPriorityLbl">우선순위</span><select id="taskPrioritySelect"><option value="normal">보통</option><option value="high">높음</option><option value="low">낮음</option></select></label>
   </div>
   <label id="taskUpdateWrap" hidden><span id="taskUpdateLbl">최근 진행상황 / 메모</span><textarea id="taskUpdateInput" rows="2" maxlength="500" placeholder="진행상황 메모"></textarea></label>
@@ -2820,26 +2825,26 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 <dialog id="mcpDialog" class="svc-guide-dialog" aria-labelledby="mcpDialogTitle">
  <div class="svc-guide-head">
   <div>
-   <h2 id="mcpDialogTitle">🔌 봇 연결하기</h2>
+   <h2 id="mcpDialogTitle"><span class="kub-ico-slot" data-kub-ico="plug" aria-hidden="true"></span><span class="kub-lbl">봇 연결하기</span></h2>
    <p class="form-note" id="mcpDialogDesc">사용 중인 AI 앱을 고르고, 아래 내용을 복사해 붙여넣기만 하면 바로 연결됩니다.</p>
-   <div id="mcpStatusPill" class="svc-guide-status"><i class="dot off" id="mcpStatusDot"></i><span id="mcpStatusText">⚪ 연결 대기 중 — 앱에 붙여넣고 말을 걸면 자동으로 온라인이 됩니다</span></div>
+   <div id="mcpStatusPill" class="svc-guide-status"><i class="dot off" id="mcpStatusDot"></i><span id="mcpStatusText">연결 대기 중 — 앱에 붙여넣고 말을 걸면 자동으로 온라인이 됩니다</span></div>
   </div>
   <button type="button" id="mcpDialogCloseX" aria-label="Close">×</button>
  </div>
  <div class="svc-step">
   <div class="svc-step-head"><span id="mcpStep1Title">1 · 어떤 앱에 연결하시나요?</span></div>
   <div class="pills group" id="mcpFormatTabs" role="group" aria-label="봇 연결 유형 선택" style="flex-wrap:wrap">
-   <button type="button" data-fmt="http" aria-pressed="false">📱 앱봇 (피클 · 부이)</button>
-   <button type="button" data-fmt="cloud" aria-pressed="false">☁️ 클라우드 봇 (뮤즈 · 그록봇)</button>
-   <button type="button" data-fmt="cli-bot" aria-pressed="false">💻 내 PC·서버 봇 (OpenBot · 코딩 CLI)</button>
-   <button type="button" data-fmt="url" aria-pressed="true">💬 AI 앱 (Claude · Cursor)</button>
+   <button type="button" data-fmt="http" aria-pressed="false"><span class="kub-ico-slot" data-kub-ico="smartphone" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">앱봇 (피클 · 부이)</span></button>
+   <button type="button" data-fmt="cloud" aria-pressed="false"><span class="kub-ico-slot" data-kub-ico="cloud" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">클라우드 봇 (뮤즈 · 그록봇)</span></button>
+   <button type="button" data-fmt="cli-bot" aria-pressed="false"><span class="kub-ico-slot" data-kub-ico="laptop" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">내 PC·서버 봇 (OpenBot · 코딩 CLI)</span></button>
+   <button type="button" data-fmt="url" aria-pressed="true"><span class="kub-ico-slot" data-kub-ico="chat" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">AI 앱 (Claude · Cursor)</span></button>
   </div>
   <div class="pills group" id="mcpAiAppSubtabs" role="group" aria-label="AI 앱 설정 형식 선택" style="flex-wrap:wrap" hidden>
    <button type="button" data-fmt="url" aria-pressed="false">일반 주소 입력</button>
    <button type="button" data-fmt="json" aria-pressed="false">Cursor · Claude 데스크톱 JSON</button>
   </div>
   <div class="pills group" id="mcpPcBotPills" role="group" aria-label="PC·서버 봇 종류 선택" style="flex-wrap:wrap" hidden>
-   <button type="button" data-pc-bot="openbot" aria-pressed="false">🤖 OpenBot</button>
+   <button type="button" data-pc-bot="openbot" aria-pressed="false"><span class="kub-ico-slot" data-kub-ico="bot" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">OpenBot</span></button>
    <button type="button" data-pc-bot="auto" aria-pressed="false">Auto</button>
    <button type="button" data-pc-bot="claude" aria-pressed="false">Claude Code</button>
    <button type="button" data-pc-bot="codex" aria-pressed="false">Codex</button>
@@ -2856,40 +2861,40 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <label id="mcpIncludeTokenWrap" class="check mcp-token-check" style="margin:0"><input type="checkbox" id="mcpIncludeToken" checked><span id="mcpIncludeTokenLabel">토큰 포함</span></label>
   </div>
   <div id="mcpUrlOnlyBox" class="mcp-copy-grid">
-   <div class="svc-step-head"><span id="mcpUrlLabel">① 연결 주소 (URL)</span><button type="button" id="mcpCopyUrlBtn" class="primary">📋 주소 복사</button></div>
+   <div class="svc-step-head"><span id="mcpUrlLabel">① 연결 주소 (URL)</span><button type="button" id="mcpCopyUrlBtn" class="primary"><span class="kub-ico-slot" data-kub-ico="copy" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">주소 복사</span></button></div>
    <div id="mcpUrlBox" class="svc-cmd-box"></div>
-   <div class="svc-step-head"><span id="mcpAuthLabel">② 인증 비밀번호 (헤더 값)</span><button type="button" id="mcpCopyAuthBtn">📋 비밀번호 복사</button></div>
+   <div class="svc-step-head"><span id="mcpAuthLabel">② 인증 비밀번호 (헤더 값)</span><button type="button" id="mcpCopyAuthBtn"><span class="kub-ico-slot" data-kub-ico="copy" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">비밀번호 복사</span></button></div>
    <div id="mcpAuthBox" class="svc-cmd-box"></div>
   </div>
   <div id="mcpPickleVaultBox" class="mcp-copy-grid" hidden>
-   <div class="svc-step-head"><span id="mcpPickleVaultTitle">🔐 앱봇 Vault 로그인 정보</span></div>
+   <div class="svc-step-head"><span class="kub-ico-wrap"><span class="kub-ico-slot" data-kub-ico="shield" data-kub-size="sm" aria-hidden="true"></span><span id="mcpPickleVaultTitle" class="kub-lbl">앱봇 Vault 로그인 정보</span></span></div>
    <p class="svc-inline-note" id="mcpPickleVaultHint">앱봇이 물어보면 아래 ID/PW를 복사해 알려 주세요. 토큰은 화면에 표시되지 않습니다.</p>
    <p class="svc-inline-note">ID: <code id="mcpPicklePeerIdValue"></code></p>
    <div class="group" style="flex-wrap:wrap">
-    <button type="button" id="mcpCopyPicklePeerIdBtn">🆔 ID 복사 (Peer ID)</button>
-    <button type="button" id="mcpCopyPickleTokenBtn" hidden>🔑 PW 복사 (허브 토큰)</button>
+    <button type="button" id="mcpCopyPicklePeerIdBtn"><span class="kub-ico-slot" data-kub-ico="id-card" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">ID 복사 (Peer ID)</span></button>
+    <button type="button" id="mcpCopyPickleTokenBtn" hidden><span class="kub-ico-slot" data-kub-ico="key" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">PW 복사 (허브 토큰)</span></button>
    </div>
   </div>
   <p class="svc-inline-note" id="mcpCloudCopyNote" hidden></p>
   <div id="mcpCloudTokenBar" class="group" style="flex-wrap:wrap" hidden>
-   <button type="button" id="mcpCopyCloudTokenBtn">🔑 허브 토큰 복사</button>
+   <button type="button" id="mcpCopyCloudTokenBtn"><span class="kub-ico-slot" data-kub-ico="key" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">허브 토큰 복사</span></button>
   </div>
   <div id="mcpSnippetStep" class="mcp-copy-grid" hidden>
-   <div class="svc-step-head"><span id="mcpSnippetTitle">복사할 연결 내용</span><button type="button" id="mcpCopySnippetBtn" class="primary">📋 내용 복사</button></div>
+   <div class="svc-step-head"><span id="mcpSnippetTitle">복사할 연결 내용</span><button type="button" id="mcpCopySnippetBtn" class="primary"><span class="kub-ico-slot" data-kub-ico="copy" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">내용 복사</span></button></div>
    <pre id="mcpSnippetBox" class="svc-cmd-box" style="margin:0;white-space:pre-wrap"></pre>
   </div>
   <details id="mcpCliOnlyDetails" hidden>
    <summary id="mcpCliOnlySummary">고급 · 상시 실행 없이 터미널 MCP 도구만 추가 (Claude Code · Codex · Gemini · agy)</summary>
    <div class="pills group" id="mcpCliOnlyPills" role="group" aria-label="터미널 MCP 도구 선택" style="margin-top:6px;flex-wrap:wrap">
-    <button type="button" data-fmt="claude" aria-pressed="false">⌨️ Claude Code</button>
-    <button type="button" data-fmt="codex" aria-pressed="false">⌨️ Codex</button>
-    <button type="button" data-fmt="gemini" aria-pressed="false">⌨️ Gemini · agy</button>
+    <button type="button" data-fmt="claude" aria-pressed="false"><span class="kub-ico-slot" data-kub-ico="keyboard" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Claude Code</span></button>
+    <button type="button" data-fmt="codex" aria-pressed="false"><span class="kub-ico-slot" data-kub-ico="keyboard" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Codex</span></button>
+    <button type="button" data-fmt="gemini" aria-pressed="false"><span class="kub-ico-slot" data-kub-ico="keyboard" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Gemini · agy</span></button>
    </div>
   </details>
  </div>
  <div class="svc-step">
   <div class="svc-step-head"><span id="mcpStep3Title">3 · 연결 확인하기</span></div>
-  <p class="svc-inline-note" id="mcpCheckText">앱에 붙여넣은 뒤 "연결된 봇 목록 보여줘"라고 말해보세요. 성공하면 위 상태가 바로 🟢 온라인으로 바뀝니다.</p>
+  <p class="svc-inline-note" id="mcpCheckText">앱에 붙여넣은 뒤 "연결된 봇 목록 보여줘"라고 말해보세요. 성공하면 위 상태가 바로 온라인으로 바뀝니다.</p>
   <details class="mcp-advanced" id="mcpAdvancedTools">
    <summary id="mcpToolsLabel">고급 · 연결되는 협업 기능 보기 (8종)</summary>
    <div class="task-assignees">
@@ -2911,17 +2916,17 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 </dialog>
 <dialog id="tokenDialog" aria-labelledby="tokenTitle">
  <h2 id="tokenTitle">Connect to your hub</h2>
- <div id="tokenConnBanner" class="token-conn-banner" role="status" aria-live="polite" hidden><div class="token-conn-banner-main"><span id="tokenConnBannerText">✅ Already connected to this hub (no reconnect needed)</span><span id="tokenConnBannerMeta" class="token-probe-meta" hidden></span></div><button type="button" id="tokenSwitchHubBtn" class="token-switch-hub-btn" data-i18n="onboarding.token.switch_hub" aria-label="다른 허브로 전환">허브 전환</button></div>
+ <div id="tokenConnBanner" class="token-conn-banner" role="status" aria-live="polite" hidden><div class="token-conn-banner-main"><span id="tokenConnBannerText"><span class="kub-ico-slot" data-kub-ico="check" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Already connected to this hub (no reconnect needed)</span></span><span id="tokenConnBannerMeta" class="token-probe-meta" hidden></span></div><button type="button" id="tokenSwitchHubBtn" class="token-switch-hub-btn" data-i18n="onboarding.token.switch_hub" aria-label="다른 허브로 전환">허브 전환</button></div>
  <p id="tokenDescription" data-i18n="onboarding.token.description">Enter the hub token. It is saved in this browser and used for authenticated requests.</p>
  <div id="savedTokenTools" class="svc-box" style="margin-bottom:12px" hidden>
-  <div class="svc-box-title"><span id="savedTokenTitle">📱 모바일 앱 연결용 복사</span><span class="badge ok" id="savedTokenState">저장됨</span></div>
-  <div class="group" style="margin-top:8px;flex-wrap:wrap"><button type="button" id="copyHubOrigin">🌐 허브 주소 복사</button><button type="button" id="copySavedToken" class="primary">📋 현재 토큰 복사</button><button type="button" id="openVoiceSettingsFromToken">🎙️ 음성 (STT·TTS·통화) 설정</button><button type="button" id="openTelephonySettingsFromToken">📞 전화·문자(010) 연동</button></div>
+  <div class="svc-box-title"><span id="savedTokenTitle"><span class="kub-ico-slot" data-kub-ico="smartphone" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">모바일 앱 연결용 복사</span></span><span class="badge ok" id="savedTokenState">저장됨</span></div>
+  <div class="group" style="margin-top:8px;flex-wrap:wrap"><button type="button" id="copyHubOrigin"><span class="kub-ico-slot" data-kub-ico="globe" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">허브 주소 복사</span></button><button type="button" id="copySavedToken" class="primary"><span class="kub-ico-slot" data-kub-ico="copy" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">현재 토큰 복사</span></button><button type="button" id="openVoiceSettingsFromToken"><span class="kub-ico-slot" data-kub-ico="mic" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">음성 (STT·TTS·통화) 설정</span></button><button type="button" id="openTelephonySettingsFromToken"><span class="kub-ico-slot" data-kub-ico="phone" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">전화·문자(010) 연동</span></button></div>
   <div id="mobilePairBlock" class="mobile-pair-block">
    <div class="mobile-pair-head">
     <label class="mobile-pair-toggle" for="pairIncludeToken"><input type="checkbox" id="pairIncludeToken"><span id="pairIncludeTokenLabel">페어링 링크에 토큰 포함 (주의)</span></label>
     <div class="mobile-pair-actions">
-     <button type="button" id="copyMobilePairUriBtn" aria-label="모바일 페어링 링크 복사">🔗 모바일 페어링 링크 복사</button>
-     <button type="button" id="toggleMobilePairQrBtn" aria-expanded="false" aria-controls="mobilePairQrBox" aria-label="모바일 페어링 QR 코드 표시">📷 QR 코드 보기</button>
+     <button type="button" id="copyMobilePairUriBtn" aria-label="모바일 페어링 링크 복사"><span class="kub-ico-slot" data-kub-ico="link" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">모바일 페어링 링크 복사</span></button>
+     <button type="button" id="toggleMobilePairQrBtn" aria-expanded="false" aria-controls="mobilePairQrBox" aria-label="모바일 페어링 QR 코드 표시"><span class="kub-ico-slot" data-kub-ico="qr" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">QR 코드 보기</span></button>
     </div>
    </div>
    <div id="mobilePairQrBox" class="mobile-pair-qr-box" hidden>
@@ -2933,7 +2938,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  <form id="tokenForm" class="form">
   <label><span id="tokenInputLabel">Hub token</span><div class="token-input-wrap"><input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="허브 접속 토큰 입력"><button type="button" id="tokenInputRevealBtn" class="token-reveal-btn" aria-pressed="false" aria-label="토큰 표시" title="토큰 표시"><svg class="token-reveal-ico ico-eye" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><svg class="token-reveal-ico ico-eye-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.88 5.09A10.4 10.4 0 0 1 12 5c6.2 0 10 7 10 7a18.2 18.2 0 0 1-3.15 4.2"/><path d="M6.61 6.61A18.2 18.2 0 0 0 2 12s3.8 7 10 7c1.6 0 3.07-.36 4.39-1"/></svg></button></div></label>
   <div class="inline-status error" id="tokenError" role="alert" hidden></div>
-  <button type="submit" id="tokenSubmitBtn" class="primary">🔌 Test &amp; Continue</button>
+  <button type="submit" id="tokenSubmitBtn" class="primary"><span class="kub-ico-slot" data-kub-ico="plug" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Test &amp; Continue</span></button>
  </form>
  <div id="tokenFooterActions" class="group"><button type="button" id="clearToken">Clear token</button><button type="button" id="closeToken">Cancel</button></div>
  <div id="tokenFlowPanel" class="token-flow-panel" hidden>
@@ -2941,46 +2946,46 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <div id="tokenStep1" class="token-step is-ok">
     <span id="tokenStep1Num" class="token-step-num">✓</span>
     <div class="token-step-body">
-     <div id="tokenStep1Title" class="token-step-title">Step 1 · ✅ Auth Check</div>
+     <div id="tokenStep1Title" class="token-step-title"><span class="kub-ico-slot" data-kub-ico="check" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Step 1 · Auth Check</span></div>
      <div id="tokenStep1Sub" class="token-step-sub">Auth credentials ready</div>
     </div>
    </div>
    <div id="tokenStep2" class="token-step is-active" role="status" aria-live="polite">
     <span id="tokenStep2Num" class="token-step-num">2</span>
     <div class="token-step-body">
-     <div id="tokenStep2Title" class="token-step-title">Step 2 · 🔌 Hub Connection Test</div>
+     <div id="tokenStep2Title" class="token-step-title"><span class="kub-ico-slot" data-kub-ico="plug" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Step 2 · Hub Connection Test</span></div>
      <div id="tokenStep2Sub" class="token-step-sub">Checking hub response…</div>
      <div id="tokenStep2DiagMeta" class="token-probe-meta" hidden></div>
-     <div id="tokenFlowCfWrap" class="token-flow-cf" hidden><a id="tokenFlowReauthLink" href="#">🔄 Reload / Re-authenticate with Cloudflare</a></div>
+     <div id="tokenFlowCfWrap" class="token-flow-cf" hidden><a id="tokenFlowReauthLink" href="#"><span class="kub-ico-slot" data-kub-ico="refresh" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Reload / Re-authenticate with Cloudflare</span></a></div>
     </div>
    </div>
    <div id="tokenStep3" class="token-step is-pending" hidden>
     <span id="tokenStep3Num" class="token-step-num">3</span>
     <div class="token-step-body">
-     <div id="tokenStep3Title" class="token-step-title">Step 3 · 🚀 Connect to this hub?</div>
+     <div id="tokenStep3Title" class="token-step-title"><span class="kub-ico-slot" data-kub-ico="rocket" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Step 3 · Connect to this hub?</span></div>
      <div id="tokenStep3Sub" class="token-step-sub">Unlocks once Step 2 succeeds.</div>
     </div>
    </div>
   </div>
   <div class="token-flow-actions">
-   <button type="button" id="tokenFlowConfirmBtn" class="primary" hidden>🚀 Connect Now</button>
+   <button type="button" id="tokenFlowConfirmBtn" class="primary" hidden><span class="kub-ico-slot" data-kub-ico="rocket" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Connect Now</span></button>
    <div id="tokenFlowStep2" class="token-flow-err-actions" hidden>
-    <button type="button" id="tokenFlowRetryBtn" class="primary" hidden>🔄 Test Again</button>
+    <button type="button" id="tokenFlowRetryBtn" class="primary" hidden><span class="kub-ico-slot" data-kub-ico="refresh" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Test Again</span></button>
     <button type="button" id="tokenCopyErrorBtn" class="token-flow-err-btn" aria-label="오류 정보 복사" hidden>오류 정보 복사</button>
     <button type="button" id="tokenCopyDoctorBtn" class="token-flow-err-btn" aria-label="peers doctor 진단 명령 복사" hidden>peers doctor 복사</button>
    </div>
-   <button type="button" id="tokenFlowBackBtn">← Back to input</button>
+   <button type="button" id="tokenFlowBackBtn"><span class="kub-ico-slot" data-kub-ico="arrow-left" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Back to input</span></button>
   </div>
  </div>
 </dialog>
 <dialog id="voiceSettingsDialog" class="svc-guide-dialog" aria-labelledby="voiceSettingsTitle">
  <div class="svc-guide-head">
-  <div><h2 id="voiceSettingsTitle">🎙️ 음성 입력 · 목소리 · 통화 설정</h2><p class="form-note" id="voiceSettingsDesc">음성 인식(말을 텍스트로), 봇 목소리(텍스트를 음성으로), 실시간 통화를 한 곳에서 설정하고 바로 테스트할 수 있습니다.</p></div>
+  <div><h2 id="voiceSettingsTitle"><span class="kub-ico-slot" data-kub-ico="mic" aria-hidden="true"></span><span class="kub-lbl">음성 입력 · 목소리 · 통화 설정</span></h2><p class="form-note" id="voiceSettingsDesc">음성 인식(말을 텍스트로), 봇 목소리(텍스트를 음성으로), 실시간 통화를 한 곳에서 설정하고 바로 테스트할 수 있습니다.</p></div>
   <button type="button" id="voiceSettingsCloseX" aria-label="Close">×</button>
  </div>
  <form id="voiceSettingsForm" class="form">
   <div id="voiceSettingsBadge" class="inline-status" role="status"></div>
-  <div class="svc-box-title" style="margin-top:2px"><span id="voiceSttSectionTitle">1. 🎙️ 내 목소리 받아쓰기 (음성 입력)</span></div>
+  <div class="svc-box-title" style="margin-top:2px"><span id="voiceSttSectionTitle"><span class="kub-ico-slot" data-kub-ico="mic" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">1. 내 목소리 받아쓰기 (음성 입력)</span></span></div>
   <label><span id="voiceProviderLabel">음성 인식 서비스</span>
    <select id="voiceProviderSelect">
     <option value="deepgram">Deepgram Nova-3 (추천 · 키 1개 · 바로 사용 가능)</option>
@@ -2999,8 +3004,8 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   </div>
   <label>사용 엔진<select id="voiceEngineSelect"><option value="auto">자동 (클라우드 STT 우선 · 미설정 시 기본)</option><option value="device">디바이스 기본 내장 STT만 사용</option></select></label>
   <hr style="border:0;border-top:1px solid var(--border);margin:8px 0">
-  <div class="svc-box-title"><span id="voiceTtsSectionTitle">2. 🔊 봇 목소리 (음성 읽기)</span></div>
-  <label><span id="voiceTtsProviderLabel">🔊 음성 읽기 (TTS) 방식</span>
+  <div class="svc-box-title"><span id="voiceTtsSectionTitle"><span class="kub-ico-slot" data-kub-ico="speaker" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">2. 봇 목소리 (음성 읽기)</span></span></div>
+  <label><span id="voiceTtsProviderLabel"><span class="kub-ico-slot" data-kub-ico="speaker" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">음성 읽기 (TTS) 방식</span></span>
    <select id="voiceTtsProviderSelect">
     <option value="device">디바이스 기본 내장 TTS (무료)</option>
     <option value="elevenlabs">ElevenLabs (추천 · 봇별 고유 목소리 · 클론 보이스 지원)</option>
@@ -3017,7 +3022,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    </div>
   </div>
   <hr style="border:0;border-top:1px solid var(--border);margin:8px 0">
-  <div class="svc-box-title"><span id="voiceCallSectionTitle">3. 📞 실시간 음성 통화</span><span class="badge" id="voiceLkCallBadge">선택</span></div>
+  <div class="svc-box-title"><span id="voiceCallSectionTitle"><span class="kub-ico-slot" data-kub-ico="phone" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">3. 실시간 음성 통화</span></span><span class="badge" id="voiceLkCallBadge">선택</span></div>
   <p class="form-note" id="voiceCallDesc" style="margin:2px 0 6px">실시간 통화 서버(LiveKit)가 연결되면 봇과 자연스럽게 양방향으로 대화할 수 있습니다. 미설정 시에도 기본 턴제 통화가 자동으로 동작합니다.</p>
   <div id="voiceLiveKitFields">
    <label>LiveKit URL<input id="voiceLkUrl" type="url" autocomplete="off" spellcheck="false" placeholder="wss://your-project.livekit.cloud"></label>
@@ -3059,9 +3064,9 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   <div id="voiceSettingsStatus" class="inline-status" role="status" hidden></div>
   <div class="svc-guide-foot">
    <button type="button" id="voiceSettingsClearBtn">초기화</button>
-   <button type="button" id="voiceSettingsTestBtn">🔌 STT 테스트</button>
-   <button type="button" id="voiceTtsTestBtn">🔊 TTS 테스트</button>
-   <button type="button" id="voiceLkTestBtn">📞 LiveKit 테스트</button>
+   <button type="button" id="voiceSettingsTestBtn"><span class="kub-ico-slot" data-kub-ico="plug" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">STT 테스트</span></button>
+   <button type="button" id="voiceTtsTestBtn"><span class="kub-ico-slot" data-kub-ico="speaker" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">TTS 테스트</span></button>
+   <button type="button" id="voiceLkTestBtn"><span class="kub-ico-slot" data-kub-ico="phone" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">LiveKit 테스트</span></button>
    <button type="button" id="voiceSettingsCloseBtn">닫기</button>
    <button type="submit" id="voiceSettingsSaveBtn" class="primary">저장</button>
   </div>
@@ -3069,11 +3074,11 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 </dialog>
 <dialog id="telephonySettingsDialog" class="svc-guide-dialog" aria-labelledby="telephonySettingsTitle">
  <div class="svc-guide-head">
-  <div><h2 id="telephonySettingsTitle">📞 전화·문자(010) 연동 설정</h2><p class="form-note" id="telephonySettingsDesc">010 전화·문자 요약이 다른 봇을 깨우지 않고 조용한 운영 알림으로 도착합니다.</p></div>
+  <div><h2 id="telephonySettingsTitle"><span class="kub-ico-slot" data-kub-ico="phone" aria-hidden="true"></span><span class="kub-lbl">전화·문자(010) 연동 설정</span></h2><p class="form-note" id="telephonySettingsDesc">010 전화·문자 요약이 다른 봇을 깨우지 않고 조용한 운영 알림으로 도착합니다.</p></div>
   <button type="button" id="telephonySettingsCloseX" aria-label="Close">×</button>
  </div>
  <form id="telephonySettingsForm" class="form">
-  <div id="telephonySettingsBadge" class="inline-status" role="status">⚪ 꺼짐 · 아래 스위치로 바로 켤 수 있습니다</div>
+  <div id="telephonySettingsBadge" class="inline-status" role="status"><span class="kub-ico-slot" data-kub-ico="phone" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">꺼짐 · 아래 스위치로 바로 켤 수 있습니다</span></div>
   <div class="svc-step">
    <div class="svc-step-head"><span id="telephonyEnableTitle">전화·문자 연동</span><span class="badge" id="telephonyConfigStateBadge">확인 중</span></div>
    <div class="telephony-toggle-row">
@@ -3088,11 +3093,11 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <p class="svc-inline-note telephony-companion-guide" id="telephonyCompanionGuide">peers-bridge는 Google Play 정책상 직접 전화·문자 권한 없이 요약 알림을 받아 채팅방에 보여주는 수신 허브입니다. 실제 010 번호를 연동하려면 010 유심 폰에 별도의 010 연동 앱(android-call-agent, Tasker, MacroDroid 등 웹훅 전송 앱)을 설치한 뒤, 아래 웹훅 주소와 연결 키를 그 앱의 웹훅 입력칸에 붙여넣으세요.</p>
    <div class="telephony-field-row">
     <span class="telephony-field-label" id="telephonyWebhookLabel">알림 주소</span>
-    <div class="telephony-value-row"><div id="telephonyWebhookUrl" class="telephony-value">확인 중…</div><button type="button" id="telephonyCopyUrlBtn">📋 주소 복사</button></div>
+    <div class="telephony-value-row"><div id="telephonyWebhookUrl" class="telephony-value">확인 중…</div><button type="button" id="telephonyCopyUrlBtn"><span class="kub-ico-slot" data-kub-ico="copy" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">주소 복사</span></button></div>
    </div>
    <div class="telephony-field-row">
     <span class="telephony-field-label" id="telephonySecretLabel">연결 키</span>
-    <div class="telephony-value-row"><div id="telephonySecretDisplay" class="telephony-value">••••••••</div><div class="telephony-key-actions"><button type="button" id="telephonyRevealSecretBtn">👁 보기</button><button type="button" id="telephonyCopySecretBtn">📋 키 복사</button><button type="button" id="telephonyRotateSecretBtn">🔄 새 키 발급</button></div></div>
+    <div class="telephony-value-row"><div id="telephonySecretDisplay" class="telephony-value">••••••••</div><div class="telephony-key-actions"><button type="button" id="telephonyRevealSecretBtn"><span class="kub-ico-slot" data-kub-ico="eye" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">보기</span></button><button type="button" id="telephonyCopySecretBtn"><span class="kub-ico-slot" data-kub-ico="copy" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">키 복사</span></button><button type="button" id="telephonyRotateSecretBtn"><span class="kub-ico-slot" data-kub-ico="refresh" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">새 키 발급</span></button></div></div>
    </div>
   </div>
   <div class="svc-step">
@@ -3104,7 +3109,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   </div>
   <div id="telephonySettingsStatus" class="inline-status" role="status" hidden></div>
   <div class="svc-guide-foot">
-   <button type="button" id="telephonyTestBtn">📨 테스트 알림 보내기</button>
+   <button type="button" id="telephonyTestBtn"><span class="kub-ico-slot" data-kub-ico="mail" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">테스트 알림 보내기</span></button>
    <button type="button" id="telephonyClearBtn">초기화</button>
    <button type="button" id="telephonyCloseBtn">닫기</button>
    <button type="submit" id="telephonySaveBtn" class="primary">저장</button>
@@ -3120,7 +3125,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   <label><span id="registerKindLabel">종류</span><select name="kind" id="registerKind"><option value="service">앱봇 (피클 · 부이) · 클라우드 · API 봇</option><option value="openbot">OpenBot 에이전트</option><option value="hermes">🪽 Hermes 에이전트 (로컬 API 브리지)</option><option value="peer">외부 AI 앱 연결 (Claude · Cursor 등)</option></select></label>
   <div id="registerHostBanner" class="host-explainer-banner" role="note">
    <p id="registerHostBannerText" class="host-explainer-text">호스트(내 PC·서버)는 대상 기기에서 peers connect를 실행하면 자동 등록되며, 하위 봇들이 그 아래 연결됩니다.</p>
-   <button type="button" id="registerOpenHostWizardBtn" class="host-explainer-btn" aria-label="내 PC·서버(Host) 연결 안내 열기">🖥️ 내 PC·서버(Host) 연결 안내</button>
+   <button type="button" id="registerOpenHostWizardBtn" class="host-explainer-btn" aria-label="내 PC·서버(Host) 연결 안내 열기"><span class="kub-ico-slot" data-kub-ico="host" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">내 PC·서버(Host) 연결 안내</span></button>
   </div>
   <div id="openbotFields" hidden>
    <label id="hostField"><span id="hostFieldLabel">연결된 PC/서버</span><select name="host_id" id="hostSelect"></select></label>
@@ -3138,7 +3143,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <label id="svcSystemField"><span id="svcSystemLabel">시스템 프롬프트</span><textarea name="service_system_prompt" id="svcSystemPrompt" placeholder="Optional instructions for this bot"></textarea></label>
    <label id="svcSubAgentsField" hidden><span id="svcSubAgentsLabel">하위 에이전트 (쉼표 구분 · 선택)</span><input name="service_sub_agents" id="svcSubAgents" autocomplete="off" placeholder="예: Sales, Research, Ops (OpenBot처럼 호스트로 묶임)"></label>
    <div id="svcWebBox" class="svc-box" hidden>
-    <div class="svc-box-title" id="svcWebBoxTitle">🤖 봇 자체 대화창에서 바로 연결</div>
+    <div class="svc-box-title" id="svcWebBoxTitle"><span class="kub-ico-slot" data-kub-ico="bot" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">봇 자체 대화창에서 바로 연결</span></div>
     <p class="svc-inline-note" id="svcWebBoxNote">등록 직후 나오는 설정 프롬프트를 봇 대화창에 붙여넣기만 하면 됩니다. 별도 PC·서버 브릿지나 VNC 설정이 필요 없습니다.</p>
    </div>
   </div>
@@ -3149,14 +3154,14 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   <div class="inline-status" id="registerStatus" role="status" hidden></div>
   <div class="svc-guide-foot" style="margin-top:4px;padding-top:10px">
    <button type="button" id="registerDialogCancel">취소</button>
-   <button type="button" class="primary" id="registerOpenHermesWizardBtn" aria-label="Hermes 3단계 연결 마법사 열기" hidden>🪽 Hermes 3단계 연결 마법사 열기</button>
+   <button type="button" class="primary" id="registerOpenHermesWizardBtn" aria-label="Hermes 3단계 연결 마법사 열기" hidden><span class="kub-ico-slot" data-kub-ico="feather" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Hermes 3단계 연결 마법사 열기</span></button>
    <button type="submit" class="primary" id="registerSubmit">서비스 봇 연결</button>
   </div>
  </form>
 </dialog>
 <dialog id="messengerDialog" class="kt-messenger" aria-labelledby="ktmRoomTitle">
  <aside class="ktm-sidebar" aria-label="Chat rooms">
-  <header class="ktm-side-head"><strong>💬 대화방</strong><button type="button" id="ktmNewGroup">+ 그룹 초대</button></header>
+  <header class="ktm-side-head"><strong><span class="kub-ico-slot" data-kub-ico="chat" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">대화방</span></strong><button type="button" id="ktmNewGroup">+ 그룹 초대</button></header>
   <div id="ktmSideTools" class="ktm-side-tools">
    <div class="ktm-side-search-wrap">
     <input type="search" id="ktmSidebarSearch" class="ktm-side-search" autocomplete="off" placeholder="대화방 검색…" aria-label="대화방 검색">
@@ -3175,7 +3180,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <input type="text" id="ktmGroupName" maxlength="48" placeholder="방 이름 (비우면 멤버 이름)">
    <div class="field-label"><span>초대할 봇 선택</span><button type="button" id="ktmPickOnline">온라인만 선택</button></div>
    <div id="ktmMemberPicks" class="ktm-member-picks"></div>
-   <label class="ktm-relay-opt" for="ktmGroupBotRelay"><input type="checkbox" id="ktmGroupBotRelay"><span id="ktmGroupBotRelayLabel">🤖 봇끼리 단톡방 (봇 간 자동 릴레이)</span></label>
+   <label class="ktm-relay-opt" for="ktmGroupBotRelay"><input type="checkbox" id="ktmGroupBotRelay"><span id="ktmGroupBotRelayLabel"><span class="kub-ico-slot" data-kub-ico="bot" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">봇끼리 단톡방 (봇 간 자동 릴레이)</span></span></label>
    <div class="group"><button type="button" id="ktmGroupSave" class="primary">대화방 열기</button><button type="button" id="ktmGroupCancel">취소</button></div>
   </div>
   <div id="ktmRoomList" class="ktm-room-list"></div>
@@ -3187,7 +3192,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
      <button type="button" id="ktmRoomAvatarBtn" class="ktm-head-av-btn" hidden aria-label="봇 아바타 변경" aria-haspopup="dialog" aria-controls="botAvatarDialog" title="클릭해 봇 아바타 변경"></button>
      <h3 id="ktmRoomTitle" class="ktm-head-title">전체 대화방</h3>
      <span id="ktmBotRelayBadge" class="ktm-bot-relay-badge" hidden>봇 단톡</span>
-     <button type="button" id="ktmRenameBtn" class="ktm-rename-btn" hidden title="방 이름 변경" aria-label="Rename room">✏️</button>
+     <button type="button" id="ktmRenameBtn" class="ktm-rename-btn" hidden title="방 이름 변경" aria-label="Rename room"><span class="kub-ico-slot" data-kub-ico="edit" data-kub-size="sm" aria-hidden="true"></span></button>
      <form id="ktmRenameForm" class="ktm-rename-form" hidden>
       <input type="text" id="ktmRenameInput" maxlength="48" autocomplete="off" placeholder="새 방 이름 (비우면 멤버 이름)">
       <button type="submit" id="ktmRenameSave" class="primary">저장</button>
@@ -3218,11 +3223,11 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    </div>
   </header>
   <div id="ktmBookmarksPopover" class="ktm-top-popover" role="dialog" aria-label="저장된 메시지" hidden>
-   <header class="ktm-top-popover-head"><span id="ktmBookmarksPopTitle">⭐ 저장된 메시지</span><button type="button" id="ktmBookmarksPopClose" aria-label="북마크 패널 닫기">×</button></header>
+   <header class="ktm-top-popover-head"><span id="ktmBookmarksPopTitle"><span class="kub-ico-slot" data-kub-ico="star" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">저장된 메시지</span></span><button type="button" id="ktmBookmarksPopClose" aria-label="북마크 패널 닫기">×</button></header>
    <div id="ktmBookmarksPopList" class="ktm-top-popover-body"></div>
   </div>
   <div id="ktmApprovalsPopover" class="ktm-top-popover" role="dialog" aria-label="대기 중인 승인 목록" hidden>
-   <header class="ktm-top-popover-head"><span id="ktmApprovalsPopTitle">🔔 대기 중인 승인</span><button type="button" id="ktmApprovalsPopClose" aria-label="승인 목록 닫기">×</button></header>
+   <header class="ktm-top-popover-head"><span id="ktmApprovalsPopTitle"><span class="kub-ico-slot" data-kub-ico="bell" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">대기 중인 승인</span></span><button type="button" id="ktmApprovalsPopClose" aria-label="승인 목록 닫기">×</button></header>
    <div id="ktmApprovalsPopList" class="ktm-top-popover-body"></div>
   </div>
   <div id="ktmRoomSearchBar" class="ktm-room-search" hidden>
@@ -3234,10 +3239,10 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   </div>
   <div id="ktmGoalBar" class="ktm-goal-bar" role="region" aria-label="대화방 목표 및 고정 공지">
    <div id="ktmGoalView" class="ktm-goal-view">
-    <button type="button" id="ktmGoalToggleBtn" class="ktm-goal-toggle" aria-expanded="true" aria-controls="ktmGoalText" aria-label="대화방 목표 접기 또는 펼치기">🎯</button>
+    <button type="button" id="ktmGoalToggleBtn" class="ktm-goal-toggle" aria-expanded="true" aria-controls="ktmGoalText" aria-label="대화방 목표 접기 또는 펼치기"><span class="kub-ico-slot" data-kub-ico="target" data-kub-size="sm" aria-hidden="true"></span></button>
     <span id="ktmGoalText" class="ktm-goal-text is-empty">목표 없음</span>
     <div class="ktm-goal-acts">
-     <button type="button" id="ktmGoalEditBtn" class="ktm-goal-act" aria-label="대화방 목표 편집">✏️ 편집</button>
+     <button type="button" id="ktmGoalEditBtn" class="ktm-goal-act" aria-label="대화방 목표 편집"><span class="kub-ico-slot" data-kub-ico="edit" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">편집</span></button>
      <button type="button" id="ktmGoalClearBtn" class="ktm-goal-act" aria-label="대화방 목표 지우기" hidden>✕ 지우기</button>
     </div>
    </div>
@@ -3248,13 +3253,13 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    </form>
   </div>
   <div id="ktmUnansweredJumpBar" class="ktm-unanswered-jump-bar" role="region" aria-label="미응답 메시지 이동" hidden>
-   <button type="button" id="ktmUnansweredJumpBtn" class="ktm-unanswered-jump-btn" aria-label="미응답 메시지로 이동">⏳ 미응답 0건 · 이동</button>
+   <button type="button" id="ktmUnansweredJumpBtn" class="ktm-unanswered-jump-btn" aria-label="미응답 메시지로 이동"><span class="kub-ico-slot" data-kub-ico="clock" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">미응답 0건 · 이동</span></button>
    <button type="button" id="ktmUnansweredJumpDismissBtn" class="ktm-unanswered-jump-dismiss" aria-label="미응답 이동 바 닫기" title="닫기">✕</button>
   </div>
-  <div id="ktmOfflineSvcBanner" class="ktm-svc-banner" hidden><span id="ktmOfflineSvcText">이 봇은 아직 연결 설정이 완료되지 않았습니다</span><button type="button" id="ktmOfflineSvcGuide" class="primary">🧭 설정 마법사 열기</button></div>
-  <div id="ktmMutedBanner" class="ktm-svc-banner" hidden><span id="ktmMutedText"></span><button type="button" id="ktmMutedResumeBtn" class="primary">▶ 지금 재개</button></div>
+  <div id="ktmOfflineSvcBanner" class="ktm-svc-banner" hidden><span id="ktmOfflineSvcText">이 봇은 아직 연결 설정이 완료되지 않았습니다</span><button type="button" id="ktmOfflineSvcGuide" class="primary"><span class="kub-ico-slot" data-kub-ico="compass" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">설정 마법사 열기</span></button></div>
+  <div id="ktmMutedBanner" class="ktm-svc-banner" hidden><span id="ktmMutedText"></span><button type="button" id="ktmMutedResumeBtn" class="primary"><span class="kub-ico-slot" data-kub-ico="play" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">지금 재개</span></button></div>
   <div id="ktmSummaryPanel" class="ktm-summary-panel" hidden>
-   <div class="ktm-sum-head"><span id="ktmSumTitle">📋 그룹 의견 한 번에 정리 시키기</span><button type="button" id="ktmSumCancel" aria-label="Close summary panel" style="padding:2px 7px;font-size:12px">×</button></div>
+   <div class="ktm-sum-head"><span id="ktmSumTitle"><span class="kub-ico-slot" data-kub-ico="board" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">그룹 의견 한 번에 정리 시키기</span></span><button type="button" id="ktmSumCancel" aria-label="Close summary panel" style="padding:2px 7px;font-size:12px">×</button></div>
    <div class="ktm-sum-row">
     <select id="ktmSumAgent" aria-label="정리할 에이전트"></select>
     <select id="ktmSumScope" aria-label="포함 범위">
@@ -3267,7 +3272,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <div id="ktmSumPreview" class="ktm-sum-preview"></div>
    <div class="ktm-sum-row">
     <input type="text" id="ktmSumPrompt" maxlength="300" placeholder="정리 지시문 입력…">
-    <button type="button" id="ktmSumSend" class="primary">✨ 정리 요청</button>
+    <button type="button" id="ktmSumSend" class="primary"><span class="kub-ico-slot" data-kub-ico="spark" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">정리 요청</span></button>
    </div>
   </div>
   <div id="ktmApprovalBanner" class="ktm-approval-banner" hidden></div>
@@ -3275,7 +3280,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <div id="ktmLog" class="ktm-log kt-chat"></div>
    <button type="button" id="ktmScrollBottomBtn" class="ktm-scroll-bottom-btn" aria-label="최신 메시지로 이동" title="최신 메시지로 이동" hidden>↓<span id="ktmScrollBottomBadge" class="ktm-scroll-bottom-badge" hidden></span></button>
   </div>
-  <div id="ktmDropOverlay" class="ktm-drop-overlay" hidden>📎 여기에 파일·이미지·영상을 놓아 첨부하세요</div>
+  <div id="ktmDropOverlay" class="ktm-drop-overlay" hidden><span class="kub-ico-slot" data-kub-ico="paperclip" aria-hidden="true"></span><span class="kub-lbl">여기에 파일·이미지·영상을 놓아 첨부하세요</span></div>
   <div id="ktmWorkBar" class="ktm-work-bar" hidden>
    <div id="ktmWorkDetail" class="ktm-work-detail" hidden></div>
    <div class="ktm-work-head">
@@ -3285,24 +3290,24 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
      <span id="ktmWorkCount" class="ktm-work-count" hidden></span>
      <span class="ktm-work-chev" aria-hidden="true">▴</span>
     </button>
-    <button type="button" id="ktmStopBtn" class="ktm-stop-btn" title="현재 작업 중단 요청" aria-label="Stop working bots">⏹ 중단</button>
+    <button type="button" id="ktmStopBtn" class="ktm-stop-btn" title="현재 작업 중단 요청" aria-label="Stop working bots"><span class="kub-ico-slot" data-kub-ico="stop" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">중단</span></button>
    </div>
   </div>
   <div id="ktmTypingBar" class="ktm-typing-bar" hidden>
    <div class="ktm-typing-bar-info"><span class="ktm-work-dot" aria-hidden="true"></span><span id="ktmTypingBarText" class="ktm-typing-bar-text"></span></div>
   </div>
   <div id="ktmTtsBar" class="ktm-tts-bar" role="region" aria-label="음성 읽기 미니 플레이어" hidden>
-   <div class="ktm-tts-left"><span aria-hidden="true">🔊</span><span id="ktmTtsStatus" class="ktm-tts-status">음성 재생 중…</span></div>
+   <div class="ktm-tts-left"><span class="kub-ico-slot" data-kub-ico="speaker" data-kub-size="sm" aria-hidden="true"></span><span id="ktmTtsStatus" class="ktm-tts-status">음성 재생 중…</span></div>
    <div class="ktm-tts-acts">
     <button type="button" id="ktmTtsSpeedBtn" class="ktm-tts-btn" aria-label="음성 재생 속도 변경">1x</button>
-    <button type="button" id="ktmTtsStopBtn" class="ktm-tts-stop" aria-label="음성 읽기 중지">⏹ 중지</button>
+    <button type="button" id="ktmTtsStopBtn" class="ktm-tts-stop" aria-label="음성 읽기 중지"><span class="kub-ico-slot" data-kub-ico="stop" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">중지</span></button>
    </div>
   </div>
   <div id="ktmOutboxBar" class="ktm-outbox-bar" role="region" aria-label="오프라인 발신 대기열" hidden>
    <div class="ktm-outbox-head">
     <span id="ktmOutboxText">오프라인 발신 대기: 0건</span>
     <div class="ktm-outbox-acts">
-     <button type="button" id="ktmOutboxRetryBtn" class="ktm-outbox-btn" aria-label="오프라인 메시지 모두 재전송">↻ 모두 재전송</button>
+     <button type="button" id="ktmOutboxRetryBtn" class="ktm-outbox-btn" aria-label="오프라인 메시지 모두 재전송"><span class="kub-ico-slot" data-kub-ico="refresh" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">모두 재전송</span></button>
      <button type="button" id="ktmOutboxDiscardBtn" class="ktm-outbox-btn" aria-label="오프라인 대기열 비우기">비우기</button>
     </div>
    </div>
@@ -3360,7 +3365,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
     <div class="v-left"><span class="v-dot"></span><span id="ktmVoiceStatusText">듣는 중… (입력창 확인 후 전송)</span></div>
     <div class="v-right">
      <button type="button" id="ktmVoiceEngineToggle" class="ktm-voice-eng" title="음성 인식 엔진 전환 (클라우드 STT · 디바이스 기본)">기본</button>
-     <button type="button" id="ktmVoiceCfgBtn" class="ktm-voice-eng" aria-label="음성 설정" title="음성 (STT · TTS · 통화) 설정">⚙️</button>
+     <button type="button" id="ktmVoiceCfgBtn" class="ktm-voice-eng" aria-label="음성 설정" title="음성 (STT · TTS · 통화) 설정"><span class="kub-ico-slot" data-kub-ico="gear" data-kub-size="sm" aria-hidden="true"></span></button>
      <button type="button" id="ktmVoiceStopBtn" class="ktm-voice-eng">완료</button>
     </div>
    </div>
@@ -3407,10 +3412,10 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <div class="ktm-split-controls">
     <select id="ktmSplitBoardFilter" aria-label="분할 보드 상태 필터">
      <option value="all">전체 상태</option>
-     <option value="queued">⏳ 대기</option>
-     <option value="in_progress">⚡ 진행 중</option>
-     <option value="review">👀 확인 필요</option>
-     <option value="done">✅ 완료</option>
+     <option value="queued">대기</option>
+     <option value="in_progress">진행 중</option>
+     <option value="review">확인 필요</option>
+     <option value="done">완료</option>
     </select>
     <button type="button" id="ktmSplitOpenBoardBtn" aria-label="전체 업무 현황판 열기">전체 보드</button>
    </div>
@@ -3471,25 +3476,25 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 </dialog>
 <dialog id="linkSafetyDialog" class="svc-guide-dialog link-safety-dialog" aria-labelledby="linkSafetyTitle">
  <div class="svc-guide-head">
-  <div><h2 id="linkSafetyTitle">🔗 링크 안전 검사</h2><p class="form-note" id="linkSafetyDesc">채팅 링크를 열기 전에 주소와 연결 결과를 확인합니다.</p></div>
+  <div><h2 id="linkSafetyTitle"><span class="kub-ico-slot" data-kub-ico="link" aria-hidden="true"></span><span class="kub-lbl">링크 안전 검사</span></h2><p class="form-note" id="linkSafetyDesc">채팅 링크를 열기 전에 주소와 연결 결과를 확인합니다.</p></div>
   <button type="button" id="linkSafetyCloseX" aria-label="Close">×</button>
  </div>
  <div class="link-safety-body">
-  <div class="link-safety-top"><span id="linkSafetyBadge" class="link-safety-badge is-safe">🟢 안전</span><span id="linkSafetyHost" class="link-safety-host"></span></div>
+  <div class="link-safety-top"><span id="linkSafetyBadge" class="link-safety-badge is-safe"><span class="kub-ico-slot" data-kub-ico="shield" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">안전</span></span><span id="linkSafetyHost" class="link-safety-host"></span></div>
   <div class="link-safety-field"><span class="link-safety-label" id="linkSafetyUrlLabel">원래 주소</span><div id="linkSafetyUrl" class="link-safety-value"></div></div>
   <div class="link-safety-field" id="linkSafetyFinalRow" hidden><span class="link-safety-label" id="linkSafetyFinalLabel">최종 연결 주소</span><div id="linkSafetyFinalUrl" class="link-safety-value"></div></div>
   <div id="linkSafetyProbeMeta" class="link-safety-meta" hidden></div>
-  <div id="linkSafetyChecking" class="inline-status" role="status" hidden>🔄 실제 연결 결과를 확인하는 중…</div>
+  <div id="linkSafetyChecking" class="inline-status" role="status" hidden><span class="kub-ico-slot" data-kub-ico="refresh" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">실제 연결 결과를 확인하는 중…</span></div>
   <ul id="linkSafetyReasons" class="link-safety-reasons"></ul>
  </div>
  <div class="svc-guide-foot">
-  <button type="button" id="linkSafetyOpenBtn" class="primary">🔗 열기</button>
-  <button type="button" id="linkSafetyCopyBtn">📋 주소 복사</button>
+  <button type="button" id="linkSafetyOpenBtn" class="primary"><span class="kub-ico-slot" data-kub-ico="link" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">열기</span></button>
+  <button type="button" id="linkSafetyCopyBtn"><span class="kub-ico-slot" data-kub-ico="copy" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">주소 복사</span></button>
   <button type="button" id="linkSafetyCancelBtn">취소</button>
  </div>
 </dialog>
 <dialog id="mediaLightbox" class="media-lightbox" aria-labelledby="mlbTitle">
- <header class="mlb-head"><strong id="mlbTitle">이미지</strong><div class="group"><a id="mlbDownload" class="attachment" href="#" download>⬇ 다운로드</a><button type="button" id="mlbClose" aria-label="Close">×</button></div></header>
+ <header class="mlb-head"><strong id="mlbTitle">이미지</strong><div class="group"><a id="mlbDownload" class="attachment" href="#" download><span class="kub-ico-slot" data-kub-ico="download" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">다운로드</span></a><button type="button" id="mlbClose" aria-label="Close">×</button></div></header>
  <div class="mlb-body"><img id="mlbImg" alt=""><iframe id="mlbFrame" class="mlb-frame" sandbox="allow-scripts allow-forms" hidden title="HTML preview"></iframe></div>
 </dialog>
 <dialog id="svcGuideDialog" class="svc-guide-dialog" aria-labelledby="svcGuideTitle">
@@ -3501,15 +3506,15 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   <button type="button" id="svcGuideCloseX" aria-label="Close">×</button>
  </div>
  <div id="svcGuideOnlineBanner" class="wiz-celebrate" hidden>
-  <span id="svcGuideOnlineBannerText">🎉 봇이 연결되었습니다!</span>
+  <span id="svcGuideOnlineBannerText"><span class="kub-ico-slot" data-kub-ico="spark" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">봇이 연결되었습니다!</span></span>
   <div class="group">
-   <button type="button" id="svcGuideBannerChatBtn" class="chat-launch">💬 바로 대화</button>
+   <button type="button" id="svcGuideBannerChatBtn" class="chat-launch"><span class="kub-ico-slot" data-kub-ico="chat" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">바로 대화</span></button>
   </div>
  </div>
  <section class="svc-step" id="svcGuidePromptBox">
   <div class="svc-step-head">
    <span id="svcGuidePromptTitle">봇 대화창에 붙여넣어 연결하기</span>
-   <a id="svcGuideOpenLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer">🌐 사이트 열기</a>
+   <a id="svcGuideOpenLink" class="attachment" href="#" target="_blank" rel="noopener noreferrer"><span class="kub-ico-slot" data-kub-ico="globe" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">사이트 열기</span></a>
   </div>
   <p class="svc-inline-note" id="svcGuidePromptDesc">아래 프롬프트를 복사해 봇 대화창에 그대로 전송하세요. 봇이 자체 환경에 클라이언트와 협업 스킬을 설치하고 허브에 바로 연결합니다.</p>
   <div class="wiz-opt-bar">
@@ -3518,16 +3523,16 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   </div>
   <pre class="svc-cmd-box" style="margin:0;white-space:pre-wrap;max-height:300px;overflow:auto"><code id="svcGuidePromptCmd"></code></pre>
   <div class="svc-cmd-actions">
-   <a id="svcGuideSkillLink" class="attachment" href="/skills/peers/SKILL.md" target="_blank" rel="noopener noreferrer">📄 SKILL.md</a>
-   <button type="button" id="svcGuideCopyTokenBtn" hidden>🔑 허브 토큰 복사</button>
-   <button type="button" class="primary" id="svcGuidePromptCopy">📋 프롬프트 복사</button>
+   <a id="svcGuideSkillLink" class="attachment" href="/skills/peers/SKILL.md" target="_blank" rel="noopener noreferrer"><span class="kub-ico-slot" data-kub-ico="doc" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">SKILL.md</span></a>
+   <button type="button" id="svcGuideCopyTokenBtn" hidden><span class="kub-ico-slot" data-kub-ico="key" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">허브 토큰 복사</span></button>
+   <button type="button" class="primary" id="svcGuidePromptCopy"><span class="kub-ico-slot" data-kub-ico="copy" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">프롬프트 복사</span></button>
   </div>
  </section>
  <div id="svcGuideTestStatus" class="inline-status" role="status" hidden></div>
  <div class="svc-guide-foot" style="justify-content:space-between">
-  <button type="button" id="svcGuideTestBtn">🔌 연결 확인</button>
+  <button type="button" id="svcGuideTestBtn"><span class="kub-ico-slot" data-kub-ico="plug" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">연결 확인</span></button>
   <div class="group">
-   <button type="button" id="svcGuideChatBtn" class="chat-launch">💬 대화방 열기</button>
+   <button type="button" id="svcGuideChatBtn" class="chat-launch"><span class="kub-ico-slot" data-kub-ico="chat" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">대화방 열기</span></button>
    <button type="button" id="svcGuideCloseBtn">닫기</button>
   </div>
  </div>
@@ -3535,7 +3540,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 <dialog id="onboardingDialog" class="svc-guide-dialog ob-dialog" aria-labelledby="obTitle">
  <div class="svc-guide-head">
   <div>
-   <h2 id="obTitle" data-i18n="onboarding.dialog.title">🧭 peers-bridge 빠른 시작</h2>
+   <h2 id="obTitle" data-i18n="onboarding.dialog.title"><span class="kub-ico-slot" data-kub-ico="compass" aria-hidden="true"></span><span class="kub-lbl">peers-bridge 빠른 시작</span></h2>
    <p class="form-note" id="obSubtitle" data-i18n="onboarding.dialog.subtitle">처음 설치하셨나요? 3단계로 첫 번째 봇을 연결하고 바로 대화를 시작해 보세요.</p>
   </div>
   <button type="button" id="obCloseX" aria-label="Close">×</button>
@@ -3549,8 +3554,8 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   <div class="svc-step-head"><span id="obStep1Title">1단계 · 허브 연결과 내 프로필 확인</span></div>
   <div id="obHubStatusList" class="ob-status-list"></div>
   <div class="group ob-step1-actions">
-   <button type="button" id="obCopyHubUrlBtn" aria-label="허브 주소 복사">🌐 허브 주소 복사</button>
-   <button type="button" id="obTestConnBtn" aria-label="허브 연결 테스트">🔌 연결 테스트</button>
+   <button type="button" id="obCopyHubUrlBtn" aria-label="허브 주소 복사"><span class="kub-ico-slot" data-kub-ico="globe" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">허브 주소 복사</span></button>
+   <button type="button" id="obTestConnBtn" aria-label="허브 연결 테스트"><span class="kub-ico-slot" data-kub-ico="plug" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">연결 테스트</span></button>
    <span id="obConnBadge" class="ob-conn-badge" role="status" aria-live="polite" hidden></span>
   </div>
   <div id="obMeStatus" class="inline-status" role="status" aria-live="polite" hidden></div>
@@ -3568,12 +3573,12 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   <div id="obStep3Body"></div>
   <div id="obLiveBanner" class="ob-live-banner" role="status" aria-live="polite">
    <div class="ob-live-info">
-    <span id="obLiveText">⏳ 새 봇 연결을 실시간으로 기다리는 중…</span>
+    <span id="obLiveText"><span class="kub-ico-slot" data-kub-ico="clock" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">새 봇 연결을 실시간으로 기다리는 중…</span></span>
     <small id="obLiveMeta" class="ob-live-meta" aria-live="off"></small>
    </div>
    <div class="group ob-live-actions">
-    <button type="button" id="obRefreshBtn">🔄 지금 확인</button>
-    <button type="button" id="obOpenChatBtn" class="chat-launch" disabled aria-describedby="obOpenChatHint">💬 바로 대화해 보기</button>
+    <button type="button" id="obRefreshBtn"><span class="kub-ico-slot" data-kub-ico="refresh" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">지금 확인</span></button>
+    <button type="button" id="obOpenChatBtn" class="chat-launch" disabled aria-describedby="obOpenChatHint"><span class="kub-ico-slot" data-kub-ico="chat" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">바로 대화해 보기</span></button>
    </div>
    <small id="obOpenChatHint" class="ob-chat-hint"></small>
   </div>
@@ -3581,7 +3586,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  <div class="ob-foot">
   <div class="group">
    <button type="button" id="obDismissBtn">다시 보지 않기</button>
-   <a id="obDocsLink" class="attachment" href="https://peers-bridge.insightflo.si/" target="_blank" rel="noopener noreferrer">📖 소개 페이지</a>
+   <a id="obDocsLink" class="attachment" href="https://peers-bridge.insightflo.si/" target="_blank" rel="noopener noreferrer"><span class="kub-ico-slot" data-kub-ico="book" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">소개 페이지</span></a>
   </div>
   <div class="group">
    <button type="button" id="obPrevBtn" hidden>← 이전</button>
@@ -3597,7 +3602,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  </div>
  <div id="peerMsgList" style="max-height:56dvh;overflow-y:auto"></div>
  <div class="svc-guide-foot">
-  <button type="button" id="peerHistoryChatBtn" class="chat-launch">💬 대화방 열기</button>
+  <button type="button" id="peerHistoryChatBtn" class="chat-launch"><span class="kub-ico-slot" data-kub-ico="chat" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">대화방 열기</span></button>
   <button type="button" id="peerHistoryCloseBtn">닫기</button>
  </div>
 </dialog>
@@ -3614,14 +3619,14 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <div id="vcAvatar" class="vc-avatar">AI</div>
   </div>
   <h2 id="vcBotName" class="vc-bot-name">Bot</h2>
-  <div id="vcVoicePill" class="vc-voice-pill" hidden>🎙️ —</div>
+  <div id="vcVoicePill" class="vc-voice-pill" hidden><span class="kub-ico-slot" data-kub-ico="mic" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">—</span></div>
   <div id="vcStateLine" class="vc-state-line"><i class="vc-state-dot" aria-hidden="true"></i><span id="vcStateText">연결 중…</span></div>
   <div id="vcTurnToggle" class="vc-turn-toggle" role="group" aria-label="입력 모드" hidden>
-   <button type="button" id="vcTurnAutoBtn" class="vc-turn-seg active" aria-pressed="true">🎙️ 자동 감지</button>
-   <button type="button" id="vcTurnPttBtn" class="vc-turn-seg" aria-pressed="false">📻 무전기</button>
+   <button type="button" id="vcTurnAutoBtn" class="vc-turn-seg active" aria-pressed="true"><span class="kub-ico-slot" data-kub-ico="mic" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">자동 감지</span></button>
+   <button type="button" id="vcTurnPttBtn" class="vc-turn-seg" aria-pressed="false"><span class="kub-ico-slot" data-kub-ico="broadcast" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">무전기</span></button>
   </div>
   <div id="vcPttBar" class="vc-ptt-bar" hidden>
-   <button type="button" id="vcPttBtn" class="vc-ptt-btn">🎙️ 눌러서 말하기</button>
+   <button type="button" id="vcPttBtn" class="vc-ptt-btn"><span class="kub-ico-slot" data-kub-ico="mic" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">눌러서 말하기</span></button>
    <button type="button" id="vcPttCancelBtn" class="vc-ptt-cancel" hidden>✕ 취소</button>
   </div>
  </div>
@@ -3629,15 +3634,15 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  <div id="vcCaptions" class="vc-captions" aria-live="polite"></div>
  <div class="vc-controls">
   <div class="vc-ctrl-item">
-   <button type="button" id="vcMuteBtn" class="vc-circle-btn" aria-pressed="false" aria-label="음소거" title="음소거/해제">🎙️</button>
+   <button type="button" id="vcMuteBtn" class="vc-circle-btn" aria-pressed="false" aria-label="음소거" title="음소거/해제"><span class="kub-ico-slot" data-kub-ico="mic" aria-hidden="true"></span></button>
    <span id="vcMuteLabel" class="vc-ctrl-label">음소거</span>
   </div>
   <div class="vc-ctrl-item">
-   <button type="button" id="vcBargeBtn" class="vc-circle-btn barge" aria-label="말 끊기" title="봇 말 끊기 (Barge-in)">✋</button>
+   <button type="button" id="vcBargeBtn" class="vc-circle-btn barge" aria-label="말 끊기" title="봇 말 끊기 (Barge-in)"><span class="kub-ico-slot" data-kub-ico="hand" aria-hidden="true"></span></button>
    <span id="vcBargeLabel" class="vc-ctrl-label">말 끊기</span>
   </div>
   <div class="vc-ctrl-item">
-   <button type="button" id="vcHangupBtn" class="vc-circle-btn hangup" aria-label="통화 종료" title="통화 종료">📞</button>
+   <button type="button" id="vcHangupBtn" class="vc-circle-btn hangup" aria-label="통화 종료" title="통화 종료"><span class="kub-ico-slot" data-kub-ico="phone" aria-hidden="true"></span></button>
    <span id="vcHangupLabel" class="vc-ctrl-label">통화 종료</span>
   </div>
  </div>
@@ -3650,9 +3655,9 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <small id="pwaFilePreviewMeta"></small>
   </div>
   <div class="pwa-file-acts">
-   <button type="button" id="pwaFileCopyBtn" class="primary">📋 복사</button>
-   <button type="button" id="pwaFileShareBtn" hidden>↗️ 공유</button>
-   <a id="pwaFileDownloadLink" class="attachment" href="#" download>⬇ 저장</a>
+   <button type="button" id="pwaFileCopyBtn" class="primary"><span class="kub-ico-slot" data-kub-ico="copy" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">복사</span></button>
+   <button type="button" id="pwaFileShareBtn" hidden><span class="kub-ico-slot" data-kub-ico="share" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">공유</span></button>
+   <a id="pwaFileDownloadLink" class="attachment" href="#" download><span class="kub-ico-slot" data-kub-ico="download" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">저장</span></a>
    <button type="button" id="pwaFileCloseBtn" aria-label="Close">×</button>
   </div>
  </header>
@@ -3772,7 +3777,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 <dialog id="getStartedDialog" class="gs-dialog" aria-labelledby="gsDialogTitle">
  <header class="gs-head">
   <div class="gs-head-title">
-   <h2 id="gsDialogTitle" data-i18n="onboarding.gs.title">🚀 Get started</h2>
+   <h2 id="gsDialogTitle" data-i18n="onboarding.gs.title"><span class="kub-ico-slot" data-kub-ico="rocket" aria-hidden="true"></span><span class="kub-lbl">Get started</span></h2>
    <span id="gsDialogSub" class="gs-head-sub">워크스페이스 점검 · 1줄 봇 빌더 · 템플릿으로 바로 연결</span>
   </div>
   <div class="gs-head-actions">
@@ -3797,9 +3802,9 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
      <h3 id="gsQuickTitle" data-i18n="onboarding.gs.quick_title">어떤 봇을 연결할까요?</h3>
     </div>
     <div id="gsQuickPresetChips" class="gs-preset-chips" role="group" aria-label="빠른 봇 프리셋">
-     <button type="button" class="gs-preset-chip" data-gs-preset="coding-cli" aria-label="Coding CLI 빠른 프리셋 선택">💻 Coding CLI</button>
-     <button type="button" class="gs-preset-chip" data-gs-preset="openbot" aria-label="OpenBot 빠른 프리셋 선택">🤖 OpenBot</button>
-     <button type="button" class="gs-preset-chip" data-gs-preset="webhook" aria-label="Webhook 빠른 프리셋 선택">🔌 Webhook</button>
+     <button type="button" class="gs-preset-chip" data-gs-preset="coding-cli" aria-label="Coding CLI 빠른 프리셋 선택"><span class="kub-ico-slot" data-kub-ico="laptop" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Coding CLI</span></button>
+     <button type="button" class="gs-preset-chip" data-gs-preset="openbot" aria-label="OpenBot 빠른 프리셋 선택"><span class="kub-ico-slot" data-kub-ico="bot" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">OpenBot</span></button>
+     <button type="button" class="gs-preset-chip" data-gs-preset="webhook" aria-label="Webhook 빠른 프리셋 선택"><span class="kub-ico-slot" data-kub-ico="plug" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Webhook</span></button>
     </div>
     <label class="sr-only" for="gsQuickInput" id="gsQuickInputLabel">연결할 봇 또는 작업 설명</label>
     <textarea id="gsQuickInput" class="gs-quick-input" rows="3" placeholder="예: 매일 뉴스 요약하는 뮤즈 봇, 배포 전 승인 필요 / Claude Code on Mac"></textarea>
@@ -3827,7 +3832,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 <dialog id="hostCliManagerDialog" class="hcli-dialog" aria-labelledby="hostCliTitle">
  <header class="hcli-head">
   <div class="gs-head-title">
-   <h2 id="hostCliTitle">🖥️ CLI 데몬 관리</h2>
+   <h2 id="hostCliTitle"><span class="kub-ico-slot" data-kub-ico="host" aria-hidden="true"></span><span class="kub-lbl">CLI 데몬 관리</span></h2>
    <span id="hostCliSub" class="gs-head-sub">호스트에 설치된 CLI 도구와 상주 봇 데몬을 원격 관리합니다.</span>
   </div>
   <button type="button" id="hostCliCloseBtn" class="gs-close-btn" aria-label="CLI 데몬 관리 창 닫기">×</button>
@@ -3859,7 +3864,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
 <dialog id="botAvatarDialog" class="bot-av-dialog" aria-labelledby="botAvDialogTitle">
  <header class="bot-av-head">
   <div class="gs-head-title">
-   <h2 id="botAvDialogTitle">🎨 봇 아바타 설정</h2>
+   <h2 id="botAvDialogTitle"><span class="kub-ico-slot" data-kub-ico="palette" aria-hidden="true"></span><span class="kub-lbl">봇 아바타 설정</span></h2>
    <span id="botAvDialogSub" class="bot-av-sub">봇 모양 · 눈 표정 · 슬라임 색상으로 봇을 한눈에 구분하세요</span>
   </div>
   <button type="button" id="botAvCloseBtn" class="gs-close-btn" aria-label="아바타 설정 창 닫기">×</button>
@@ -3879,7 +3884,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
     <div id="botAvPreviewMeta" class="bot-av-preview-meta">원형 · 자동 · Slate</div>
    </div>
    <div class="bot-av-preview-acts">
-    <button type="button" id="botAvRandomBtn" class="bot-av-action-btn" aria-label="캐릭터·모양·색상 랜덤 조합">🎲 랜덤</button>
+    <button type="button" id="botAvRandomBtn" class="bot-av-action-btn" aria-label="캐릭터·모양·색상 랜덤 조합"><span class="kub-ico-slot" data-kub-ico="dice" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">랜덤</span></button>
     <button type="button" id="botAvResetBtn" class="bot-av-action-btn" aria-label="자동 기본값으로 초기화">기본값</button>
    </div>
   </div>
@@ -3922,12 +3927,12 @@ const I18N = Object.freeze({
   en: 'All History (read-only) · Send new commands from All Room, a group, or a 1:1 bot chat.',
  },
  'chat.history.open_all_room': {
-  ko: '📢 전체 대화방으로',
-  en: '📢 Open All Room',
+  ko: '전체 대화방으로',
+  en: 'Open All Room',
  },
  'onboarding.dialog.title': {
-  ko: '🧭 peers-bridge 빠른 시작',
-  en: '🧭 peers-bridge Quick Start',
+  ko: 'peers-bridge 빠른 시작',
+  en: 'peers-bridge Quick Start',
  },
  'onboarding.dialog.subtitle': {
   ko: '처음 설치하셨나요? 3단계로 첫 번째 봇을 연결하고 바로 대화를 시작해 보세요.',
@@ -3946,8 +3951,8 @@ const I18N = Object.freeze({
   en: '3 · Connect & Detect',
  },
  'onboarding.gs.title': {
-  ko: '🚀 시작하기',
-  en: '🚀 Get started',
+  ko: '시작하기',
+  en: 'Get started',
  },
  'onboarding.gs.quick_title': {
   ko: '어떤 봇을 연결할까요?',
@@ -3978,8 +3983,8 @@ const I18N = Object.freeze({
   en: 'All steps complete! Your workspace is ready.',
  },
  'onboarding.empty.setup_guide': {
-  ko: '🧭 설정 가이드 열기',
-  en: '🧭 Open Setup Guide',
+  ko: '설정 가이드 열기',
+  en: 'Open Setup Guide',
  },
 });
 // Untrusted strings enter text nodes or form values only, never markup or selectors.
@@ -4087,6 +4092,27 @@ const KUB_ICONS = {
  'wifi-off': { anim: 'kub-ico-spark', els: [['circle', { cx: 12, cy: 18, r: 1.5, duo: 1 }], ['path', { d: 'M4 4l16 16M5.2 9.5A10.8 10.8 0 0 1 12 7.2c2 0 3.9.5 5.5 1.5M8.4 13a6.2 6.2 0 0 1 6.7-.4' }]] },
  star: { anim: 'ktm-ico-star', els: [['polygon', { points: '12 3.5 14.6 8.8 20.5 9.6 16.2 13.7 17.2 19.5 12 16.7 6.8 19.5 7.8 13.7 3.5 9.6 9.4 8.8 12 3.5', duo: 1 }]] },
  broadcast: { anim: 'ktm-ico-wave', els: [['circle', { cx: 12, cy: 12, r: 2.5, duo: 1 }], ['path', { d: 'M8.2 8.2a5.4 5.4 0 0 0 0 7.6M15.8 8.2a5.4 5.4 0 0 1 0 7.6M5.3 5.3a9.5 9.5 0 0 0 0 13.4M18.7 5.3a9.5 9.5 0 0 1 0 13.4' }]] },
+ copy: { anim: 'ktm-ico-check', els: [['rect', { x: 8.5, y: 8.5, width: 11, height: 12, rx: 2, duo: 1 }], ['path', { d: 'M6 15.5H5.5A1.5 1.5 0 0 1 4 14V5.5A1.5 1.5 0 0 1 5.5 4H14a1.5 1.5 0 0 1 1.5 1.5V6' }]] },
+ tag: { anim: 'kub-ico-spark', els: [['path', { d: 'M4 11.2V5.5A1.5 1.5 0 0 1 5.5 4h5.7l8.3 8.3a1.6 1.6 0 0 1 0 2.3l-4.9 4.9a1.6 1.6 0 0 1-2.3 0L4 11.2z', duo: 1 }], ['circle', { cx: 8.5, cy: 8.5, r: 1.2, fill: 'currentColor', stroke: 'none' }]] },
+ smartphone: { anim: 'kub-ico-sliders', els: [['rect', { x: 6.5, y: 3, width: 11, height: 18, rx: 2.2, duo: 1 }], ['path', { d: 'M10.5 17.5h3' }]] },
+ link: { anim: 'kub-ico-sliders', els: [['rect', { x: 3.5, y: 8, width: 17, height: 8, rx: 4, duo: 1, stroke: 'none' }], ['path', { d: 'M10 13.5a3.5 3.5 0 0 0 5 0l2.8-2.8a3.5 3.5 0 0 0-5-5L11.3 7.2M14 10.5a3.5 3.5 0 0 0-5 0l-2.8 2.8a3.5 3.5 0 0 0 5 5l1.5-1.5' }]] },
+ qr: { anim: 'kub-ico-spark', els: [['rect', { x: 4, y: 4, width: 6, height: 6, rx: 1, duo: 1 }], ['rect', { x: 14, y: 4, width: 6, height: 6, rx: 1, duo: 1 }], ['rect', { x: 4, y: 14, width: 6, height: 6, rx: 1, duo: 1 }], ['path', { d: 'M14 14h2.5v2.5M19.5 14v.1M14 19.5h2.5M19.5 17.5v2' }]] },
+ speaker: { anim: 'ktm-ico-wave', els: [['path', { d: 'M11 5.5 6.5 9.2H3.5v5.6h3L11 18.5v-13z', duo: 1 }], ['path', { d: 'M15.2 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11' }]] },
+ 'mic-off': { anim: 'ktm-ico-mic', els: [['rect', { x: 9, y: 3.5, width: 6, height: 10, rx: 3, duo: 1 }], ['path', { d: 'M6 10.5a6 6 0 0 0 10.3 4.2M12 16.5v4M9 20.5h6M3.5 3.5l17 17' }]] },
+ hand: { anim: 'kub-ico-spark', els: [['path', { d: 'M8 13V6.5a1.3 1.3 0 0 1 2.6 0V11M10.6 10.5V5.2a1.3 1.3 0 0 1 2.6 0V11M13.2 10.5V6.2a1.3 1.3 0 0 1 2.6 0v5.3M15.8 11.5V8.5a1.3 1.3 0 0 1 2.6 0V14a6 6 0 0 1-6 6h-1.2a5.5 5.5 0 0 1-4.8-2.9L4.8 14a1.3 1.3 0 0 1 2.1-1.5L8 13z', duo: 1 }]] },
+ share: { anim: 'kub-ico-up', els: [['rect', { x: 4, y: 12, width: 16, height: 8, rx: 2, duo: 1 }], ['path', { d: 'M12 14V4.5M8.5 8 12 4.5 15.5 8' }]] },
+ edit: { anim: 'kub-ico-sliders', els: [['path', { d: 'M16.5 4.5a2.1 2.1 0 0 1 3 3L9 18l-4.5 1.2L5.7 14.7 16.5 4.5z', duo: 1 }], ['path', { d: 'm14.2 6.8 3 3' }]] },
+ target: { anim: 'kub-ico-compass', els: [['circle', { cx: 12, cy: 12, r: 8.5, duo: 1 }], ['circle', { cx: 12, cy: 12, r: 4.5 }], ['circle', { cx: 12, cy: 12, r: 1.3, fill: 'currentColor', stroke: 'none' }]] },
+ spark: { anim: 'kub-ico-spark', els: [['path', { d: 'M12 3.5 14 9.5 20 11.5 14 13.5 12 19.5 10 13.5 4 11.5 10 9.5 12 3.5z', duo: 1 }], ['path', { d: 'M18.5 4.5v2.5M17.25 5.75h2.5' }]] },
+ paperclip: { anim: 'ktm-ico-clip', els: [['path', { d: 'M20 11.2 11.5 19.7a5.2 5.2 0 0 1-7.4-7.4l8.5-8.5a3.5 3.5 0 1 1 5 5l-8.5 8.5a1.8 1.8 0 0 1-2.5-2.5l7.8-7.8', duo: 1 }]] },
+ gear: { anim: 'ktm-ico-gear', els: [['circle', { cx: 12, cy: 12, r: 3.5, duo: 1 }], ['path', { d: 'M12 3v2.4M12 18.6V21M5.6 5.6l1.7 1.7M16.7 16.7l1.7 1.7M3 12h2.4M18.6 12H21M5.6 18.4l1.7-1.7M16.7 7.3l1.7-1.7' }]] },
+ dice: { anim: 'kub-ico-compass', els: [['rect', { x: 4, y: 4, width: 16, height: 16, rx: 3, duo: 1 }], ['circle', { cx: 8.5, cy: 8.5, r: 1, fill: 'currentColor', stroke: 'none' }], ['circle', { cx: 15.5, cy: 8.5, r: 1, fill: 'currentColor', stroke: 'none' }], ['circle', { cx: 12, cy: 12, r: 1, fill: 'currentColor', stroke: 'none' }], ['circle', { cx: 8.5, cy: 15.5, r: 1, fill: 'currentColor', stroke: 'none' }], ['circle', { cx: 15.5, cy: 15.5, r: 1, fill: 'currentColor', stroke: 'none' }]] },
+ book: { anim: 'kub-ico-sliders', els: [['path', { d: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H12v16.5H6.5A2.5 2.5 0 0 0 4 21V5.5zM20 5.5A2.5 2.5 0 0 0 17.5 3H12v16.5h5.5A2.5 2.5 0 0 1 20 21V5.5z', duo: 1 }]] },
+ mail: { anim: 'ktm-ico-plane', els: [['rect', { x: 3.5, y: 5.5, width: 17, height: 13, rx: 2.2, duo: 1 }], ['path', { d: 'm4.5 7 7.5 5.5L19.5 7' }]] },
+ feather: { anim: 'kub-ico-rocket', els: [['path', { d: 'M19.5 4.5c-4.5.3-9 2.8-12 6.8L4.5 19.5l8.2-3c4-3 6.5-7.5 6.8-12z', duo: 1 }], ['path', { d: 'M4.5 19.5 15 9M11.5 12.5H16' }]] },
+ 'id-card': { anim: 'kub-ico-sliders', els: [['rect', { x: 3.5, y: 5.5, width: 17, height: 13, rx: 2.2, duo: 1 }], ['circle', { cx: 8.8, cy: 11, r: 1.7 }], ['path', { d: 'M6.4 15.5a2.8 2.8 0 0 1 4.8 0M14 10h4M14 13.5h3' }]] },
+ user: { anim: 'kub-ico-spark', els: [['circle', { cx: 12, cy: 8.5, r: 3.5, duo: 1 }], ['path', { d: 'M5 19.5a7 7 0 0 1 14 0' }]] },
+ alert: { anim: 'kub-ico-bolt', els: [['path', { d: 'M10.6 4.4a1.6 1.6 0 0 1 2.8 0l7.4 13.1a1.6 1.6 0 0 1-1.4 2.4H4.6a1.6 1.6 0 0 1-1.4-2.4l7.4-13.1z', duo: 1 }], ['path', { d: 'M12 9.5v4.2M12 16.5h.01' }]] },
 };
 const KUB_ICON_ALIASES = {
  today: 'sun', activity: 'bolt', report: 'doc', onboarding: 'compass', backup: 'save',
@@ -4314,7 +4340,7 @@ function renderPeerUpdateDialog() {
  const mode = peerUpdateMode(peer), remoteState = peerRemoteUpdateStatus(peer);
  const busy = remoteState === 'queued' || remoteState === 'updating';
  const detail = text(peer.remote_update_detail).trim();
- $('peerUpdateTitle').textContent = t('⬆️ ' + peerLabel(peer) + ' 업데이트', '⬆️ Update ' + peerLabel(peer));
+ setKubBtnLabel('peerUpdateTitle', t(peerLabel(peer) + ' 업데이트', 'Update ' + peerLabel(peer)));
  $('peerUpdateVersion').textContent = peerVersionLabel(peer);
  $('peerUpdateDetail').textContent = detail;
  $('peerUpdateDetail').hidden = !detail;
@@ -4329,14 +4355,15 @@ function renderPeerUpdateDialog() {
  const runBtn = $('peerUpdateRunBtn');
  runBtn.hidden = mode === 'manual';
  runBtn.disabled = busy;
- runBtn.textContent = busy ? t('⏳ 업데이트 중…', '⏳ Updating…') : (mode === 'bot_chat' ? t('💬 봇에게 업데이트 요청 보내기', '💬 Ask Bot to Update') : t('⬆️ 지금 자동 업데이트', '⬆️ Update Automatically'));
+ setKubSlotIcon(runBtn, busy ? 'clock' : (mode === 'bot_chat' ? 'chat' : 'update-arrow'), 'sm');
+ setKubBtnLabel(runBtn, busy ? t('업데이트 중…', 'Updating…') : (mode === 'bot_chat' ? t('봇에게 업데이트 요청 보내기', 'Ask Bot to Update') : t('지금 자동 업데이트', 'Update Automatically')));
  $('peerUpdateAdvancedSummary').textContent = t('고급 · 수동 실행 명령 보기', 'Advanced · Manual command');
  $('peerUpdateCmdPre').textContent = adapterUpdateCommand(peer);
  $('peerUpdateCmdCopyBtn').textContent = t('복사', 'Copy');
  $('peerUpdateCloseBtn').textContent = t('닫기', 'Close');
  const openChatBtn = $('peerUpdateOpenChatBtn');
  openChatBtn.hidden = !peerUpdateState.roomId;
- openChatBtn.textContent = t('💬 대화방 열기', '💬 Open Chat');
+ setKubBtnLabel(openChatBtn, t('대화방 열기', 'Open Chat'));
  if (busy) {
   setPeerUpdateStatus(t('⏳ 업데이트가 진행 중입니다. 완료되면 자동으로 다시 연결됩니다.', '⏳ Update in progress. The bot reconnects automatically when finished.'), '');
  } else if (remoteState === 'failed') {
@@ -7302,22 +7329,25 @@ function formatElapsedMmSs(elapsedMs) {
 const GS_QUICK_PRESETS = Object.freeze([
  Object.freeze({
   id: 'coding-cli',
-  labelKo: '💻 Coding CLI',
-  labelEn: '💻 Coding CLI',
+  kubIcon: 'laptop',
+  labelKo: 'Coding CLI',
+  labelEn: 'Coding CLI',
   promptKo: 'Claude Code 로컬 CLI 코딩 에이전트 (Mac, 실시간 SSE)',
   promptEn: 'Claude Code local CLI coding agent on Mac with real-time SSE',
  }),
  Object.freeze({
   id: 'openbot',
-  labelKo: '🤖 OpenBot',
-  labelEn: '🤖 OpenBot',
+  kubIcon: 'bot',
+  labelKo: 'OpenBot',
+  labelEn: 'OpenBot',
   promptKo: 'OpenBot 상시 호스트 브릿지 (배포 전 대표님 승인 필요)',
   promptEn: 'OpenBot always-on host bridge with approval required before deploy',
  }),
  Object.freeze({
   id: 'webhook',
-  labelKo: '🔌 Webhook',
-  labelEn: '🔌 Webhook',
+  kubIcon: 'plug',
+  labelKo: 'Webhook',
+  labelEn: 'Webhook',
   promptKo: '매일 아침 브리핑 Webhook / 클라우드 봇 (승인 필요)',
   promptEn: 'Daily briefing Webhook / cloud bot with approval required',
  }),
@@ -9127,7 +9157,7 @@ function renderTokenFlow() {
  const s = tokenFlowState;
  if ($('tokenStep1')) $('tokenStep1').className = 'token-step is-ok';
  if ($('tokenStep1Num')) $('tokenStep1Num').textContent = '✓';
- if ($('tokenStep1Title')) $('tokenStep1Title').textContent = t('1단계 · ✅ 인증 정보 확인', 'Step 1 · ✅ Auth Check');
+ if ($('tokenStep1Title')) setKubBtnLabel('tokenStep1Title', t('1단계 · 인증 정보 확인', 'Step 1 · Auth Check'));
  if ($('tokenStep1Sub')) $('tokenStep1Sub').textContent = (s.clearMode || !s.candidate)
   ? t('토큰 없이 로컬 무인증 연결 확인 준비 완료', 'Ready to verify local unauthenticated hub')
   : t('토큰 준비 완료', 'Auth credentials ready');
@@ -9136,19 +9166,19 @@ function renderTokenFlow() {
  if (s.phase === 'testing') {
   if (step2) step2.className = 'token-step is-active';
   if (step2Num) step2Num.textContent = '2';
-  if (step2Title) step2Title.textContent = t('2단계 · 🔌 허브 연결 테스트', 'Step 2 · 🔌 Hub Connection Test');
+  if (step2Title) { setKubSlotIcon(step2Title, 'plug', 'sm'); setKubBtnLabel(step2Title, t('2단계 · 허브 연결 테스트', 'Step 2 · Hub Connection Test')); }
   if (step2Sub) step2Sub.textContent = t('허브 응답 확인 중…', 'Checking hub response…');
   if (cfWrap) cfWrap.hidden = true;
  } else if (s.phase === 'ok') {
   if (step2) step2.className = 'token-step is-ok';
   if (step2Num) step2Num.textContent = '✓';
-  if (step2Title) step2Title.textContent = t('2단계 · 🔌 허브 연결 테스트', 'Step 2 · 🔌 Hub Connection Test');
-  if (step2Sub) step2Sub.textContent = t('✅ 허브 연결 성공 (봇 ' + s.peerCount + '개)', '✅ Connected (' + s.peerCount + ' bots)');
+  if (step2Title) { setKubSlotIcon(step2Title, 'check', 'sm'); setKubBtnLabel(step2Title, t('2단계 · 허브 연결 테스트', 'Step 2 · Hub Connection Test')); }
+  if (step2Sub) step2Sub.textContent = t('허브 연결 성공 (봇 ' + s.peerCount + '개)', 'Connected (' + s.peerCount + ' bots)');
   if (cfWrap) cfWrap.hidden = true;
  } else if (s.phase === 'error') {
   if (step2) step2.className = 'token-step is-err';
   if (step2Num) step2Num.textContent = '!';
-  if (step2Title) step2Title.textContent = t('2단계 · ❌ 연결 실패', 'Step 2 · ❌ Connection failed');
+  if (step2Title) { setKubSlotIcon(step2Title, 'alert', 'sm'); setKubBtnLabel(step2Title, t('2단계 · 연결 실패', 'Step 2 · Connection failed')); }
   let reason = '';
   if (s.errorCode === 'need_token') {
    reason = t('이 허브는 토큰 인증이 필요합니다. 입력 화면으로 돌아가 유효한 토큰을 입력하세요.', 'This hub requires a hub token. Go back and enter a valid token.');
@@ -9164,7 +9194,7 @@ function renderTokenFlow() {
    reason = t('연결 테스트 실패' + (s.errorHttp ? ' (HTTP ' + s.errorHttp + ')' : '') + (s.errorDetail ? ' · ' + s.errorDetail : ''), 'Connection test failed' + (s.errorHttp ? ' (HTTP ' + s.errorHttp + ')' : '') + (s.errorDetail ? ' · ' + s.errorDetail : ''));
   }
   if (step2Sub) step2Sub.textContent = reason;
-  if (cfLink) cfLink.textContent = t('🔄 페이지 새로고침 · Cloudflare 다시 인증', '🔄 Reload · Re-authenticate with Cloudflare');
+  if (cfLink) setKubBtnLabel(cfLink, t('페이지 새로고침 · Cloudflare 다시 인증', 'Reload · Re-authenticate with Cloudflare'));
   if (cfWrap) cfWrap.hidden = !s.showCfReauth;
  }
  const step2Meta = $('tokenStep2DiagMeta');
@@ -9177,14 +9207,14 @@ function renderTokenFlow() {
  if (s.phase === 'ok') {
   if (step3) { step3.hidden = false; step3.className = 'token-step is-ready'; }
   if (step3Num) step3Num.textContent = '3';
-  if (step3Title) step3Title.textContent = t('3단계 · 🚀 이 허브에 연결하시겠습니까?', 'Step 3 · 🚀 Connect to this hub?');
+  if (step3Title) setKubBtnLabel(step3Title, t('3단계 · 이 허브에 연결하시겠습니까?', 'Step 3 · Connect to this hub?'));
   if (step3Sub) step3Sub.textContent = (s.clearMode || !s.candidate)
    ? t('저장된 토큰을 비우고 로컬 허브에 바로 연결합니다.', 'Clear the saved token and connect to this local hub now.')
    : t('검증된 토큰을 이 브라우저에 저장하고 허브에 연결합니다.', 'Save the verified token in this browser and connect to this hub.');
  } else if (s.phase === 'testing') {
   if (step3) { step3.hidden = false; step3.className = 'token-step is-pending'; }
   if (step3Num) step3Num.textContent = '3';
-  if (step3Title) step3Title.textContent = t('3단계 · 🚀 이 허브에 연결하시겠습니까?', 'Step 3 · 🚀 Connect to this hub?');
+  if (step3Title) setKubBtnLabel(step3Title, t('3단계 · 이 허브에 연결하시겠습니까?', 'Step 3 · Connect to this hub?'));
   if (step3Sub) step3Sub.textContent = t('2단계 연결 테스트 완료 후 활성화됩니다.', 'Unlocks once Step 2 succeeds.');
  } else {
   if (step3) step3.hidden = true;
@@ -9192,14 +9222,14 @@ function renderTokenFlow() {
  if ($('tokenFlowConfirmBtn')) {
   $('tokenFlowConfirmBtn').hidden = s.phase !== 'ok';
   $('tokenFlowConfirmBtn').disabled = s.phase !== 'ok';
-  $('tokenFlowConfirmBtn').textContent = t('🚀 지금 연결하기', '🚀 Connect Now');
+  setKubBtnLabel('tokenFlowConfirmBtn', t('지금 연결하기', 'Connect Now'));
  }
  const isErrPhase = s.phase === 'error';
  if ($('tokenFlowStep2')) $('tokenFlowStep2').hidden = !isErrPhase;
  if ($('tokenFlowRetryBtn')) {
   $('tokenFlowRetryBtn').hidden = !isErrPhase;
   $('tokenFlowRetryBtn').disabled = s.phase === 'testing';
-  $('tokenFlowRetryBtn').textContent = t('🔄 다시 테스트', '🔄 Test Again');
+  setKubBtnLabel('tokenFlowRetryBtn', t('다시 테스트', 'Test Again'));
  }
  if ($('tokenCopyErrorBtn')) {
   $('tokenCopyErrorBtn').hidden = !isErrPhase;
@@ -9212,7 +9242,7 @@ function renderTokenFlow() {
   $('tokenCopyDoctorBtn').setAttribute('aria-label', t('peers doctor 진단 명령 복사', 'Copy peers doctor command'));
  }
  if ($('tokenFlowBackBtn')) {
-  $('tokenFlowBackBtn').textContent = t('← 입력 화면으로 돌아가기', '← Back to input');
+  setKubBtnLabel('tokenFlowBackBtn', t('입력 화면으로 돌아가기', 'Back to input'));
  }
 }
 function renderTokenDialogMeta() {
@@ -9220,7 +9250,7 @@ function renderTokenDialogMeta() {
  const connBanner = $('tokenConnBanner');
  if (connBanner) {
   if ($('tokenConnBannerText')) {
-   $('tokenConnBannerText').textContent = t('✅ 현재 허브에 정상 연결되어 있습니다 (다시 연결할 필요 없음)', '✅ Already connected to this hub (no reconnect needed)');
+   setKubBtnLabel('tokenConnBannerText', t('현재 허브에 정상 연결되어 있습니다 (다시 연결할 필요 없음)', 'Already connected to this hub (no reconnect needed)'));
   }
   const connMeta = $('tokenConnBannerMeta');
   if (connMeta) {
@@ -11044,13 +11074,14 @@ function renderServiceGuide() {
  pill.classList.toggle('online', connected);
  dot.className = connected ? 'dot' : 'dot off';
  stText.textContent = connected
-  ? t('🟢 온라인 · 허브에 연결됨', '🟢 ONLINE · Connected to hub')
-  : t('⚪ 연결 대기 중 — 아래 프롬프트를 봇 대화창에 붙여넣으세요', '⚪ Waiting — paste the prompt below into the bot chat');
+  ? t('온라인 · 허브에 연결됨', 'ONLINE · Connected to hub')
+  : t('연결 대기 중 — 아래 프롬프트를 봇 대화창에 붙여넣으세요', 'Waiting — paste the prompt below into the bot chat');
+ const _setLbl = (elOrId, s) => { const n = typeof elOrId === 'string' ? $(elOrId) : elOrId; if (!n) return; const l = typeof n.querySelector === 'function' ? n.querySelector('.kub-lbl') : null; setTextIfChanged(l || n, s); };
  const banner = $('svcGuideOnlineBanner');
  if (banner) {
   banner.hidden = !connected;
-  if ($('svcGuideOnlineBannerText')) $('svcGuideOnlineBannerText').textContent = t('🎉 봇이 연결되었습니다! 바로 대화를 시작할 수 있습니다.', '🎉 Bot is ONLINE! You can start chatting right away.');
-  if ($('svcGuideBannerChatBtn')) $('svcGuideBannerChatBtn').textContent = t('💬 바로 대화', '💬 Open Chat');
+  if ($('svcGuideOnlineBannerText')) _setLbl('svcGuideOnlineBannerText', t('봇이 연결되었습니다! 바로 대화를 시작할 수 있습니다.', 'Bot is ONLINE! You can start chatting right away.'));
+  if ($('svcGuideBannerChatBtn')) _setLbl('svcGuideBannerChatBtn', t('바로 대화', 'Open Chat'));
  }
  const promptBox = $('svcGuidePromptBox');
  if (promptBox) promptBox.hidden = !isWeb;
@@ -11058,7 +11089,7 @@ function renderServiceGuide() {
  const safeUrl = /^https?:\/\//i.test(text(svc.endpoint)) ? text(svc.endpoint) : '';
  if (openLink) {
   openLink.hidden = !safeUrl;
-  if (safeUrl) { openLink.href = safeUrl; openLink.textContent = '🌐 ' + safeUrl.replace(/^https?:\/\//, '').replace(/\/$/, '') + t(' 열기', ' Open'); }
+  if (safeUrl) { openLink.href = safeUrl; _setLbl(openLink, safeUrl.replace(/^https?:\/\//, '').replace(/\/$/, '') + t(' 열기', ' Open')); }
  }
  if (isWeb) {
   const activeTok = stripBearerPrefix(effectiveMcpToken());
@@ -11070,19 +11101,21 @@ function renderServiceGuide() {
   if ($('svcGuidePromptDesc')) $('svcGuidePromptDesc').textContent = t('아래 프롬프트를 복사해 봇 대화창에 그대로 전송하세요. 보안을 위해 리터럴 토큰 파일 없이 custom.peers-bridge 서러게이트 커넥터 4요소(peers_api.py + 실시간 SSE 리스너 peers_sse_watch.py + 15초 훅 + 감시 크론)로 연결합니다. 참고: Muse는 자체 보안검사로 외부 지시를 대부분 보류하므로, Muse에서 직접 실행한 결과를 다른 봇·대표님께 전파(발신 중심)하는 용도로 권장합니다.', 'Copy and send this prompt directly in the bot chat. It configures the token-file-free 4-element custom.peers-bridge surrogate connector (peers_api.py + real-time SSE listener peers_sse_watch.py + 15s hook + watchdog cron). Note: Because the built-in Muse security scan holds most external instructions, it works best outbound—running tasks inside Muse and relaying results to other bots or the operator.');
   if ($('svcGuideTokenHint')) {
    $('svcGuideTokenHint').textContent = hasSavedToken
-    ? t('🔒 보안상 프롬프트에는 토큰을 넣지 않습니다. custom.peers-bridge 서러게이트 커넥터 인증 설정 시 [허브 토큰 복사] 버튼을 사용하세요.', '🔒 For security, no token is embedded in this prompt. Use [Copy Hub Token] below when configuring custom.peers-bridge surrogate auth.')
+    ? t('보안상 프롬프트에는 토큰을 넣지 않습니다. custom.peers-bridge 서러게이트 커넥터 인증 설정 시 [허브 토큰 복사] 버튼을 사용하세요.', 'For security, no token is embedded in this prompt. Use [Copy Hub Token] below when configuring custom.peers-bridge surrogate auth.')
     : t('이 허브는 인증이 꺼져 있어 토큰이 필요 없습니다.', 'Hub auth is off — no token is needed.');
   }
   const copyTokBtn = $('svcGuideCopyTokenBtn');
   if (copyTokBtn) {
    copyTokBtn.hidden = !hasSavedToken;
-   setTextIfChanged(copyTokBtn, t('🔑 허브 토큰 복사', '🔑 Copy Hub Token'));
-   copyTokBtn.dataset.origLabel = copyTokBtn.textContent;
+   const nextTokLbl = t('허브 토큰 복사', 'Copy Hub Token');
+   _setLbl(copyTokBtn, nextTokLbl);
+   copyTokBtn.dataset.origLabel = nextTokLbl;
   }
   setTextIfChanged($('svcGuidePromptCmd'), buildCloudAgentPrompt(peer.alias || peer.id, svc, { peerId: peer.id, includeToken: false }));
   if ($('svcGuidePromptCopy')) {
-   setTextIfChanged($('svcGuidePromptCopy'), t('📋 프롬프트 복사', '📋 Copy Prompt'));
-   $('svcGuidePromptCopy').dataset.origLabel = $('svcGuidePromptCopy').textContent;
+   const nextPromptLbl = t('프롬프트 복사', 'Copy Prompt');
+   _setLbl('svcGuidePromptCopy', nextPromptLbl);
+   $('svcGuidePromptCopy').dataset.origLabel = nextPromptLbl;
   }
  }
 }
@@ -11125,14 +11158,16 @@ function applyServicePreset(presetKey, forceFill = false) {
  $('svcSubAgentsField').hidden = !(isWeb && presetKey === 'grokbot');
  $('svcWebBox').hidden = !(isWeb || isMcp);
  if (isMcp) {
-  $('svcWebBoxTitle').textContent = presetKey === 'pickle'
-   ? t('📱 앱봇 (피클 · 부이)은 대화창에 연결 글만 붙여넣으면 됩니다', '📱 Connect App Bot (Pickle · Bui) with one chat prompt')
-   : t('💬 AI 앱에 바로 연결 (서버 로그인 불필요)', '💬 Connect AI App (No Server Login Needed)');
+  setKubSlotIcon($('svcWebBoxTitle'), presetKey === 'pickle' ? 'smartphone' : 'chat', 'sm');
+  setKubBtnLabel('svcWebBoxTitle', presetKey === 'pickle'
+   ? t('앱봇 (피클 · 부이)은 대화창에 연결 글만 붙여넣으면 됩니다', 'Connect App Bot (Pickle · Bui) with one chat prompt')
+   : t('AI 앱에 바로 연결 (서버 로그인 불필요)', 'Connect AI App (No Server Login Needed)'));
   $('svcWebBoxNote').textContent = presetKey === 'pickle'
    ? t('등록 직후 나오는 토큰 없는 연결 글을 앱봇 대화창에 붙여넣고, 봇이 물어보면 Vault ID/PW 복사 버튼으로 안전하게 알려 주세요.', 'After registering, paste the token-free setup message into the App Bot chat; when asked, share the Vault ID/PW with the copy buttons.')
    : t('등록 직후 나오는 연결 주소 또는 설정 JSON을 AI 앱(Claude · Cursor 등)에 붙여넣으면 별도 스크립트나 스킬 설치 없이 바로 연결됩니다.', 'After registering, copy the connection URL or config JSON into your AI app (Claude, Cursor, etc.) — no scripts or skills needed.');
  } else if (isWeb) {
-  $('svcWebBoxTitle').textContent = t('🤖 봇 자체 대화창에서 바로 연결', '🤖 Set up directly inside the bot');
+  setKubSlotIcon($('svcWebBoxTitle'), 'bot', 'sm');
+  setKubBtnLabel('svcWebBoxTitle', t('봇 자체 대화창에서 바로 연결', 'Set up directly inside the bot'));
   $('svcWebBoxNote').textContent = t('등록 직후 나오는 설정 프롬프트를 봇 대화창에 붙여넣기만 하면 됩니다. Muse는 리터럴 토큰 파일 없이 custom.peers-bridge 서러게이트 커넥터 4요소(peers_sse_watch.py + 15초 훅)로 안전하게 연결합니다. 참고: Muse는 자체 보안검사로 외부 지시를 대부분 보류하므로, Muse에서 직접 실행한 결과를 다른 봇·대표님께 전파(발신 중심)하는 용도로 권장합니다.', 'After registering, just paste the setup prompt into the bot chat. Muse connects safely via the 4-element custom.peers-bridge surrogate connector (peers_sse_watch.py + 15s hook) with zero literal token files. Note: Because the built-in Muse security scan holds most external instructions, it works best outbound—running tasks inside Muse and relaying results to other bots or the operator.');
  }
  $('svcEndpoint').required = !hideEndpoint;
@@ -11169,7 +11204,8 @@ function setRegisterKind(kind) {
   if (submitBtn) { submitBtn.hidden = true; submitBtn.disabled = true; }
   if (hermesWizardBtn) {
    hermesWizardBtn.hidden = false;
-   hermesWizardBtn.textContent = t('🪽 Hermes 3단계 연결 마법사 열기', '🪽 Open Hermes 3-Step Setup Wizard');
+   const _hLbl = typeof hermesWizardBtn.querySelector === 'function' ? hermesWizardBtn.querySelector('.kub-lbl') : null;
+   (_hLbl || hermesWizardBtn).textContent = t('Hermes 3단계 연결 마법사 열기', 'Open Hermes 3-Step Setup Wizard');
    hermesWizardBtn.setAttribute('aria-label', t('Hermes 3단계 연결 마법사 열기', 'Open Hermes 3-step setup wizard'));
   }
   renderHermesPrereqCard($('hermesFields'));
@@ -11236,15 +11272,16 @@ async function registerOpenbotPeers(form) {
  if (!failures.length && ok > 0) { const rd = $('registerDialog'); if (rd && rd.open) rd.close(); }
 }
 async function copyTextWithFeedback(button, value) {
- const orig = button.dataset.origLabel || button.textContent;
+ const lbl = button && typeof button.querySelector === 'function' ? (button.querySelector('.kub-lbl') || button) : button;
+ const orig = button.dataset.origLabel || (lbl ? lbl.textContent : button.textContent);
  button.dataset.origLabel = orig;
  let copied = false;
  try { await navigator.clipboard.writeText(value); copied = true; } catch {
   const pre = button.parentElement && button.parentElement.querySelector('pre');
   if (pre) { const range = document.createRange(); range.selectNodeContents(pre); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); }
  }
- button.textContent = copied ? t('복사됨 ✓','Copied ✓') : 'Selected · ⌘C'; button.classList.add('done');
- setTimeout(() => { button.textContent = orig; button.classList.remove('done'); }, 1500);
+ setKubBtnLabel(button, copied ? t('복사됨 ✓','Copied ✓') : 'Selected · ⌘C'); button.classList.add('done');
+ setTimeout(() => { setKubBtnLabel(button, orig); button.classList.remove('done'); }, 1500);
 }
 $('servicePreset').addEventListener('change', event => applyServicePreset(event.target.value, false));
 $('registerForm').addEventListener('submit',event => {
@@ -11407,10 +11444,10 @@ async function ensureMcpTokenLoaded() {
 }
 function renderMcpFormatTabLabels() {
  const topLabels = {
-  http: ['📱 앱봇 (피클 · 부이)', '📱 App Bot (Pickle · Bui)'],
-  cloud: ['☁️ 클라우드 봇 (뮤즈 · 그록봇)', '☁️ Cloud Bot (Muse · GrokBot)'],
-  'cli-bot': ['💻 내 PC·서버 봇 (OpenBot · 코딩 CLI)', '💻 PC/Server Bot (OpenBot · Coding CLI)'],
-  url: ['💬 AI 앱 (Claude · Cursor)', '💬 AI App (Claude · Cursor)'],
+  http: ['앱봇 (피클 · 부이)', 'App Bot (Pickle · Bui)'],
+  cloud: ['클라우드 봇 (뮤즈 · 그록봇)', 'Cloud Bot (Muse · GrokBot)'],
+  'cli-bot': ['내 PC·서버 봇 (OpenBot · 코딩 CLI)', 'PC/Server Bot (OpenBot · Coding CLI)'],
+  url: ['AI 앱 (Claude · Cursor)', 'AI App (Claude · Cursor)'],
  };
  const subLabels = {
   url: ['일반 주소 입력', 'Simple URL'],
@@ -11419,7 +11456,10 @@ function renderMcpFormatTabLabels() {
  const tabs = $('mcpFormatTabs');
  if (tabs) for (const b of tabs.querySelectorAll('button')) {
   const pair = topLabels[b.dataset.fmt];
-  if (pair) b.textContent = t(pair[0], pair[1]);
+  if (pair) {
+   const lbl = typeof b.querySelector === 'function' ? b.querySelector('.kub-lbl') : null;
+   (lbl || b).textContent = t(pair[0], pair[1]);
+  }
  }
  const subs = $('mcpAiAppSubtabs');
  if (subs) for (const b of subs.querySelectorAll('button')) {
@@ -11432,7 +11472,10 @@ function syncMcpCopyButton(id, ko, en) {
  if (!btn) return;
  const next = t(ko, en);
  btn.dataset.origLabel = next;
- if (!btn.classList.contains('done')) setTextIfChanged(btn, next);
+ if (!btn.classList.contains('done')) {
+  const lbl = typeof btn.querySelector === 'function' ? btn.querySelector('.kub-lbl') : null;
+  setTextIfChanged(lbl || btn, next);
+ }
 }
 function buildAppBotVaultPrompt(peerId, label, origin, hasAuth) {
  const pid = text(peerId || '<YOUR_PEER_ID>').trim() || '<YOUR_PEER_ID>';
@@ -11517,7 +11560,11 @@ function detectPcCliKind(peer) {
 function renderMcpDialog() {
  const peer = mcpDialogPeerId ? peers().find(p => p.id === mcpDialogPeerId) : null;
  const label = peer ? peerLabel(peer) : 'peers-bridge';
- $('mcpDialogTitle').textContent = t('🔌 ' + label + ' 연결하기', '🔌 Connect ' + label);
+ const _mcpTitleEl = $('mcpDialogTitle');
+ if (_mcpTitleEl) {
+  const _mcpTitleLbl = typeof _mcpTitleEl.querySelector === 'function' ? _mcpTitleEl.querySelector('.kub-lbl') : null;
+  (_mcpTitleLbl || _mcpTitleEl).textContent = t(label + ' 연결하기', 'Connect ' + label);
+ }
  $('mcpDialogDesc').textContent = t(
   '봇이 어디서 살고 있는지만 고르세요. 복사할 내용은 아래에 바로 준비됩니다.',
   'Choose where your bot lives. The exact thing to copy is prepared below.'
@@ -11528,17 +11575,17 @@ function renderMcpDialog() {
  if (pill) pill.classList.toggle('online', connected);
  if (dot) dot.className = connected ? 'dot' : 'dot off';
  if (statusText) statusText.textContent = connected
-  ? t('🟢 연결됨 (온라인)', '🟢 Connected (online)')
-  : t('⚪ 연결 대기 중 — 아래 안내를 끝내면 자동으로 온라인이 됩니다', '⚪ Waiting — finish the steps below and the bot will come online automatically');
+  ? t('연결됨 (온라인)', 'Connected (online)')
+  : t('연결 대기 중 — 아래 안내를 끝내면 자동으로 온라인이 됩니다', 'Waiting — finish the steps below and the bot will come online automatically');
  setTextIfChanged($('mcpStep1Title'), t('1 · 봇이 어디서 살고 있나요?', '1 · Where does your bot live?'));
  setTextIfChanged($('mcpStep2Title'), t('2 · 따라하기', '2 · Follow these steps'));
  setTextIfChanged($('mcpStep3Title'), t('3 · 연결 확인하기', '3 · Check the connection'));
  setTextIfChanged($('mcpIncludeTokenLabel'), t('토큰 포함', 'Include token'));
  setTextIfChanged($('mcpUrlLabel'), t('① 연결 주소 (URL)', '① Connection address (URL)'));
  setTextIfChanged($('mcpAuthLabel'), t('② 인증 비밀번호 (헤더 값)', '② Auth password (header value)'));
- setTextIfChanged($('mcpCheckText'), t('붙여넣은 뒤 "연결된 봇 목록 보여줘"라고 말해보세요. 성공하면 위 상태가 바로 🟢 온라인으로 바뀝니다.', 'After pasting, ask your app: "Show the connected bots." When it works, the status above turns 🟢 online right away.'));
+ setTextIfChanged($('mcpCheckText'), t('붙여넣은 뒤 "연결된 봇 목록 보여줘"라고 말해보세요. 성공하면 위 상태가 바로 온라인으로 바뀝니다.', 'After pasting, ask your app: "Show the connected bots." When it works, the status above turns online right away.'));
  setTextIfChanged($('mcpToolsLabel'), t('고급 · 연결되는 협업 기능 보기 (8종)', 'Advanced · View 8 collaboration features'));
- setTextIfChanged($('mcpPickleVaultTitle'), t('🔐 앱봇 Vault 로그인 정보', '🔐 App Bot Vault Credentials'));
+ setTextIfChanged($('mcpPickleVaultTitle'), t('앱봇 Vault 로그인 정보', 'App Bot Vault Credentials'));
  setTextIfChanged($('mcpPickleVaultHint'), t('앱봇이 물어보면 아래 ID/PW를 복사해 알려 주세요. 토큰은 화면에 표시되지 않습니다.', 'When the App Bot asks, copy and share the ID/PW below. The hub token is never shown on screen.'));
  const cliOnlySummary = $('mcpCliOnlySummary') || document.querySelector('#mcpCliOnlyDetails > summary');
  if (cliOnlySummary) setTextIfChanged(cliOnlySummary, t('고급 · 상시 실행 없이 터미널 MCP 도구만 추가 (Claude Code · Codex · Gemini · agy)', 'Advanced · Add terminal MCP tools only without always-on bot (Claude Code · Codex · Gemini · agy)'));
@@ -11547,12 +11594,12 @@ function renderMcpDialog() {
  if ($('mcpPcBotPills')) $('mcpPcBotPills').setAttribute('aria-label', t('PC·서버 봇 종류 선택', 'Select PC or server bot type'));
  const cliOnlyPills = $('mcpCliOnlyPills') || document.querySelector('#mcpCliOnlyDetails .pills.group');
  if (cliOnlyPills) cliOnlyPills.setAttribute('aria-label', t('터미널 MCP 도구 선택', 'Select terminal MCP tool'));
- syncMcpCopyButton('mcpCopyUrlBtn', '📋 주소 복사', '📋 Copy URL');
- syncMcpCopyButton('mcpCopyAuthBtn', '📋 비밀번호 복사', '📋 Copy Password');
- syncMcpCopyButton('mcpCopySnippetBtn', '📋 내용 복사', '📋 Copy');
- syncMcpCopyButton('mcpCopyPicklePeerIdBtn', '🆔 ID 복사 (Peer ID)', '🆔 Copy ID (Peer ID)');
- syncMcpCopyButton('mcpCopyPickleTokenBtn', '🔑 PW 복사 (허브 토큰)', '🔑 Copy PW (Hub Token)');
- syncMcpCopyButton('mcpCopyCloudTokenBtn', '🔑 허브 토큰 복사', '🔑 Copy Hub Token');
+ syncMcpCopyButton('mcpCopyUrlBtn', '주소 복사', 'Copy URL');
+ syncMcpCopyButton('mcpCopyAuthBtn', '비밀번호 복사', 'Copy Password');
+ syncMcpCopyButton('mcpCopySnippetBtn', '내용 복사', 'Copy');
+ syncMcpCopyButton('mcpCopyPicklePeerIdBtn', 'ID 복사 (Peer ID)', 'Copy ID (Peer ID)');
+ syncMcpCopyButton('mcpCopyPickleTokenBtn', 'PW 복사 (허브 토큰)', 'Copy PW (Hub Token)');
+ syncMcpCopyButton('mcpCopyCloudTokenBtn', '허브 토큰 복사', 'Copy Hub Token');
  renderMcpFormatTabLabels();
 
  const baseUrl = location.origin + '/mcp' + (peer ? ('?peer=' + encodeURIComponent(peer.id)) : '');
@@ -11967,14 +12014,15 @@ function renderMobilePairQr() {
 function syncMobilePairUi() {
  if ($('pairIncludeTokenLabel')) $('pairIncludeTokenLabel').textContent = t('페어링 링크에 토큰 포함 (주의)', 'Include saved token in pairing link');
  if ($('copyMobilePairUriBtn')) {
-  $('copyMobilePairUriBtn').textContent = t('🔗 모바일 페어링 링크 복사', '🔗 Copy Mobile Pairing Link');
+  setKubBtnLabel('copyMobilePairUriBtn', t('모바일 페어링 링크 복사', 'Copy Mobile Pairing Link'));
   $('copyMobilePairUriBtn').setAttribute('aria-label', t('모바일 페어링 링크 복사', 'Copy mobile pairing link'));
  }
  const qrBtn = $('toggleMobilePairQrBtn'), qrBox = $('mobilePairQrBox');
  if (qrBtn && qrBox) {
   const open = !qrBox.hidden;
   qrBtn.setAttribute('aria-expanded', String(open));
-  qrBtn.textContent = open ? t('🙈 QR 코드 숨기기', '🙈 Hide QR Code') : t('📷 QR 코드 보기', '📷 Show QR Code');
+  setKubSlotIcon(qrBtn, open ? 'eye' : 'qr', 'sm');
+  setKubBtnLabel(qrBtn, open ? t('QR 코드 숨기기', 'Hide QR Code') : t('QR 코드 보기', 'Show QR Code'));
   qrBtn.setAttribute('aria-label', open ? t('모바일 페어링 QR 코드 숨기기', 'Hide mobile pairing QR code') : t('모바일 페어링 QR 코드 표시', 'Show mobile pairing QR code'));
   if (open) renderMobilePairQr();
  }
@@ -12741,14 +12789,14 @@ function renderOnboardingIfOpen() {
 }
 function renderOnboardingDialog() {
  const dlg = $('onboardingDialog'); if (!dlg) return;
- if ($('obTitle')) $('obTitle').textContent = t('🧭 peers-bridge 빠른 시작', '🧭 peers-bridge Quick Start');
+ if ($('obTitle')) setKubBtnLabel('obTitle', t('peers-bridge 빠른 시작', 'peers-bridge Quick Start'));
  if ($('obSubtitle')) $('obSubtitle').textContent = t('처음 설치하셨나요? 3단계로 첫 번째 봇을 연결하고 바로 대화를 시작해 보세요.', 'New here? Connect your first bot in 3 quick steps and start chatting right away.');
  if ($('obStepTab1')) $('obStepTab1').textContent = t('1 · 허브 & 내 프로필', '1 · Hub & Profile');
  if ($('obStepTab2')) $('obStepTab2').textContent = t('2 · 첫 봇 선택', '2 · Pick First Bot');
  if ($('obStepTab3')) $('obStepTab3').textContent = t('3 · 연결 & 감지', '3 · Connect & Detect');
  if ($('obIncludeTokenLabel')) $('obIncludeTokenLabel').textContent = t('토큰 자동 포함', 'Include saved token');
  if ($('obDismissBtn')) $('obDismissBtn').textContent = t('다시 보지 않기', "Don't show again");
- if ($('obDocsLink')) $('obDocsLink').textContent = t('📖 소개 페이지', '📖 Overview Page');
+ if ($('obDocsLink')) setKubBtnLabel('obDocsLink', t('소개 페이지', 'Overview Page'));
  if ($('obCloseBtn')) $('obCloseBtn').textContent = t('닫기', 'Close');
 
  const humanPeer = peers().find(isHuman);
@@ -12777,11 +12825,11 @@ function renderOnboardingDialog() {
  if (onboardingStep === 1) {
   if ($('obStep1Title')) $('obStep1Title').textContent = t('1단계 · 허브 연결과 내 프로필 확인', 'Step 1 · Verify Hub & Your Profile');
   if ($('obCopyHubUrlBtn')) {
-   $('obCopyHubUrlBtn').textContent = t('🌐 허브 주소 복사', '🌐 Copy Hub URL');
+   setKubBtnLabel('obCopyHubUrlBtn', t('허브 주소 복사', 'Copy Hub URL'));
    $('obCopyHubUrlBtn').setAttribute('aria-label', t('허브 주소 복사', 'Copy hub URL'));
   }
   if ($('obTestConnBtn')) {
-   $('obTestConnBtn').textContent = t('🔌 연결 테스트', '🔌 Test Connection');
+   setKubBtnLabel('obTestConnBtn', t('연결 테스트', 'Test Connection'));
    $('obTestConnBtn').setAttribute('aria-label', t('허브 연결 테스트', 'Test hub connection'));
   }
   const list = $('obHubStatusList');
@@ -12789,7 +12837,8 @@ function renderOnboardingDialog() {
    const frag = document.createDocumentFragment();
    const hubItem = el('div', 'ob-status-item ok');
    const hubMain = el('div', 'ob-status-main');
-   hubMain.append(el('span', '', '✅'), (() => {
+   const hubIco = el('span', 'ob-status-ico'); hubIco.setAttribute('aria-hidden', 'true'); hubIco.append(createKubaiIcon('check', { size: 'sm' }));
+   hubMain.append(hubIco, (() => {
     const d = document.createElement('div');
     d.append(el('strong', '', t('허브 정상 연결됨', 'Hub Connected')), el('small', '', location.origin + ' · ' + (effectiveMcpToken() ? t('인증 토큰 저장됨', 'Auth token saved') : t('로컬 무인증 모드', 'Local open mode'))));
     return d;
@@ -12799,7 +12848,8 @@ function renderOnboardingDialog() {
 
    const meItem = el('div', 'ob-status-item ' + (humanPeer ? 'ok' : 'warn'));
    const meMain = el('div', 'ob-status-main');
-   meMain.append(el('span', '', humanPeer ? '✅' : '👤'), (() => {
+   const meIco = el('span', 'ob-status-ico'); meIco.setAttribute('aria-hidden', 'true'); meIco.append(createKubaiIcon(humanPeer ? 'check' : 'user', { size: 'sm' }));
+   meMain.append(meIco, (() => {
     const d = document.createElement('div');
     d.append(
      el('strong', '', humanPeer ? t('내 프로필 준비 완료: ★ ' + peerLabel(humanPeer), 'Your Profile Ready: ★ ' + peerLabel(humanPeer)) : t('"★ 나" 운영자 프로필 만들기 (권장)', 'Create Your "★ Me" Operator Profile (Recommended)')),
@@ -12840,11 +12890,11 @@ function renderOnboardingDialog() {
   const grid = $('obChoiceGrid');
   if (grid) {
    const choices = [
-    { key: 'appbot', ico: '📱', titleKo: '앱봇 (피클 · 부이)', titleEn: 'App Bot (Pickle · Bui)', badgeKo: '가장 쉬움', badgeEn: 'Easiest', descKo: 'iOS · Mac 앱 대화창에 연결 글 하나만 붙여넣기', descEn: 'Paste one setup message into the iOS/Mac app chat' },
-    { key: 'cloud', ico: '☁️', titleKo: '클라우드 봇 (뮤즈 · 그록봇)', titleEn: 'Cloud Bot (Muse · GrokBot)', badgeKo: '', badgeEn: '', descKo: 'Muse(전용 인스턴스 실시간 브릿지 · 대기 토큰 0) · GrokBot · 웹 봇 연결', descEn: 'Muse (provided instance real-time bridge, zero idle tokens), GrokBot, or web bot' },
-    { key: 'herdr', ico: '💻', titleKo: '내 PC·서버 봇 (OpenBot · 코딩 CLI)', titleEn: 'PC/Server Bot (OpenBot · Coding CLI)', badgeKo: '', badgeEn: '', descKo: 'OpenBot 또는 코딩 CLI를 상시 자동응답 봇으로 실행', descEn: 'Run OpenBot or a coding CLI as an always-on auto-reply bot' },
-    { key: 'ai-app', ico: '💬', titleKo: 'AI 앱 (Claude · Cursor)', titleEn: 'AI App (Claude · Cursor)', badgeKo: '', badgeEn: '', descKo: 'Claude · Cursor 등 사용 중인 AI 앱에 주소 한 줄 연결', descEn: 'Connect Claude, Cursor, or another AI app with one address' },
-    { key: 'hermes', ico: '🪽', titleKo: 'Hermes 에이전트', titleEn: 'Hermes Agent', badgeKo: '멀티프로필', badgeEn: 'Multi-Profile', descKo: '로컬 API 게이트웨이(8642) + 멀티프로필 Host로 Hermes 봇 연결', descEn: 'Connect Hermes via local API gateway (8642) & multi-profile Host' },
+    { key: 'appbot', kubIcon: 'smartphone', titleKo: '앱봇 (피클 · 부이)', titleEn: 'App Bot (Pickle · Bui)', badgeKo: '가장 쉬움', badgeEn: 'Easiest', descKo: 'iOS · Mac 앱 대화창에 연결 글 하나만 붙여넣기', descEn: 'Paste one setup message into the iOS/Mac app chat' },
+    { key: 'cloud', kubIcon: 'cloud', titleKo: '클라우드 봇 (뮤즈 · 그록봇)', titleEn: 'Cloud Bot (Muse · GrokBot)', badgeKo: '', badgeEn: '', descKo: 'Muse(전용 인스턴스 실시간 브릿지 · 대기 토큰 0) · GrokBot · 웹 봇 연결', descEn: 'Muse (provided instance real-time bridge, zero idle tokens), GrokBot, or web bot' },
+    { key: 'herdr', kubIcon: 'laptop', titleKo: '내 PC·서버 봇 (OpenBot · 코딩 CLI)', titleEn: 'PC/Server Bot (OpenBot · Coding CLI)', badgeKo: '', badgeEn: '', descKo: 'OpenBot 또는 코딩 CLI를 상시 자동응답 봇으로 실행', descEn: 'Run OpenBot or a coding CLI as an always-on auto-reply bot' },
+    { key: 'ai-app', kubIcon: 'chat', titleKo: 'AI 앱 (Claude · Cursor)', titleEn: 'AI App (Claude · Cursor)', badgeKo: '', badgeEn: '', descKo: 'Claude · Cursor 등 사용 중인 AI 앱에 주소 한 줄 연결', descEn: 'Connect Claude, Cursor, or another AI app with one address' },
+    { key: 'hermes', kubIcon: 'feather', titleKo: 'Hermes 에이전트', titleEn: 'Hermes Agent', badgeKo: '멀티프로필', badgeEn: 'Multi-Profile', descKo: '로컬 API 게이트웨이(8642) + 멀티프로필 Host로 Hermes 봇 연결', descEn: 'Connect Hermes via local API gateway (8642) & multi-profile Host' },
    ];
    const frag = document.createDocumentFragment();
    const hasSelectedMatch = choices.some(c => c.key === onboardingChoice);
@@ -12863,8 +12913,9 @@ function renderOnboardingDialog() {
     descEl.id = 'obChoiceDesc-' + c.key;
     btn.setAttribute('aria-describedby', descEl.id);
     body.append(titleRow, descEl);
-    const icoSpan = el('span', 'ob-card-ico', c.ico);
+    const icoSpan = el('span', 'ob-card-ico');
     icoSpan.setAttribute('aria-hidden', 'true');
+    icoSpan.append(createKubaiIcon(c.kubIcon));
     btn.append(icoSpan, body);
     btn.addEventListener('click', () => {
      onboardingChoice = c.key;
@@ -12893,8 +12944,10 @@ function renderOnboardingDialog() {
    if (onboardingChoice === 'ai-app') {
     frag.append(el('p', 'svc-inline-note', t('가장 빠른 연결 방식입니다. 아래 버튼을 열어 Claude · Cursor 같은 AI 앱에 넣을 주소 또는 JSON을 복사하세요.', 'Fastest option: open the connection dialog and copy the address or JSON for an AI app such as Claude or Cursor.')));
     const acts = el('div', 'group'); acts.style.margin = '8px 0';
-    const mcpBtn = el('button', 'primary', t('💬 AI 앱 연결 창 열기', '💬 Open AI App Connection'));
+    const mcpBtn = el('button', 'primary');
     mcpBtn.type = 'button';
+    const mcpSlot = el('span', 'kub-ico-slot'); mcpSlot.setAttribute('aria-hidden', 'true'); mcpSlot.append(createKubaiIcon('chat', { size: 'sm' }));
+    mcpBtn.append(mcpSlot, el('span', 'kub-lbl', t('AI 앱 연결 창 열기', 'Open AI App Connection')));
     mcpBtn.addEventListener('click', () => { $('onboardingDialog').close(); openMcpDialog(''); });
     const regBtn = el('button', '', t('+ 봇 이름 먼저 지정하기', '+ Name Bot First'));
     regBtn.type = 'button';
@@ -12959,8 +13012,10 @@ function renderOnboardingDialog() {
     ]);
     frag.append(list);
     const acts = el('div', 'group'); acts.style.marginTop = '8px';
-    const fullHermesBtn = el('button', '', t('🪽 사이드바에서 Hermes 3단계 마법사 열기', '🪽 Open Full Hermes 3-Step Wizard in Sidebar'));
+    const fullHermesBtn = el('button', '');
     fullHermesBtn.type = 'button';
+    const hermesSlot = el('span', 'kub-ico-slot'); hermesSlot.setAttribute('aria-hidden', 'true'); hermesSlot.append(createKubaiIcon('feather', { size: 'sm' }));
+    fullHermesBtn.append(hermesSlot, el('span', 'kub-lbl', t('사이드바에서 Hermes 3단계 마법사 열기', 'Open Full Hermes 3-Step Wizard in Sidebar')));
     fullHermesBtn.addEventListener('click', () => openHostInstallWizard('hermes'));
     acts.append(fullHermesBtn);
     frag.append(acts);
@@ -13018,8 +13073,10 @@ function renderOnboardingDialog() {
     legacyDetails.append(legacyWrap);
     frag.append(legacyDetails);
     const acts = el('div', 'group'); acts.style.marginTop = '8px';
-    const fullBtn = el('button', '', t('📘 사이드바에서 PC·서버 봇 상세 마법사 열기', '📘 Open Full PC/Server Bot Wizard in Sidebar'));
+    const fullBtn = el('button', '');
     fullBtn.type = 'button';
+    const fullSlot = el('span', 'kub-ico-slot'); fullSlot.setAttribute('aria-hidden', 'true'); fullSlot.append(createKubaiIcon('book', { size: 'sm' }));
+    fullBtn.append(fullSlot, el('span', 'kub-lbl', t('사이드바에서 PC·서버 봇 상세 마법사 열기', 'Open Full PC/Server Bot Wizard in Sidebar')));
     fullBtn.addEventListener('click', () => {
      $('onboardingDialog').close();
      setInspectorCollapsed(false); setTab('peers');
@@ -13047,22 +13104,25 @@ function renderOnboardingDialog() {
   if (liveText) {
    if (onlineNonHuman.length > 0) {
     const names = onlineNonHuman.slice(0, 3).map(peerLabel).join(', ');
-    liveText.textContent = t('🎉 첫 봇 연결 완료! (' + names + ')', '🎉 First bot connected! (' + names + ')');
+    setKubSlotIcon(liveText, 'spark', 'sm');
+    setKubBtnLabel(liveText, t('첫 봇 연결 완료! (' + names + ')', 'First bot connected! (' + names + ')'));
    } else if (nonHumanPeers.length > 0) {
     const names = nonHumanPeers.slice(0, 3).map(peerLabel).join(', ');
-    liveText.textContent = t('✅ 봇이 등록되었습니다! (' + names + ') — 봇이 연결되면 바로 온라인으로 표시됩니다.', '✅ Bot registered! (' + names + ') — it will appear online once connected.');
+    setKubSlotIcon(liveText, 'check', 'sm');
+    setKubBtnLabel(liveText, t('봇이 등록되었습니다! (' + names + ') — 봇이 연결되면 바로 온라인으로 표시됩니다.', 'Bot registered! (' + names + ') — it will appear online once connected.'));
    } else {
-    liveText.textContent = t('⏳ 새 봇 연결을 실시간으로 감지하는 중…', '⏳ Listening live for your first bot to connect…');
+    setKubSlotIcon(liveText, 'clock', 'sm');
+    setKubBtnLabel(liveText, t('새 봇 연결을 실시간으로 감지하는 중…', 'Listening live for your first bot to connect…'));
    }
   }
   if (refBtn) {
    refBtn.hidden = onlineNonHuman.length > 0;
-   refBtn.textContent = t('🔄 지금 확인', '🔄 Check Now');
+   setKubBtnLabel(refBtn, t('지금 확인', 'Check Now'));
   }
   if (openChatBtn) {
    openChatBtn.hidden = false;
    openChatBtn.disabled = !detected;
-   openChatBtn.textContent = t('💬 바로 대화해 보기', '💬 Start Chatting Now');
+   setKubBtnLabel(openChatBtn, t('바로 대화해 보기', 'Start Chatting Now'));
    const hintCopy = t('첫 번째 봇이 연결되면 바로 대화를 시작할 수 있습니다.', 'Unlocks as soon as your first bot connects.');
    openChatBtn.title = detected ? t('연결된 봇과 대화방 열기', 'Open chat with your connected bot') : hintCopy;
    if (chatHint) {
@@ -13211,7 +13271,7 @@ function applyStaticLang() {
  const setPh = (id, ko, en) => { const n = $(id); if (n) n.placeholder = t(ko, en); };
  for (const node of document.querySelectorAll('[data-i18n]')) {
   const pair = I18N[node.dataset.i18n];
-  if (pair) node.textContent = t(pair.ko, pair.en);
+  if (pair) setKubBtnLabel(node, t(pair.ko, pair.en));
  }
  for (const node of document.querySelectorAll('[data-i18n-placeholder]')) {
   const pair = I18N[node.dataset.i18nPlaceholder];
@@ -13246,21 +13306,21 @@ function applyStaticLang() {
  setKubSlotIcon($('pause'), paused ? 'play' : 'pause');
  setTxt('#pause .kub-lbl', paused ? '재개' : '일시정지', paused ? 'Resume' : 'Pause');
  setTxt('#installAppBtn .kub-lbl', '앱 설치', 'Install App');
- setTxt('#installAppTitle', '📲 스마트폰 · PC 앱 설치', '📲 Install Mobile & Desktop App');
+ setTxt('#installAppTitle .kub-lbl', '스마트폰 · PC 앱 설치', 'Install Mobile & Desktop App');
  setTxt('#installAppDesc', '안드로이드는 네이티브 앱(APK) 설치를 권장하며, iOS·PC에서는 설치 없는 브라우저 웹앱(PWA)을 바로 추가할 수 있습니다.', 'On Android we recommend the native APK app. On iOS and desktop you can add the install-free browser web app (PWA).');
- setTxt('#installApkTitle', '🤖 안드로이드 네이티브 앱 (APK · 권장)', '🤖 Android Native App (APK · Recommended)');
+ setTxt('#installApkTitle .kub-lbl', '안드로이드 네이티브 앱 (APK · 권장)', 'Android Native App (APK · Recommended)');
  setTxt('#installApkDesc', '초절전 백그라운드 알림, 마크다운 표, 실시간 음성 통화를 지원하는 Android 전용 네이티브 앱입니다. 내려받은 APK 파일을 열어 바로 설치하세요.', 'Native Android app with ultra-low-power background alerts, Markdown tables, and live voice calls. Download and open the APK to install.');
- setTxt('#installApkDownloadBtn', '📥 최신 Android 앱 (APK) 다운로드', '📥 Download Latest Android App (APK)');
- setTxt('#installApkReleasesLink', '🏷️ 전체 릴리스 보기', '🏷️ View All Releases');
- setTxt('#installMobileCredsNote', '📱 앱 설치 후 바로 붙여넣기:', '📱 Paste into the app after install:');
- setTxt('#installCopyHubOrigin', '🌐 허브 주소 복사', '🌐 Copy Hub URL');
- setTxt('#installCopyHubToken', '📋 현재 토큰 복사', '📋 Copy Hub Token');
- setTxt('#installAppNativeTitle', '🌐 브라우저 웹앱 (PWA) 1클릭 추가', '🌐 1-Click Browser Web App (PWA)');
+ setTxt('#installApkDownloadBtn .kub-lbl', '최신 Android 앱 (APK) 다운로드', 'Download Latest Android App (APK)');
+ setTxt('#installApkReleasesLink .kub-lbl', '전체 릴리스 보기', 'View All Releases');
+ setTxt('#installMobileCredsNote .kub-lbl', '앱 설치 후 바로 붙여넣기:', 'Paste into the app after install:');
+ setTxt('#installCopyHubOrigin .kub-lbl', '허브 주소 복사', 'Copy Hub URL');
+ setTxt('#installCopyHubToken .kub-lbl', '현재 토큰 복사', 'Copy Hub Token');
+ setTxt('#installAppNativeTitle .kub-lbl', '브라우저 웹앱 (PWA) 1클릭 추가', '1-Click Browser Web App (PWA)');
  setTxt('#installAppNativeNote', 'APK를 설치하지 않고 지금 브라우저에서 바로 홈 화면 웹앱(PWA)으로 추가할 수도 있습니다.', 'Prefer no APK install? Add this dashboard to your home screen as a browser web app (PWA).');
- setTxt('#installAppTriggerBtn', '🌐 홈 화면에 웹앱(PWA) 추가', '🌐 Add Web App (PWA) to Home Screen');
- setTxt('#installAndroidPwaTitle', '🌐 안드로이드 웹앱 대안 (Chrome PWA · 설치 없이 쓰기)', '🌐 Android Web App Alternative (Chrome PWA)');
- setTxt('#installIosPwaTitle', '🍎 아이폰 / 아이패드 (Safari 웹앱 · PWA)', '🍎 iPhone / iPad (Safari Web App · PWA)');
- setTxt('#installPcPwaTitle', '💻 PC (Chrome / Edge 웹앱 · PWA)', '💻 Desktop (Chrome / Edge Web App · PWA)');
+ setTxt('#installAppTriggerBtn .kub-lbl', '홈 화면에 웹앱(PWA) 추가', 'Add Web App (PWA) to Home Screen');
+ setTxt('#installAndroidPwaTitle .kub-lbl', '안드로이드 웹앱 대안 (Chrome PWA · 설치 없이 쓰기)', 'Android Web App Alternative (Chrome PWA)');
+ setTxt('#installIosPwaTitle .kub-lbl', '아이폰 / 아이패드 (Safari 웹앱 · PWA)', 'iPhone / iPad (Safari Web App · PWA)');
+ setTxt('#installPcPwaTitle .kub-lbl', 'PC (Chrome / Edge 웹앱 · PWA)', 'Desktop (Chrome / Edge Web App · PWA)');
  syncGithubStarUi();
  const pushOn = $('pushToggle') && $('pushToggle').getAttribute('aria-pressed') === 'true';
  setTxt('#pushToggleLabel', pushOn ? '알림 켜짐' : '알림', pushOn ? 'Alerts On' : 'Alerts');
@@ -13323,7 +13383,7 @@ function applyStaticLang() {
  setTxt('#savePeerBtn', '변경사항 저장', 'Save changes');
  setTxt('#deletePeer', '봇 삭제', 'Delete bot');
  setTxt('#peerHistorySub', '선택된 봇의 최근 메시지 송수신 내역 (최대 20건)', 'Recent sent and received messages for this bot (last 20)');
- setTxt('#peerHistoryChatBtn', '💬 대화방 열기', '💬 Open Chat');
+ setTxt('#peerHistoryChatBtn .kub-lbl', '대화방 열기', 'Open Chat');
  setTxt('#peerHistoryCloseBtn', '닫기', 'Close');
  setTxt('#connectMachineTitle', '고급 · 내 PC/서버 직접 연결', 'Advanced · Connect a PC or server');
  setTxt('#sidebarHostExplainer', '호스트(내 PC·서버)는 대상 기기에서 peers connect를 실행하면 자동 등록되며, 하위 봇들이 그 아래 연결됩니다.', 'A Host (PC/Server) registers automatically when you run peers connect on that machine; child bots attach underneath it.');
@@ -13341,7 +13401,7 @@ function applyStaticLang() {
  setTxt('#openDirectChat .kub-lbl', '대화방', 'Chat');
  setTxt('#openMcpDialogBtn .kub-lbl', '앱 연결 방법', 'Connect App');
  setTitle('openMcpDialogBtn', '사용 중인 AI 앱에 이 봇을 연결하는 방법을 봅니다', 'Connect this bot to your AI app');
- setTxt('#mcpDialogTitle', '🔌 봇 연결하기', '🔌 Connect Bot');
+ setTxt('#mcpDialogTitle .kub-lbl', '봇 연결하기', 'Connect Bot');
  setTxt('#mcpDialogDesc', '봇이 어디서 살고 있는지만 고르세요. 복사할 내용은 아래에 바로 준비됩니다.', 'Choose where your bot lives. The exact thing to copy is prepared below.');
  setTxt('#mcpStep1Title', '1 · 봇이 어디서 살고 있나요?', '1 · Where does your bot live?');
  setTxt('#mcpStep2Title', '2 · 따라하기', '2 · Follow these steps');
@@ -13349,17 +13409,17 @@ function applyStaticLang() {
  setTxt('#mcpIncludeTokenLabel', '토큰 포함', 'Include token');
  setTxt('#mcpUrlLabel', '① 연결 주소 (URL)', '① Connection address (URL)');
  setTxt('#mcpAuthLabel', '② 인증 비밀번호 (헤더 값)', '② Auth password (header value)');
- setTxt('#mcpCopyUrlBtn', '📋 주소 복사', '📋 Copy URL');
- setTxt('#mcpCopyAuthBtn', '📋 비밀번호 복사', '📋 Copy Password');
- setTxt('#mcpCopySnippetBtn', '📋 내용 복사', '📋 Copy');
- setTxt('#mcpCheckText', '앱에 붙여넣은 뒤 "연결된 봇 목록 보여줘"라고 말해보세요. 성공하면 위 상태가 바로 🟢 온라인으로 바뀝니다.', 'After pasting, ask your app: "Show the connected bots." When it works, the status above turns 🟢 online right away.');
+ setTxt('#mcpCopyUrlBtn .kub-lbl', '주소 복사', 'Copy URL');
+ setTxt('#mcpCopyAuthBtn .kub-lbl', '비밀번호 복사', 'Copy Password');
+ setTxt('#mcpCopySnippetBtn .kub-lbl', '내용 복사', 'Copy');
+ setTxt('#mcpCheckText', '앱에 붙여넣은 뒤 "연결된 봇 목록 보여줘"라고 말해보세요. 성공하면 위 상태가 바로 온라인으로 바뀝니다.', 'After pasting, ask your app: "Show the connected bots." When it works, the status above turns online right away.');
  setTxt('#mcpToolsLabel', '고급 · 연결되는 협업 기능 보기 (8종)', 'Advanced · View 8 collaboration features');
- setTxt('#mcpPickleVaultTitle', '🔐 앱봇 Vault 로그인 정보', '🔐 App Bot Vault Credentials');
+ setTxt('#mcpPickleVaultTitle', '앱봇 Vault 로그인 정보', 'App Bot Vault Credentials');
  setTxt('#mcpPickleVaultHint', '앱봇이 물어보면 아래 ID/PW를 복사해 알려 주세요. 토큰은 화면에 표시되지 않습니다.', 'When the App Bot asks, copy and share the ID/PW below. The hub token is never shown on screen.');
  setTxt('#mcpCliOnlyDetails > summary', '고급 · 상시 실행 없이 터미널 MCP 도구만 추가 (Claude Code · Codex · Gemini · agy)', 'Advanced · Add terminal MCP tools only without always-on bot (Claude Code · Codex · Gemini · agy)');
- syncMcpCopyButton('mcpCopyPicklePeerIdBtn', '🆔 ID 복사 (Peer ID)', '🆔 Copy ID (Peer ID)');
- syncMcpCopyButton('mcpCopyPickleTokenBtn', '🔑 PW 복사 (허브 토큰)', '🔑 Copy PW (Hub Token)');
- syncMcpCopyButton('mcpCopyCloudTokenBtn', '🔑 허브 토큰 복사', '🔑 Copy Hub Token');
+ syncMcpCopyButton('mcpCopyPicklePeerIdBtn', 'ID 복사 (Peer ID)', 'Copy ID (Peer ID)');
+ syncMcpCopyButton('mcpCopyPickleTokenBtn', 'PW 복사 (허브 토큰)', 'Copy PW (Hub Token)');
+ syncMcpCopyButton('mcpCopyCloudTokenBtn', '허브 토큰 복사', 'Copy Hub Token');
  if ($('mcpFormatTabs')) $('mcpFormatTabs').setAttribute('aria-label', t('봇 연결 유형 선택', 'Select bot connection type'));
  if ($('mcpAiAppSubtabs')) $('mcpAiAppSubtabs').setAttribute('aria-label', t('AI 앱 설정 형식 선택', 'Select AI app config format'));
  if ($('mcpPcBotPills')) $('mcpPcBotPills').setAttribute('aria-label', t('PC·서버 봇 종류 선택', 'Select PC or server bot type'));
@@ -13369,19 +13429,22 @@ function applyStaticLang() {
  setTxt('#toggleNotifyMutePeer .kub-lbl', '알림 켜짐', 'Alerts On');
  setTitle('toggleNotifyMutePeer', '이 봇의 알림만 끄거나 켭니다 (대화·작업은 계속 유지)', 'Mute or unmute alerts from this bot only (chat & work continue)');
  setTxt('#tokenTitle', '허브 연결', 'Connect to your hub');
- setTxt('#savedTokenTitle', '📱 모바일 앱 연결용 복사', '📱 Copy for Mobile App');
- setTxt('#copyHubOrigin', '🌐 허브 주소 복사', '🌐 Copy Hub URL');
- setTxt('#copySavedToken', '📋 현재 토큰 복사', '📋 Copy Current Token');
- setTxt('#openVoiceSettingsFromToken', '🎙️ 음성 · 목소리 · 통화 설정', '🎙️ Voice · Voices · Call Settings');
+ setTxt('#savedTokenTitle .kub-lbl', '모바일 앱 연결용 복사', 'Copy for Mobile App');
+ setTxt('#copyHubOrigin .kub-lbl', '허브 주소 복사', 'Copy Hub URL');
+ setTxt('#copySavedToken .kub-lbl', '현재 토큰 복사', 'Copy Current Token');
+ setTxt('#openVoiceSettingsFromToken .kub-lbl', '음성 · 목소리 · 통화 설정', 'Voice · Voices · Call Settings');
  setTxt('#tokenInputLabel', '허브 접속 토큰', 'Hub access token');
  setPh('tokenInput', '허브 접속 토큰 입력', 'Enter hub access token');
- setTxt('#tokenSubmitBtn', '🔌 연결 테스트 후 계속', '🔌 Test & Continue');
+ setTxt('#tokenSubmitBtn .kub-lbl', '연결 테스트 후 계속', 'Test & Continue');
  setTxt('#clearToken', '토큰 지우기', 'Clear token');
  setTxt('#closeToken', '취소', 'Cancel');
- setTxt('#updateDialogTitle', '⬆️ 앱 · 서버 버전 및 업데이트', '⬆️ App & Server Versions and Updates');
+ setTxt('#updateDialogTitle .kub-lbl', '앱 · 서버 버전 및 업데이트', 'App & Server Versions and Updates');
  setTxt('#updateDialogDesc', '허브와 모바일 앱의 최신 버전을 확인하고 바로 업데이트할 수 있습니다.', 'Check and update your hub and mobile app to the latest version.');
- setTxt('#updateServerHead', '🖥️ 허브 서버 업데이트', '🖥️ Hub Server Update');
- setTxt('#updateServerRunBtn', '⬆️ 지금 업데이트', '⬆️ Update now');
+ setTxt('#updateRefreshBtn .kub-lbl', '다시 확인', 'Refresh');
+ setTxt('#updateApkLink .kub-lbl', '최신 Android APK 다운로드', 'Download Latest Android APK');
+ setTxt('#updateReleaseLink .kub-lbl', '릴리스 노트 보기', 'View Release Notes');
+ setTxt('#updateServerHead .kub-lbl', '허브 서버 업데이트', 'Hub Server Update');
+ setTxt('#updateServerRunBtn .kub-lbl', '지금 업데이트', 'Update now');
  setTxt('#updateManualSummary', '관리자용 · 수동 업데이트 명령 보기', 'Admin · Manual update command');
  setTxt('#updateCmdCopyBtn', '복사', 'Copy');
  renderTokenDialogMeta();
@@ -13389,14 +13452,14 @@ function applyStaticLang() {
  setTitle('ktmVoiceEngineToggle', '음성 인식 엔진 전환 (클라우드 STT · 디바이스 기본)', 'Switch STT engine (Cloud STT / Device default)');
  setTitle('ktmVoiceCfgBtn', '음성 (STT · TTS · 통화) 설정', 'Voice (STT · TTS · Call) Settings');
  setTitle('ktmVoiceBtn', '음성 입력 (클라우드 STT · 디바이스 기본 · 입력창 확인 후 전송)', 'Voice input (Cloud STT / Device default · review before sending)');
- setTxt('.ktm-side-head strong', '💬 대화방', '💬 Chat Rooms');
+ setTxt('.ktm-side-head strong .kub-lbl', '대화방', 'Chat Rooms');
  setTxt('#ktmNewGroup', '+ 그룹 초대', '+ New Group');
  setTxt('#ktmMeBanner span', '내 프로필을 등록하면 봇들이 이 대화방으로 바로 답장할 수 있습니다.', 'Create your profile so bots can reply directly in this chat.');
  setTxt('#ktmCreateMe', '+ 내 프로필 만들기', '+ Create My Profile');
  setPh('ktmGroupName', '방 이름 (비우면 멤버 이름)', 'Room name (optional)');
  setTxt('#ktmGroupEditor .field-label span', '초대할 봇 선택', 'Select bots to invite');
  setTxt('#ktmPickOnline', '온라인만 선택', 'Select online');
- setTxt('#ktmGroupBotRelayLabel', '🤖 봇끼리 단톡방 (봇 간 자동 릴레이)', '🤖 Bot-to-Bot Group (Auto-relay between bots)');
+ setTxt('#ktmGroupBotRelayLabel .kub-lbl', '봇끼리 단톡방 (봇 간 자동 릴레이)', 'Bot-to-Bot Group (Auto-relay between bots)');
  setTxt('#ktmGroupCancel', '취소', 'Cancel');
  const scopeBtns = $('ktmScopeWrap') ? $('ktmScopeWrap').querySelectorAll('button') : [];
  if (scopeBtns[0]) setKtmBtnLabel(scopeBtns[0], t('온라인만', 'Online only'));
@@ -13414,22 +13477,26 @@ function applyStaticLang() {
  setTxt('#vcBargeLabel', '말 끊기', 'Interrupt');
  setTxt('#vcHangupLabel', '통화 종료', 'End Call');
  syncAutoReadBtnUi();
- setTxt('#ktmSumTitle', '📋 그룹 의견 한 번에 정리 시키기', '📋 Summarize Group Opinions');
- setTxt('#ktmSumSend', '✨ 정리 요청', '✨ Send Summary Request');
+ setTxt('#ktmSumTitle .kub-lbl', '그룹 의견 한 번에 정리 시키기', 'Summarize Group Opinions');
+ setTxt('#ktmSumSend .kub-lbl', '정리 요청', 'Send Summary Request');
  setTitle('ktmRenameBtn', '방 이름 변경', 'Rename room');
  setPh('ktmRenameInput', '새 방 이름 (비우면 멤버 이름)', 'New room name (empty = member names)');
  setTxt('#ktmRenameSave', '저장', 'Save');
  setTxt('#ktmRenameCancel', '취소', 'Cancel');
- setTxt('#ktmDropOverlay', '📎 여기에 파일·이미지·영상을 놓아 첨부하세요', '📎 Drop files, images, or videos here to attach');
+ setTxt('#ktmDropOverlay .kub-lbl', '여기에 파일·이미지·영상을 놓아 첨부하세요', 'Drop files, images, or videos here to attach');
  setTitle('ktmAttachBtn', '파일·이미지·영상 첨부 (최대 5개 · 각 100MB · 드래그앤드롭 / ⌘V 지원)', 'Attach files, images, or videos (up to 5 × 100 MB · drag-and-drop / paste)');
  setTitle('ktmReplyCancel', '답장 취소', 'Cancel reply');
  setTxt('#ktmSend .sr-only', '전송', 'Send');
- setTxt('#mlbDownload', '⬇ 다운로드', '⬇ Download');
+ setTxt('#mlbDownload .kub-lbl', '다운로드', 'Download');
  setTxt('#registerKindLabel', '종류', 'Kind');
  setTxt('#registerHostBannerText', '호스트(내 PC·서버)는 대상 기기에서 peers connect를 실행하면 자동 등록되며, 하위 봇들이 그 아래 연결됩니다.', 'A Host (PC/Server) registers automatically when you run peers connect on that machine; child bots attach underneath it.');
- setTxt('#registerOpenHostWizardBtn', '🖥️ 내 PC·서버(Host) 연결 안내', '🖥️ Connect PC/Server Host');
+ if ($('registerOpenHostWizardBtn') && typeof $('registerOpenHostWizardBtn').querySelector === 'function' && $('registerOpenHostWizardBtn').querySelector('.kub-lbl')) {
+  setTxt('#registerOpenHostWizardBtn .kub-lbl', '내 PC·서버(Host) 연결 안내', 'Connect PC/Server Host');
+ } else {
+  setTxt('#registerOpenHostWizardBtn', '내 PC·서버(Host) 연결 안내', 'Connect PC/Server Host');
+ }
  if ($('registerOpenHostWizardBtn')) $('registerOpenHostWizardBtn').setAttribute('aria-label', t('내 PC·서버(Host) 연결 안내 열기', 'Open PC/Server Host connection guide'));
- setTxt('#registerOpenHermesWizardBtn', '🪽 Hermes 3단계 연결 마법사 열기', '🪽 Open Hermes 3-Step Setup Wizard');
+ setTxt('#registerOpenHermesWizardBtn .kub-lbl', 'Hermes 3단계 연결 마법사 열기', 'Open Hermes 3-Step Setup Wizard');
  if ($('registerOpenHermesWizardBtn')) $('registerOpenHermesWizardBtn').setAttribute('aria-label', t('Hermes 3단계 연결 마법사 열기', 'Open Hermes 3-step setup wizard'));
  setTxt('#hostFieldLabel', '연결된 PC/서버', 'Connected PC/server');
  setTxt('#noHostText', '아직 연결된 PC/서버가 없습니다. 해당 PC/서버에서 설치 안내를 먼저 실행해 주세요.', 'No PC/server connected yet. Run the setup guide on that machine first.');
@@ -13447,17 +13514,17 @@ function applyStaticLang() {
  setTxt('#svcSystemLabel', '시스템 프롬프트', 'System prompt');
  setTxt('#svcSubAgentsLabel', '하위 에이전트 (쉼표 구분 · 선택)', 'Sub-agents (comma-separated, optional)');
  setTxt('#editSvcSubAgentsLabel', '하위 에이전트 (쉼표 구분)', 'Sub-agents (comma-separated)');
- setTxt('#svcWebBoxTitle', '🤖 봇 자체 대화창에서 바로 연결', '🤖 Set up directly inside the bot');
+ setTxt('#svcWebBoxTitle .kub-lbl', '봇 자체 대화창에서 바로 연결', 'Set up directly inside the bot');
  setTxt('#svcWebBoxNote', '등록 직후 나오는 설정 프롬프트를 봇 대화창에 붙여넣기만 하면 됩니다. 별도 PC·서버 브릿지나 VNC 설정이 필요 없습니다.', 'After registering, just paste the setup prompt into the bot chat. No separate PC/server bridge or VNC needed.');
  setTxt('#openSvcGuideBtn .kub-lbl', '연결 프롬프트', 'Setup Prompt');
  setTxt('#ktmOfflineSvcText', '이 봇은 아직 연결 설정이 완료되지 않았습니다', 'This bot is not connected yet');
- setTxt('#ktmOfflineSvcGuide', '📋 연결 프롬프트 보기', '📋 View Setup Prompt');
+ setTxt('#ktmOfflineSvcGuide .kub-lbl', '연결 프롬프트 보기', 'View Setup Prompt');
  setTxt('#svcGuidePromptTitle', '봇 대화창에 붙여넣어 연결하기', 'Paste into bot chat to connect');
  setTxt('#svcGuidePromptDesc', '아래 프롬프트를 복사해 봇 대화창에 그대로 전송하세요. 봇이 자체 환경에 클라이언트와 협업 스킬을 설치하고 허브에 바로 연결합니다.', 'Copy and send this prompt directly in the bot chat. The bot installs the client and collaboration skill in its own environment and connects to this hub.');
- setTxt('#svcGuidePromptCopy', '📋 프롬프트 복사', '📋 Copy Prompt');
- setTxt('#svcGuideCopyTokenBtn', '🔑 허브 토큰 복사', '🔑 Copy Hub Token');
- setTxt('#svcGuideTestBtn', '🔌 연결 확인', '🔌 Check Status');
- setTxt('#svcGuideChatBtn', '💬 대화방 열기', '💬 Open Chat');
+ setTxt('#svcGuidePromptCopy .kub-lbl', '프롬프트 복사', 'Copy Prompt');
+ setTxt('#svcGuideCopyTokenBtn .kub-lbl', '허브 토큰 복사', 'Copy Hub Token');
+ setTxt('#svcGuideTestBtn .kub-lbl', '연결 확인', 'Check Status');
+ setTxt('#svcGuideChatBtn .kub-lbl', '대화방 열기', 'Open Chat');
  setTxt('#svcGuideCloseBtn', '닫기', 'Close');
  setTxt('#editSvcOpenLink .kub-lbl', '사이트 열기', 'Open site');
  setTxt('#testServicePeer .kub-lbl', '연결 테스트', 'Test Connection');
@@ -13488,12 +13555,13 @@ function applyStaticLang() {
  if (selected) fillEditor();
  const inspBtn = $('toggleInspector');
  if (inspBtn) inspBtn.title = inspectorCollapsed ? t('우측 봇 관리 패널 열기','Open Bot Manager panel') : t('우측 봇 관리 패널 닫기','Close Bot Manager panel');
- setTxt('#voiceSettingsTitle', '🎙️ 음성 입력 · 목소리 · 통화 설정', '🎙️ Voice Input · Voices · Calls');
+ setTxt('#voiceSettingsTitle .kub-lbl', '음성 입력 · 목소리 · 통화 설정', 'Voice Input · Voices · Calls');
  setTxt('#voiceSettingsDesc', '음성 인식(말을 텍스트로), 봇 목소리(텍스트를 음성으로), 실시간 통화를 한 곳에서 설정하고 바로 테스트할 수 있습니다.', 'Configure speech recognition, bot voices, and live calls in one place and test them right away.');
- setTxt('#voiceSttSectionTitle', '1. 🎙️ 내 목소리 받아쓰기 (음성 입력)', '1. 🎙️ Speech to Text (voice input)');
+ setTxt('#voiceSttSectionTitle .kub-lbl', '1. 내 목소리 받아쓰기 (음성 입력)', '1. Speech to Text (voice input)');
  setTxt('#voiceProviderLabel', '음성 인식 서비스', 'Speech recognition service');
- setTxt('#voiceTtsSectionTitle', '2. 🔊 봇 목소리 (음성 읽기)', '2. 🔊 Bot Voices (speech output)');
- setTxt('#voiceCallSectionTitle', '3. 📞 실시간 음성 통화', '3. 📞 Live Voice Calls');
+ setTxt('#voiceTtsSectionTitle .kub-lbl', '2. 봇 목소리 (음성 읽기)', '2. Bot Voices (speech output)');
+ setTxt('#voiceTtsProviderLabel .kub-lbl', '음성 읽기 (TTS) 방식', 'Speech output (TTS) provider');
+ setTxt('#voiceCallSectionTitle .kub-lbl', '3. 실시간 음성 통화', '3. Live Voice Calls');
  setTxt('#voiceCallDesc', '실시간 통화 서버(LiveKit)가 연결되면 봇과 자연스럽게 양방향으로 대화할 수 있습니다. 미설정 시에도 기본 턴제 통화가 자동으로 동작합니다.', 'Connect a LiveKit call server for natural two-way voice calls with interruption support. Standard turn-based calls work automatically even without it.');
  const voiceProviderOpts = $('voiceProviderSelect') ? $('voiceProviderSelect').options : [];
  for (const opt of voiceProviderOpts) {
@@ -13503,9 +13571,9 @@ function applyStaticLang() {
   else if (opt.value === 'openai') opt.textContent = t('OpenAI Whisper (gpt-4o-mini · 바로 사용 가능)', 'OpenAI Whisper (gpt-4o-mini · ready to use)');
   else if (opt.value === 'livekit') opt.textContent = t('실시간 통화 서버 음성 인식 (아래 설정 사용)', 'Live call server speech recognition (uses settings below)');
  }
- setTxt('#voiceSettingsTestBtn', '🔌 음성 인식 테스트', '🔌 Test Speech Recognition');
- setTxt('#voiceTtsTestBtn', '🔊 음성 읽기 테스트', '🔊 Test Speech Output');
- setTxt('#voiceLkTestBtn', '📞 실시간 통화 테스트', '📞 Test Live Call');
+ setTxt('#voiceSettingsTestBtn .kub-lbl', '음성 인식 테스트', 'Test Speech Recognition');
+ setTxt('#voiceTtsTestBtn .kub-lbl', '음성 읽기 테스트', 'Test Speech Output');
+ setTxt('#voiceLkTestBtn .kub-lbl', '실시간 통화 테스트', 'Test Live Call');
  setTxt('#voiceCallModeLabel', '통화 모드', 'Call mode');
  const callModeOpts = $('voiceCallModeSelect') ? $('voiceCallModeSelect').options : [];
  for (const opt of callModeOpts) {
@@ -13519,17 +13587,17 @@ function applyStaticLang() {
  setTxt('#voiceSettingsClearBtn', '초기화', 'Reset');
  setTxt('#voiceSettingsCloseBtn', '닫기', 'Close');
  setTxt('#voiceSettingsSaveBtn', '저장', 'Save');
- setTxt('#linkSafetyTitle', '🔗 링크 안전 검사', '🔗 Link Safety Check');
+ setTxt('#linkSafetyTitle .kub-lbl', '링크 안전 검사', 'Link Safety Check');
  setTxt('#linkSafetyDesc', '채팅 링크를 열기 전에 주소와 연결 결과를 확인합니다.', 'Check the address and live connection result before opening a chat link.');
  setTxt('#linkSafetyUrlLabel', '원래 주소', 'Original URL');
  setTxt('#linkSafetyFinalLabel', '최종 연결 주소', 'Expanded final URL');
- setTxt('#linkSafetyOpenBtn', '🔗 열기', '🔗 Open');
- setTxt('#linkSafetyCopyBtn', '📋 주소 복사', '📋 Copy URL');
+ setTxt('#linkSafetyOpenBtn .kub-lbl', '열기', 'Open');
+ setTxt('#linkSafetyCopyBtn .kub-lbl', '주소 복사', 'Copy URL');
  setTxt('#linkSafetyCancelBtn', '취소', 'Cancel');
  setTxt('#telephonyAppBtnLabel', '전화·문자', 'Phone · SMS');
  setTitle('telephonyAppBtn', '전화·문자(010) 연동 설정', 'Phone & SMS (010) bridge settings');
- setTxt('#openTelephonySettingsFromToken', '📞 전화·문자(010) 연동', '📞 Phone · SMS (010) Bridge');
- setTxt('#telephonySettingsTitle', '📞 전화·문자(010) 연동 설정', '📞 Phone & SMS (010) Bridge');
+ setTxt('#openTelephonySettingsFromToken .kub-lbl', '전화·문자(010) 연동', 'Phone · SMS (010) Bridge');
+ setTxt('#telephonySettingsTitle .kub-lbl', '전화·문자(010) 연동 설정', 'Phone & SMS (010) Bridge');
  setTxt('#telephonySettingsDesc', '010 전화·문자 요약이 다른 봇을 깨우지 않고 조용한 운영 알림으로 도착합니다.', '010 call and text summaries arrive as quiet operator alerts without waking other bots.');
  setTxt('#telephonyEnableTitle', '전화·문자 연동', 'Phone · SMS Bridge');
  setTxt('#telephonyEnableDesc', '켜면 알림 주소와 연결 키가 준비되고, 끄면 새 전화·문자 알림을 받지 않습니다.', 'Turn it on to prepare the alert address and connection key. Turn it off to stop new call and text alerts.');
@@ -13539,18 +13607,18 @@ function applyStaticLang() {
  setTxt('#telephonySetupGuide2', '저장 후 테스트 알림으로 연결을 바로 확인할 수 있습니다.', 'After saving, send a test alert to confirm the connection right away.');
  setTxt('#telephonyCompanionGuide', 'peers-bridge는 Google Play 정책상 직접 전화·문자 권한 없이 요약 알림을 받아 채팅방에 보여주는 수신 허브입니다. 실제 010 번호를 연동하려면 010 유심 폰에 별도의 010 연동 앱(android-call-agent, Tasker, MacroDroid 등 웹훅 전송 앱)을 설치한 뒤, 아래 웹훅 주소와 연결 키를 그 앱의 웹훅 입력칸에 붙여넣으세요.', 'peers-bridge is a receiving hub that shows summary alerts in chat without direct phone or SMS permissions because of Google Play policy. To connect a real 010 number, install a separate 010 companion app (android-call-agent, Tasker, MacroDroid, or another webhook-sending app) on the 010 SIM phone, then paste the webhook address and connection key below into that app webhook fields.');
  setTxt('#telephonyWebhookLabel', '알림 주소', 'Alert address');
- setTxt('#telephonyCopyUrlBtn', '📋 주소 복사', '📋 Copy address');
+ setTxt('#telephonyCopyUrlBtn .kub-lbl', '주소 복사', 'Copy address');
  setTxt('#telephonySecretLabel', '연결 키', 'Connection key');
- setTxt('#telephonyRevealSecretBtn', '👁 보기', '👁 Show');
- setTxt('#telephonyCopySecretBtn', '📋 키 복사', '📋 Copy key');
- setTxt('#telephonyRotateSecretBtn', '🔄 새 키 발급', '🔄 Rotate key');
+ setTxt('#telephonyRevealSecretBtn .kub-lbl', '보기', 'Show');
+ setTxt('#telephonyCopySecretBtn .kub-lbl', '키 복사', 'Copy key');
+ setTxt('#telephonyRotateSecretBtn .kub-lbl', '새 키 발급', 'Rotate key');
  setTxt('#telephonySafetyTitle', '알림 받을 봇 · 안전 설정', 'Alert Bot · Safety Settings');
  setTxt('#telephonyDefaultPeerLabel', '알림 받을 봇', 'Alert bot');
  setTxt('#telephonyMaxPerHourLabel', '시간당 최대 알림', 'Hourly alert limit');
  setTxt('#telephonyAllowedNumbersLabel', '허용 번호', 'Allowed numbers');
  setPh('telephonyAllowedNumbers', '010-1234-5678 (한 줄에 하나씩)', '010-1234-5678 (one per line)');
  setTxt('#telephonyAllowedNumbersHint', '허용 번호를 입력하면 등록된 번호의 알림만 수신하며, 비워두면 모든 수신 요약을 받습니다.', 'Add allowed numbers to receive alerts only from those numbers. Leave empty to receive all call and text summaries.');
- setTxt('#telephonyTestBtn', '📨 테스트 알림 보내기', '📨 Send test alert');
+ setTxt('#telephonyTestBtn .kub-lbl', '테스트 알림 보내기', 'Send test alert');
  setTxt('#telephonyClearBtn', '초기화', 'Reset');
  setTxt('#telephonyCloseBtn', '닫기', 'Close');
  setTxt('#telephonySaveBtn', '저장', 'Save');
@@ -13629,9 +13697,9 @@ function applyStaticLang() {
  setAria('ktmBookmarksBtn', '저장된 메시지 보기', 'View saved messages');
  setTitle('ktmBookmarksBtn', '저장된 메시지 (북마크)', 'Saved messages (bookmarks)');
  setAria('ktmBookmarksPopClose', '북마크 패널 닫기', 'Close bookmarks panel');
- setTxt('#ktmBookmarksPopTitle', '⭐ 저장된 메시지', '⭐ Saved Messages');
+ setTxt('#ktmBookmarksPopTitle .kub-lbl', '저장된 메시지', 'Saved Messages');
  setAria('ktmApprovalsPopClose', '승인 목록 닫기', 'Close approvals panel');
- setTxt('#ktmApprovalsPopTitle', '🔔 대기 중인 승인', '🔔 Pending Approvals');
+ setTxt('#ktmApprovalsPopTitle .kub-lbl', '대기 중인 승인', 'Pending Approvals');
  setAria('ktmDensityBtn', '채팅 밀도 전환', 'Toggle chat density');
  setTitle('ktmDensityBtn', '채팅 밀도 전환 (여유/컴팩트)', 'Toggle chat density (Comfortable / Compact)');
  setAria('ktmSoundBtn', typeof soundAlertEnabled !== 'undefined' && soundAlertEnabled ? '알림음 끄기' : '알림음 켜기', typeof soundAlertEnabled !== 'undefined' && soundAlertEnabled ? 'Mute sound chime' : 'Enable sound chime');
@@ -13665,7 +13733,7 @@ function applyStaticLang() {
  setAria('ktmStatusDismissBtn', '알림 닫기', 'Dismiss status alert');
  setTitle('ktmStatusDismissBtn', '닫기', 'Dismiss');
  setAria('ktmOutboxBar', '오프라인 발신 대기열', 'Offline outbox queue');
- setTxt('#ktmOutboxRetryBtn', '↻ 모두 재전송', '↻ Retry all');
+ setTxt('#ktmOutboxRetryBtn .kub-lbl', '모두 재전송', 'Retry all');
  setAria('ktmOutboxRetryBtn', '오프라인 메시지 모두 재전송', 'Retry all offline messages');
  setTxt('#ktmOutboxDiscardBtn', '비우기', 'Clear all');
  setAria('ktmOutboxDiscardBtn', '오프라인 대기열 비우기', 'Clear offline outbox');
@@ -13745,10 +13813,10 @@ function applyStaticLang() {
  setAria('inspectorAvatarBtn', '봇 아바타 변경', 'Customize bot avatar');
  setAria('editorAvatarBtn', '봇 아바타 변경', 'Customize bot avatar');
  setAria('ktmRoomAvatarBtn', '봇 아바타 변경', 'Customize bot avatar');
- setTxt('#botAvDialogTitle', '🎨 봇 아바타 설정', '🎨 Bot Avatar');
+ setTxt('#botAvDialogTitle .kub-lbl', '봇 아바타 설정', 'Bot Avatar');
  setTxt('#botAvDialogSub', '봇 모양 · 눈 표정 · 슬라임 색상으로 봇을 한눈에 구분하세요', 'Combine bot shape, expression, and slime color to personalize this bot');
  setAria('botAvCloseBtn', '아바타 설정 창 닫기', 'Close avatar picker');
- setTxt('#botAvRandomBtn', '🎲 랜덤', '🎲 Random');
+ setTxt('#botAvRandomBtn .kub-lbl', '랜덤', 'Random');
  setAria('botAvRandomBtn', '캐릭터·모양·색상 랜덤 조합', 'Randomize character, shape, and color');
  setTxt('#botAvResetBtn', '기본값', 'Default');
  setAria('botAvResetBtn', '자동 기본값으로 초기화', 'Reset to auto default');
@@ -14846,7 +14914,7 @@ function renderMessengerTypingBar(cfg, raw) {
  const workBarVisible = !!($('ktmWorkBar') && !$('ktmWorkBar').hidden);
  const working = workingBotsForRoom(cfg, raw);
  if (stopBtn) {
-  setTextIfChanged(stopBtn, t('⏹ 중단', '⏹ Stop'));
+  setKubBtnLabel(stopBtn, t('중단', 'Stop'));
   stopBtn.title = t('현재 작업 중단 요청', 'Stop working bots');
   stopBtn.hidden = !working.length;
  }
@@ -16053,7 +16121,7 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
   mutedBanner.hidden = !showMuted;
   if (showMuted) {
    $('ktmMutedText').textContent = t('⏸ ' + peerLabel(directPeer) + ' 이(가) 일시정지 상태입니다. 모든 송수신이 차단되어 있습니다.', '⏸ ' + peerLabel(directPeer) + ' is paused. All incoming and outgoing messages are blocked.');
-   $('ktmMutedResumeBtn').textContent = t('▶ 지금 재개','▶ Resume now');
+   setKubBtnLabel('ktmMutedResumeBtn', t('지금 재개','Resume now'));
   }
  }
  if (offBanner) {
@@ -17167,12 +17235,13 @@ async function copyPlainText(value, btn) {
   } catch {}
  }
  if (btn) {
-  const prev = btn.dataset.origLabel || btn.textContent;
+  const lbl = typeof btn.querySelector === 'function' ? (btn.querySelector('.kub-lbl') || btn) : btn;
+  const prev = btn.dataset.origLabel || (lbl ? lbl.textContent : btn.textContent);
   btn.dataset.origLabel = prev;
-  btn.textContent = ok ? t('복사됨 ✓','Copied ✓') : t('복사 실패','Copy failed');
+  setKubBtnLabel(btn, ok ? t('복사됨 ✓','Copied ✓') : t('복사 실패','Copy failed'));
   btn.classList.toggle('copied', ok);
   clearTimeout(btn._copyTimer);
-  btn._copyTimer = setTimeout(() => { btn.textContent = prev; btn.classList.remove('copied'); }, 1200);
+  btn._copyTimer = setTimeout(() => { setKubBtnLabel(btn, prev); btn.classList.remove('copied'); }, 1200);
  }
  showToast(ok ? t('복사됨', 'Copied') : t('복사 실패', 'Copy failed'), ok ? 'success' : 'warn');
  return ok;
@@ -17215,7 +17284,7 @@ function renderKtmUnansweredJumpBar(cfg, unansweredIds) {
  const dismissed = ktmUnansweredJumpState.hiddenNonce === ktmRoomOpenNonce;
  bar.hidden = !ids.length || dismissed;
  if (!ids.length) return;
- btn.textContent = formatUnansweredJumpLabel(ids.length, ktmUnansweredJumpState.index, lang);
+ setKubBtnLabel(btn, formatUnansweredJumpLabel(ids.length, ktmUnansweredJumpState.index, lang).replace(/^⏳\s*/, ''));
  btn.setAttribute('aria-label', t('미응답 메시지로 이동 (' + ids.length + '건)', 'Jump to unanswered message (' + ids.length + ')'));
 }
 function jumpToUnansweredMessage(msgId, opts = {}) {
@@ -17422,7 +17491,8 @@ function renderLinkSafetyDialog() {
  const badge = $('linkSafetyBadge');
  if (badge) {
   badge.className = 'link-safety-badge is-' + verdict;
-  badge.textContent = verdict === 'danger' ? t('🔴 위험','🔴 Danger') : (verdict === 'caution' ? t('🟡 주의','🟡 Caution') : t('🟢 안전','🟢 Safe'));
+  setKubSlotIcon(badge, verdict === 'danger' || verdict === 'caution' ? 'alert' : 'shield', 'sm');
+  setKubBtnLabel(badge, verdict === 'danger' ? t('위험','Danger') : (verdict === 'caution' ? t('주의','Caution') : t('안전','Safe')));
  }
  if ($('linkSafetyHost')) $('linkSafetyHost').textContent = assessment.host || t('호스트 확인 불가','Host unavailable');
  if ($('linkSafetyUrl')) $('linkSafetyUrl').textContent = state.url;
@@ -17434,7 +17504,7 @@ function renderLinkSafetyDialog() {
  if (state.redirectCount > 0) meta.push(t('리다이렉트 ' + state.redirectCount + '회',state.redirectCount + ' redirect(s)'));
  if (state.contentType) meta.push(t('콘텐츠 형식: ' + state.contentType,'Content type: ' + state.contentType));
  if ($('linkSafetyProbeMeta')) { $('linkSafetyProbeMeta').textContent = meta.join(' · '); $('linkSafetyProbeMeta').hidden = !meta.length; }
- if ($('linkSafetyChecking')) { $('linkSafetyChecking').hidden = !state.checking; $('linkSafetyChecking').textContent = t('🔄 실제 연결 결과를 확인하는 중…','🔄 Checking the live destination…'); }
+ if ($('linkSafetyChecking')) { $('linkSafetyChecking').hidden = !state.checking; setKubBtnLabel('linkSafetyChecking', t('실제 연결 결과를 확인하는 중…','Checking the live destination…')); }
  const list = $('linkSafetyReasons');
  if (list) {
   list.replaceChildren();
@@ -20318,12 +20388,12 @@ async function openTextFilePreview(inlineHref, dlHref, name, mime, size) {
  const dl = $('pwaFileDownloadLink');
  dl.href = dlHref;
  dl.download = name || 'file.txt';
- dl.textContent = t('⬇ 저장', '⬇ Save');
- $('pwaFileCopyBtn').textContent = t('📋 복사', '📋 Copy');
+ setKubBtnLabel(dl, t('저장', 'Save'));
+ setKubBtnLabel('pwaFileCopyBtn', t('복사', 'Copy'));
  const shareBtn = $('pwaFileShareBtn');
  if (shareBtn) {
   shareBtn.hidden = typeof navigator.share !== 'function';
-  shareBtn.textContent = t('↗️ 공유', '↗️ Share');
+  setKubBtnLabel(shareBtn, t('공유', 'Share'));
  }
  if (!dlg.open) dlg.showModal();
  try {
@@ -20345,8 +20415,6 @@ if ($('pwaFilePreviewDialog')) $('pwaFilePreviewDialog').addEventListener('click
 if ($('pwaFileCopyBtn')) $('pwaFileCopyBtn').addEventListener('click', async () => {
  if (!activePreviewFile.text) return;
  await copyPlainText(activePreviewFile.text, $('pwaFileCopyBtn'));
- $('pwaFileCopyBtn').textContent = t('✓ 복사됨', '✓ Copied');
- setTimeout(() => { if ($('pwaFileCopyBtn')) $('pwaFileCopyBtn').textContent = t('📋 복사', '📋 Copy'); }, 1500);
 });
 if ($('pwaFileShareBtn')) $('pwaFileShareBtn').addEventListener('click', async () => {
  if (typeof navigator.share !== 'function') return;
@@ -20507,13 +20575,13 @@ function syncGithubStarUi() {
  setT('starBannerText', 'peers-bridge가 도움이 되셨나요? GitHub Star 하나가 오픈소스 개발에 큰 힘이 됩니다.', 'Enjoying peers-bridge? A GitHub Star helps support open-source development.');
  setT('starBannerGo', 'GitHub Star', 'Star on GitHub');
  setT('starBannerAlready', '이미 했어요', 'Already starred');
- setT('installStarTitle', '⭐ GitHub Star로 응원해 주세요', '⭐ Support with a GitHub Star');
+ setT('installStarTitle', 'GitHub Star로 응원해 주세요', 'Support with a GitHub Star');
  setT('installStarDesc', 'peers-bridge가 유용하셨다면 GitHub 저장소에 Star를 눌러주세요. 이미 누르셨다면 제외할 수 있습니다.', 'If peers-bridge is useful, consider starring it on GitHub. Already starred? Dismiss anytime.');
- setT('installStarGo', '⭐ GitHub Star 하러 가기', '⭐ Star on GitHub');
+ setT('installStarGo', 'GitHub Star 하러 가기', 'Star on GitHub');
  setT('installStarAlready', '이미 했어요', 'Already starred');
- setT('updateStarTitle', '⭐ GitHub Star로 응원해 주세요', '⭐ Support with a GitHub Star');
+ setT('updateStarTitle', 'GitHub Star로 응원해 주세요', 'Support with a GitHub Star');
  setT('updateStarDesc', '오픈소스 peers-bridge가 도움이 되셨다면 Star로 응원해 주세요. 이미 하셨다면 숨길 수 있습니다.', 'Support open-source peers-bridge with a GitHub Star. Hide this if you already starred.');
- setT('updateStarGo', '⭐ GitHub Star 하러 가기', '⭐ Star on GitHub');
+ setT('updateStarGo', 'GitHub Star 하러 가기', 'Star on GitHub');
  setT('updateStarAlready', '이미 했어요', 'Already starred');
 }
 function markGithubStarred() {
@@ -21727,9 +21795,10 @@ function syncTelephonyBadge() {
  if (badge) {
   badge.hidden = false;
   badge.className = 'inline-status' + (enabled ? ' success' : '');
-  badge.textContent = enabled
-   ? t('🟢 연동 켜짐 · 최근 1시간 ' + count + '건', '🟢 Bridge ON · ' + count + ' alerts in the last hour')
-   : t('⚪ 꺼짐 · 아래 스위치로 바로 켤 수 있습니다', '⚪ Off · use the switch below to turn it on');
+  setKubSlotIcon(badge, enabled ? 'check' : 'phone', 'sm');
+  setKubBtnLabel(badge, enabled
+   ? t('연동 켜짐 · 최근 1시간 ' + count + '건', 'Bridge ON · ' + count + ' alerts in the last hour')
+   : t('꺼짐 · 아래 스위치로 바로 켤 수 있습니다', 'Off · use the switch below to turn it on'));
  }
  const state = $('telephonyConfigStateBadge');
  if (state) {
@@ -22199,7 +22268,7 @@ function syncVoiceCallControlsUi() {
  if (muteBtn && muteLbl) {
   if (voiceCallState.mode === 'turn') {
    const rec = voiceCallState.turnRecording;
-   muteBtn.textContent = rec ? '⏹' : '🎙️';
+   setKubSlotIcon(muteBtn, rec ? 'stop' : 'mic');
    muteBtn.classList.toggle('is-recording', rec);
    muteBtn.classList.remove('is-muted');
    muteBtn.setAttribute('aria-pressed', String(rec));
@@ -22207,7 +22276,7 @@ function syncVoiceCallControlsUi() {
    muteBtn.title = rec ? t('녹음 종료 후 전송', 'Stop recording and send') : t('마이크를 켜고 말씀하세요', 'Tap to start speaking');
   } else {
    const m = voiceCallState.muted;
-   muteBtn.textContent = m ? '🔇' : '🎙️';
+   setKubSlotIcon(muteBtn, m ? 'mic-off' : 'mic');
    muteBtn.classList.toggle('is-muted', m);
    muteBtn.classList.remove('is-recording');
    muteBtn.setAttribute('aria-pressed', String(m));
@@ -22221,12 +22290,12 @@ function syncVoiceCallControlsUi() {
  const isPtt = isLk && voiceCallState.turnMode === 'ptt';
  if (turnToggle) turnToggle.hidden = !isLk;
  if (autoBtn) {
-  autoBtn.textContent = t('🎙️ 자동 감지', '🎙️ Auto');
+  setKubBtnLabel(autoBtn, t('자동 감지', 'Auto'));
   autoBtn.classList.toggle('active', !isPtt);
   autoBtn.setAttribute('aria-pressed', String(!isPtt));
  }
  if (pttModeBtn) {
-  pttModeBtn.textContent = t('📻 무전기', '📻 Push-to-Talk');
+  setKubBtnLabel(pttModeBtn, t('무전기', 'Push-to-Talk'));
   pttModeBtn.classList.toggle('active', isPtt);
   pttModeBtn.setAttribute('aria-pressed', String(isPtt));
  }
@@ -22234,7 +22303,8 @@ function syncVoiceCallControlsUi() {
  if (pttBtn) {
   const speaking = voiceCallState.pttSpeaking;
   pttBtn.classList.toggle('is-speaking', speaking);
-  pttBtn.textContent = speaking ? t('⏹ 말 끝 · 전송', '⏹ Done · Send') : t('🎙️ 눌러서 말하기', '🎙️ Tap to Speak');
+  setKubSlotIcon(pttBtn, speaking ? 'stop' : 'mic', 'sm');
+  setKubBtnLabel(pttBtn, speaking ? t('말 끝 · 전송', 'Done · Send') : t('눌러서 말하기', 'Tap to Speak'));
  }
  if (pttCancelBtn) {
   pttCancelBtn.hidden = !voiceCallState.pttSpeaking;
@@ -22335,7 +22405,7 @@ function handleLiveKitCallEvent(ev) {
    if (ev.voice_label) {
     voiceCallState.voiceLabel = text(ev.voice_label);
     if ($('vcVoicePill')) {
-     $('vcVoicePill').textContent = '🎙️ ' + voiceCallState.voiceLabel;
+     setKubBtnLabel('vcVoicePill', voiceCallState.voiceLabel);
      $('vcVoicePill').hidden = false;
     }
    }
@@ -22854,7 +22924,7 @@ async function startVoiceCall(peer) {
  }
  if ($('vcBotName')) $('vcBotName').textContent = voiceCallState.peerLabel;
  if ($('vcVoicePill')) {
-  $('vcVoicePill').textContent = '🎙️ ' + (voiceCallState.voiceLabel || t('기본 목소리', 'Default voice'));
+  setKubBtnLabel('vcVoicePill', voiceCallState.voiceLabel || t('기본 목소리', 'Default voice'));
   $('vcVoicePill').hidden = !voiceCallState.voiceLabel;
  }
  if ($('vcModeBadge')) {
@@ -22898,7 +22968,7 @@ async function startVoiceCall(peer) {
   if (tok.voice_label) {
    voiceCallState.voiceLabel = text(tok.voice_label);
    if ($('vcVoicePill')) {
-    $('vcVoicePill').textContent = '🎙️ ' + voiceCallState.voiceLabel;
+    setKubBtnLabel('vcVoicePill', voiceCallState.voiceLabel);
     $('vcVoicePill').hidden = false;
    }
   }
@@ -24878,13 +24948,13 @@ function renderKtmGoalBar(roomId = activeRoomId) {
   txtEl.textContent = collapsed ? (entry.text.slice(0, 42) + (entry.text.length > 42 ? '…' : '')) : entry.text;
   txtEl.title = entry.text;
   txtEl.classList.remove('is-empty');
-  if (editBtn) editBtn.textContent = t('✏️ 편집', '✏️ Edit');
+  if (editBtn) { setKubSlotIcon(editBtn, 'edit', 'sm'); setKubBtnLabel(editBtn, t('편집', 'Edit')); }
   if (clearBtn) clearBtn.hidden = false;
  } else {
   txtEl.textContent = t('대화방 목표 없음', 'No room goal pinned');
   txtEl.title = '';
   txtEl.classList.add('is-empty');
-  if (editBtn) editBtn.textContent = t('+ 목표 설정', '+ Set goal');
+  if (editBtn) { setKubSlotIcon(editBtn, 'plus', 'sm'); setKubBtnLabel(editBtn, t('목표 설정', 'Set goal')); }
   if (clearBtn) clearBtn.hidden = true;
  }
 }
@@ -25819,7 +25889,7 @@ function syncR5StaticLang() {
   const dlg = $('getStartedDialog');
   if (!dlg) return;
   const computed = computeWorkspaceOnboardingSteps(buildWorkspaceOnboardingSnapshot());
-  setTxt('#gsDialogTitle', '🚀 시작하기', '🚀 Get started');
+  setTxt('#gsDialogTitle .kub-lbl', '시작하기', 'Get started');
   setTxt('#gsDialogSub', '워크스페이스 점검 · 1줄 봇 빌더 · 템플릿으로 바로 연결', 'Workspace checklist · 1-line bot builder · templates');
   setTxt('#gsSkipSetupBtn', '설정 건너뛰기', 'Skip setup');
   setTxt(
@@ -25863,7 +25933,7 @@ function syncR5StaticLang() {
   if (presetBox) {
    for (const chip of presetBox.querySelectorAll('button[data-gs-preset]')) {
     const p = GS_QUICK_PRESETS.find(item => item.id === chip.dataset.gsPreset);
-    if (p) chip.textContent = t(p.labelKo, p.labelEn);
+    if (p) setKubBtnLabel(chip, t(p.labelKo, p.labelEn));
    }
   }
   setTxt('#gsQuickCreateBtn', '생성 및 프롬프트 복사', 'Create & Copy Prompt');
@@ -26004,7 +26074,7 @@ function syncR5StaticLang() {
   if (resetDraft) {
    hostCliDraftBots = norm.bots.map(b => Object.assign({}, b));
   }
-  setTxt('#hostCliTitle', '🖥️ ' + hostName + ' — CLI 데몬 관리', '🖥️ ' + hostName + ' — Manage CLI Daemons');
+  setTxt('#hostCliTitle .kub-lbl', hostName + ' — CLI 데몬 관리', hostName + ' — Manage CLI Daemons');
   setTxt('#hostCliSub', '설치된 CLI 도구를 원격 등록하고 상주 데몬(enabled / cwd / auto_approve)을 제어합니다.', 'Register installed CLIs and configure persistent daemons (enabled / cwd / auto_approve).');
   setTxt('#hostCliInstalledHeading', '설치된 CLI 도구 (host_capabilities.installed_clis)', 'Installed CLIs (host_capabilities.installed_clis)');
   setTxt('#hostCliManagedHeading', '관리 중인 CLI 데몬 (managed_bots / desired_cli_bots)', 'Managed CLI Daemons (managed_bots / desired_cli_bots)');

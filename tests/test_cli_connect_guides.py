@@ -177,8 +177,10 @@ class CliConnectGuidesTest(unittest.TestCase):
         self.assertIn('id="mcpPickleVaultBox"', DASHBOARD)
         self.assertIn('id="mcpCopyPicklePeerIdBtn"', DASHBOARD)
         self.assertIn('id="mcpCopyPickleTokenBtn" hidden', DASHBOARD)
-        self.assertIn("🆔 ID 복사 (Peer ID)", DASHBOARD)
-        self.assertIn("🔑 PW 복사 (허브 토큰)", DASHBOARD)
+        self.assertIn('<span class="kub-ico-slot" data-kub-ico="id-card"', DASHBOARD)
+        self.assertIn("ID 복사 (Peer ID)", DASHBOARD)
+        self.assertIn('<span class="kub-ico-slot" data-kub-ico="key"', DASHBOARD)
+        self.assertIn("PW 복사 (허브 토큰)", DASHBOARD)
         self.assertIn("stripBearerPrefix(effectiveMcpToken())", DASHBOARD)
         self.assertIn("$('mcpPickleVaultBox').hidden = !isHttpMode", DASHBOARD)
         self.assertIn("$('mcpCopyPickleTokenBtn').hidden = !hasSavedToken", DASHBOARD)
@@ -194,13 +196,14 @@ class CliConnectGuidesTest(unittest.TestCase):
         self.assertIsNotNone(tabs_match)
         top_formats = re.findall(r'data-fmt="([^"]+)"', tabs_match.group(1))
         self.assertEqual(top_formats, ["http", "cloud", "cli-bot", "url"])
-        for label in (
-            "📱 앱봇 (피클 · 부이)",
-            "☁️ 클라우드 봇 (뮤즈 · 그록봇)",
-            "💻 내 PC·서버 봇 (OpenBot · 코딩 CLI)",
-            "💬 AI 앱 (Claude · Cursor)",
+        for ico, label in (
+            ("smartphone", "앱봇 (피클 · 부이)"),
+            ("cloud", "클라우드 봇 (뮤즈 · 그록봇)"),
+            ("laptop", "내 PC·서버 봇 (OpenBot · 코딩 CLI)"),
+            ("chat", "AI 앱 (Claude · Cursor)"),
         ):
-            self.assertIn(label, mcp_dialog)
+            self.assertIn(f'data-kub-ico="{ico}"', mcp_dialog)
+            self.assertIn(f'<span class="kub-lbl">{label}</span>', mcp_dialog)
 
         ai_subtabs = re.search(r'id="mcpAiAppSubtabs"[^>]*>(.*?)</div>', mcp_dialog, re.S)
         self.assertIsNotNone(ai_subtabs)
@@ -304,8 +307,8 @@ class CliConnectGuidesTest(unittest.TestCase):
         for fmt in ("http", "cloud", "cli-bot", "url", "json", "claude", "codex", "gemini"):
             with self.subTest(fmt=fmt):
                 self.assertIn(f'data-fmt="{fmt}"', DASHBOARD)
-        self.assertIn("💻 내 PC·서버 봇 (OpenBot · 코딩 CLI)", DASHBOARD)
-        self.assertIn("💻 PC/Server Bot (OpenBot · Coding CLI)", DASHBOARD)
+        self.assertIn("내 PC·서버 봇 (OpenBot · 코딩 CLI)", DASHBOARD)
+        self.assertIn("PC/Server Bot (OpenBot · Coding CLI)", DASHBOARD)
         self.assertIn('data-target="herdr"', DASHBOARD)
         self.assertNotIn("<HUB_TOKEN>", DASHBOARD)
         self.assertNotIn("CLAUDE_PEERS_BROKER_AUTH=<HUB_TOKEN>", DASHBOARD)
