@@ -1234,6 +1234,83 @@ class TaskItem {
   }
 }
 
+class TaskSplitResult {
+  const TaskSplitResult({
+    required this.task,
+    required this.room,
+    required this.sourceRoomId,
+    this.contextCount = 0,
+    this.dispatched = const [],
+    this.briefingMessageId,
+    this.sourceNoticeId,
+  });
+
+  final TaskItem task;
+  final ChatRoomInfo room;
+  final String sourceRoomId;
+  final int contextCount;
+  final List<int> dispatched;
+  final int? briefingMessageId;
+  final int? sourceNoticeId;
+
+  factory TaskSplitResult.fromJson(Map<String, dynamic> json) {
+    int? optInt(dynamic v) =>
+        v is num ? v.toInt() : (v is String ? int.tryParse(v.trim()) : null);
+    final rawTask = json['task'];
+    final task = rawTask is Map<String, dynamic>
+        ? TaskItem.fromJson(rawTask)
+        : rawTask is Map
+        ? TaskItem.fromJson(Map<String, dynamic>.from(rawTask))
+        : TaskItem.fromJson(json);
+
+    final defaultRoomId = 'task:${task.id}';
+    final rawRoom = json['room'];
+    final ChatRoomInfo room;
+    if (rawRoom is Map) {
+      final parsedRoom = ChatRoomInfo.fromJson(
+        Map<String, dynamic>.from(rawRoom),
+      );
+      room = parsedRoom.id.trim().isNotEmpty
+          ? parsedRoom
+          : parsedRoom.copyWith(
+              id: defaultRoomId,
+              name: parsedRoom.name.trim().isNotEmpty
+                  ? parsedRoom.name
+                  : task.title,
+              members: parsedRoom.members.isNotEmpty
+                  ? parsedRoom.members
+                  : task.assignees,
+            );
+    } else {
+      room = ChatRoomInfo(
+        id: defaultRoomId,
+        name: task.title,
+        members: List<String>.unmodifiable(task.assignees),
+        botRelay: task.assignees.length > 1,
+      );
+    }
+
+    final rawDispatched = json['dispatched'];
+    final dispatched = <int>[];
+    if (rawDispatched is List) {
+      for (final item in rawDispatched) {
+        final id = optInt(item);
+        if (id != null) dispatched.add(id);
+      }
+    }
+
+    return TaskSplitResult(
+      task: task,
+      room: room,
+      sourceRoomId: (json['source_room_id'] ?? '').toString(),
+      contextCount: optInt(json['context_count']) ?? 0,
+      dispatched: List<int>.unmodifiable(dispatched),
+      briefingMessageId: optInt(json['briefing_message_id']),
+      sourceNoticeId: optInt(json['source_notice_id']),
+    );
+  }
+}
+
 class DeletedPeerInfo {
   const DeletedPeerInfo({
     required this.id,

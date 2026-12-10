@@ -7333,6 +7333,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         totalItems: totalListItems,
                       ),
                     );
+                  case 'split_topic':
+                    unawaited(_showSplitTopicRoomSheet(context));
                   case 'room_goal':
                     unawaited(_showRoomGoalDialog(s));
                   case 'copy_transcript':
@@ -7479,6 +7481,19 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     ),
                   ),
                 );
+                if (!isTaskTopic && !isHistory) {
+                  items.add(
+                    PopupMenuItem(
+                      key: const ValueKey('chat-menu-split-topic'),
+                      value: 'split_topic',
+                      child: KubaiPopupMenuRow(
+                        icon: KubaiIconName.board,
+                        color: accentColor,
+                        label: s.t('업무 주제로 분리', 'Split to Topic Room'),
+                      ),
+                    ),
+                  );
+                }
                 items.add(
                   PopupMenuItem(
                     key: const ValueKey('chat-room-goal-action'),
@@ -9338,6 +9353,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final displayText = parsedChoices.choices.isNotEmpty
         ? parsedChoices.bodyText
         : m.text;
+    final splitTopicMatch = _kSplitTopicNoticeRegex.firstMatch(m.text);
+    final splitTopicTaskId = splitTopicMatch != null
+        ? int.tryParse(splitTopicMatch.group(1)!)
+        : null;
     final choicesDisabled = _sending || _consumedChoiceMsgIds.contains(m.id);
 
     final bubbleBg = isMine
@@ -10302,6 +10321,21 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                                 ),
                                           ),
                                       ],
+                                      if (splitTopicTaskId != null &&
+                                          widget.roomId !=
+                                              'task:$splitTopicTaskId')
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 8,
+                                          ),
+                                          child: _buildSplitTopicJumpChip(
+                                            context: context,
+                                            s: s,
+                                            taskId: splitTopicTaskId,
+                                            isDark: isDark,
+                                            isMine: isMine,
+                                          ),
+                                        ),
                                       if (approval != null)
                                         _buildApprovalCard(s, approval, isDark),
                                       if (parsedChoices.choices.isNotEmpty &&
@@ -11255,8 +11289,169 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 unawaited(_showCreateTaskFromMessageSheet(m));
               },
             ),
+            if (!widget.roomId.startsWith('task:') && widget.roomId != 'history')
+              ListTile(
+                key: const ValueKey('msg-action-split-topic'),
+                minTileHeight: 48,
+                visualDensity: VisualDensity.standard,
+                leading: KubaiDuoIcon(
+                  KubaiIconName.board,
+                  size: 18,
+                  color: isDark ? AppColors.teal : AppColors.chatUnreadLight,
+                ),
+                title: Text(
+                  s.t('이 메시지부터 업무 주제로 분리', 'Split to Topic from Here'),
+                ),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  unawaited(_showSplitTopicRoomSheet(context, anchorMessage: m));
+                },
+              ),
           ],
           ),
+        ),
+      ),
+    );
+  }
+
+  static final RegExp _kSplitTopicNoticeRegex = RegExp(r'\(task:(\d+)\)');
+
+  Widget _buildSplitTopicJumpChip({
+    required BuildContext context,
+    required AppStrings s,
+    required int taskId,
+    required bool isDark,
+    required bool isMine,
+  }) {
+    final chipBg = isMine
+        ? (isDark ? const Color(0xFF072522) : Colors.white)
+        : (isDark ? AppColors.primaryBg : const Color(0xFFE6F6F3));
+    final chipFg = isMine
+        ? (isDark ? const Color(0xFF9BF5E5) : const Color(0xFF0A4F48))
+        : (isDark ? AppColors.primaryText : const Color(0xFF0A4F48));
+    final chipBorder = isMine
+        ? (isDark ? const Color(0xFF28635A) : const Color(0xFF0F766E))
+        : (isDark ? AppColors.primaryBorder : const Color(0xFF0F766E));
+    return OutlinedButton.icon(
+      key: Key('split-topic-jump-$taskId'),
+      onPressed: () {
+        _textFocus.unfocus();
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ChatRoomScreen(
+              controller: widget.controller,
+              roomId: 'task:$taskId',
+              attachmentPicker: widget.attachmentPicker,
+              attachmentLauncher: widget.attachmentLauncher,
+              voiceService: widget.voiceService,
+              mediaViewerService: widget.mediaViewerService,
+              onOpenBoard: widget.onOpenBoard,
+            ),
+          ),
+        );
+      },
+      icon: KubaiDuoIcon(KubaiIconName.board, size: 16, color: chipFg),
+      label: Text(
+        s.t('업무 #$taskId 주제방 열기', 'Open Task #$taskId Topic Room'),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: chipFg,
+        backgroundColor: chipBg,
+        side: BorderSide(color: chipBorder, width: 1),
+        minimumSize: const Size(48, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        tapTargetSize: MaterialTapTargetSize.padded,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        textStyle: const TextStyle(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showSplitTopicRoomSheet(
+    BuildContext context, {
+    ChatMessage? anchorMessage,
+  }) async {
+    final s = AppStrings.of(context, widget.controller);
+    final roomMessages =
+        widget.controller
+            .messagesForRoom(widget.roomId)
+            .where((m) => m.text.trim().isNotEmpty)
+            .toList()
+          ..sort((a, b) => a.id.compareTo(b.id));
+
+    String initialTitle = '';
+    if (anchorMessage != null && anchorMessage.text.trim().isNotEmpty) {
+      initialTitle = _extractMessageTaskTitle(anchorMessage.text, s);
+    } else if (roomMessages.isNotEmpty) {
+      initialTitle = _extractMessageTaskTitle(roomMessages.last.text, s);
+    }
+
+    final initialAssignees = widget.controller
+        .roomMembers(widget.roomId)
+        .where((p) => !p.isHuman)
+        .map((p) => p.id)
+        .toSet();
+    if (widget.roomId == 'all') {
+      final onlineIds = widget.controller.botPeers
+          .where((p) => p.isOnline)
+          .map((p) => p.id)
+          .toSet();
+      if (onlineIds.isNotEmpty) {
+        initialAssignees
+          ..clear()
+          ..addAll(onlineIds);
+      }
+    }
+
+    final result = await showModalBottomSheet<TaskSplitResult>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => _SplitTopicRoomSheet(
+        controller: widget.controller,
+        sourceRoomId: widget.roomId,
+        roomMessages: roomMessages,
+        initialTitle: initialTitle,
+        initialAssignees: initialAssignees,
+        anchorMessage: anchorMessage,
+      ),
+    );
+    if (result == null || !mounted) return;
+
+    ScaffoldMessenger.of(this.context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          persist: false,
+          content: Text(
+            s.t(
+              '업무 #${result.task.id} 주제방으로 분리했습니다',
+              'Split into Task #${result.task.id} topic room',
+            ),
+          ),
+        ),
+      );
+
+    _textFocus.unfocus();
+    final targetRoomId = result.room.id.trim().isNotEmpty
+        ? result.room.id.trim()
+        : 'task:${result.task.id}';
+    await Navigator.of(this.context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ChatRoomScreen(
+          controller: widget.controller,
+          roomId: targetRoomId,
+          attachmentPicker: widget.attachmentPicker,
+          attachmentLauncher: widget.attachmentLauncher,
+          voiceService: widget.voiceService,
+          mediaViewerService: widget.mediaViewerService,
+          onOpenBoard: widget.onOpenBoard,
         ),
       ),
     );
@@ -12954,6 +13149,471 @@ class _CreateTaskFromMessageSheetState
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : Text(s.t('등록', 'Create')),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+enum _SplitContextScope { fromMessage, recent5, recent10, recent20, none }
+
+class _SplitTopicRoomSheet extends StatefulWidget {
+  const _SplitTopicRoomSheet({
+    required this.controller,
+    required this.sourceRoomId,
+    required this.roomMessages,
+    required this.initialTitle,
+    required this.initialAssignees,
+    this.anchorMessage,
+  });
+
+  final HubController controller;
+  final String sourceRoomId;
+  final List<ChatMessage> roomMessages;
+  final String initialTitle;
+  final Set<String> initialAssignees;
+  final ChatMessage? anchorMessage;
+
+  @override
+  State<_SplitTopicRoomSheet> createState() => _SplitTopicRoomSheetState();
+}
+
+class _SplitTopicRoomSheetState extends State<_SplitTopicRoomSheet> {
+  late final TextEditingController _titleCtrl;
+  late final Set<String> _selectedAssignees;
+  late _SplitContextScope _scope;
+  bool _notifyBots = true;
+  bool _postSourceNotice = true;
+  bool _submitting = false;
+  String? _submitError;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleCtrl = TextEditingController(text: widget.initialTitle);
+    _selectedAssignees = Set<String>.from(widget.initialAssignees);
+    _scope = widget.anchorMessage != null
+        ? _SplitContextScope.fromMessage
+        : _SplitContextScope.recent10;
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    super.dispose();
+  }
+
+  List<ChatMessage> _previewMessages() {
+    switch (_scope) {
+      case _SplitContextScope.none:
+        return const [];
+      case _SplitContextScope.fromMessage:
+        final anchor = widget.anchorMessage;
+        if (anchor == null) return const [];
+        final fromHere = widget.roomMessages
+            .where((m) => m.id >= anchor.id)
+            .take(30)
+            .toList();
+        if (fromHere.isNotEmpty) return fromHere;
+        return anchor.text.trim().isNotEmpty ? [anchor] : const [];
+      case _SplitContextScope.recent5:
+        return _tailMessages(5);
+      case _SplitContextScope.recent10:
+        return _tailMessages(10);
+      case _SplitContextScope.recent20:
+        return _tailMessages(20);
+    }
+  }
+
+  List<ChatMessage> _tailMessages(int count) {
+    if (widget.roomMessages.length <= count) return widget.roomMessages;
+    return widget.roomMessages.sublist(widget.roomMessages.length - count);
+  }
+
+  String _contextModeParam() {
+    switch (_scope) {
+      case _SplitContextScope.fromMessage:
+        return 'from_message';
+      case _SplitContextScope.none:
+        return 'none';
+      case _SplitContextScope.recent5:
+      case _SplitContextScope.recent10:
+      case _SplitContextScope.recent20:
+        return 'recent';
+    }
+  }
+
+  int _recentCountParam() {
+    switch (_scope) {
+      case _SplitContextScope.recent5:
+        return 5;
+      case _SplitContextScope.recent10:
+        return 10;
+      case _SplitContextScope.recent20:
+        return 20;
+      case _SplitContextScope.none:
+        return 0;
+      case _SplitContextScope.fromMessage:
+        return 10;
+    }
+  }
+
+  Future<void> _submit() async {
+    if (_submitting || _selectedAssignees.isEmpty) return;
+    final s = AppStrings.of(context, widget.controller);
+    setState(() {
+      _submitting = true;
+      _submitError = null;
+    });
+    try {
+      final result = await widget.controller.splitRoomToTask(
+        sourceRoomId: widget.sourceRoomId,
+        title: _titleCtrl.text.trim().isNotEmpty ? _titleCtrl.text.trim() : null,
+        assignees: _selectedAssignees.toList(),
+        contextMode: _contextModeParam(),
+        recentCount: _recentCountParam(),
+        anchorMessageId: _scope == _SplitContextScope.fromMessage
+            ? widget.anchorMessage?.id
+            : null,
+        notifyBots: _notifyBots,
+        postSourceNotice: _postSourceNotice,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(result);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _submitError = s.t('주제방 분리 실패: $e', 'Failed to split topic room: $e');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context, widget.controller);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cs = Theme.of(context).colorScheme;
+    final bots = widget.controller.botPeers;
+    final preview = _previewMessages();
+
+    final headingColor = isDark ? AppColors.darkText : AppColors.lightText;
+    final labelColor = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+    final accentColor = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final previewBg = isDark ? AppColors.darkCard : const Color(0xFFF1F5F9);
+    final previewBorder = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final chipSelectedBg = isDark
+        ? AppColors.primaryBg
+        : const Color(0xFFD8F3EE);
+    final chipSelectedFg = isDark
+        ? AppColors.primaryText
+        : const Color(0xFF0A4F48);
+    final chipUnselectedBg = isDark ? AppColors.darkCard : Colors.white;
+    final chipUnselectedFg = isDark ? AppColors.darkSoft : AppColors.lightText;
+    final errorColor = isDark
+        ? const Color(0xFFFDA4AF)
+        : const Color(0xFFBE123C);
+    final submitBg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final submitFg = isDark ? const Color(0xFF04221F) : Colors.white;
+
+    final scopeOptions = <(_SplitContextScope, String, String)>[
+      if (widget.anchorMessage != null)
+        (
+          _SplitContextScope.fromMessage,
+          'from_message',
+          s.t('이 메시지부터', 'From here'),
+        ),
+      (_SplitContextScope.recent5, 'recent_5', s.t('최근 5건', 'Last 5')),
+      (_SplitContextScope.recent10, 'recent_10', s.t('최근 10건', 'Last 10')),
+      (_SplitContextScope.recent20, 'recent_20', s.t('최근 20건', 'Last 20')),
+      (_SplitContextScope.none, 'none', s.t('맥락 없이', 'No context')),
+    ];
+
+    String buildPreviewSnippet() {
+      if (preview.isEmpty) {
+        return s.t(
+          '이전 대화 맥락 없이 새 주제방을 시작합니다.',
+          'Starts a fresh topic room without previous context.',
+        );
+      }
+      final first = preview.first;
+      final sender = widget.controller.senderLabelFor(first);
+      final singleLine = first.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+      return '$sender: $singleLine';
+    }
+
+    return AppSheetSafeArea(
+      key: const ValueKey('split-topic-sheet'),
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                KubaiDuoIcon(KubaiIconName.board, size: 20, color: accentColor),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    s.t('업무 주제로 분리', 'Split to Topic Room'),
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      color: headingColor,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const ValueKey('split-topic-title-field'),
+              controller: _titleCtrl,
+              maxLength: 80,
+              enabled: !_submitting,
+              decoration: InputDecoration(
+                labelText: s.t('주제방 업무 제목', 'Topic Task Title'),
+                hintText: s.t('비워두면 첫 메시지에서 자동 생성', 'Auto-generated if blank'),
+                counterText: '',
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              s.t('대화 맥락 범위', 'Conversation Context'),
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: labelColor,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final opt in scopeOptions)
+                  ChoiceChip(
+                    key: ValueKey('split-topic-scope-${opt.$2}'),
+                    label: Text(opt.$3),
+                    selected: _scope == opt.$1,
+                    materialTapTargetSize: MaterialTapTargetSize.padded,
+                    backgroundColor: chipUnselectedBg,
+                    selectedColor: chipSelectedBg,
+                    checkmarkColor: chipSelectedFg,
+                    labelStyle: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: _scope == opt.$1
+                          ? FontWeight.w700
+                          : FontWeight.w600,
+                      color: _scope == opt.$1
+                          ? chipSelectedFg
+                          : chipUnselectedFg,
+                    ),
+                    onSelected: _submitting
+                        ? null
+                        : (_) => setState(() => _scope = opt.$1),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Container(
+              key: const ValueKey('split-topic-preview-banner'),
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: previewBg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: previewBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    s.t(
+                      '가져갈 대화 ${preview.length}건',
+                      preview.length == 1
+                          ? '1 message to carry over'
+                          : '${preview.length} messages to carry over',
+                    ),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: headingColor,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    buildPreviewSnippet(),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: labelColor),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              s.t('담당 봇', 'Assign Bots'),
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: labelColor,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final bot in bots)
+                  FilterChip(
+                    key: ValueKey('split-topic-assignee-${bot.id}'),
+                    label: Text(bot.label),
+                    selected: _selectedAssignees.contains(bot.id),
+                    materialTapTargetSize: MaterialTapTargetSize.padded,
+                    backgroundColor: chipUnselectedBg,
+                    selectedColor: chipSelectedBg,
+                    checkmarkColor: chipSelectedFg,
+                    labelStyle: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: _selectedAssignees.contains(bot.id)
+                          ? FontWeight.w700
+                          : FontWeight.w600,
+                      color: _selectedAssignees.contains(bot.id)
+                          ? chipSelectedFg
+                          : chipUnselectedFg,
+                    ),
+                    onSelected: _submitting
+                        ? null
+                        : (selected) {
+                            setState(() {
+                              if (selected) {
+                                _selectedAssignees.add(bot.id);
+                              } else {
+                                _selectedAssignees.remove(bot.id);
+                              }
+                            });
+                          },
+                  ),
+              ],
+            ),
+            if (_selectedAssignees.isEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                s.t(
+                  '담당 봇을 1명 이상 선택해 주세요.',
+                  'Select at least one bot to assign.',
+                ),
+                key: const ValueKey('split-topic-no-assignee-hint'),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: errorColor,
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            SwitchListTile(
+              key: const ValueKey('split-topic-notify-switch'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                s.t(
+                  '새 주제방에서 담당 봇에게 바로 전달',
+                  'Notify bots in new topic room',
+                ),
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: headingColor,
+                ),
+              ),
+              value: _notifyBots,
+              onChanged: _submitting
+                  ? null
+                  : (v) => setState(() => _notifyBots = v),
+            ),
+            SwitchListTile(
+              key: const ValueKey('split-topic-notice-switch'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                s.t(
+                  '원래 대화방에 이동 안내 남기기',
+                  'Post link notice in original room',
+                ),
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: headingColor,
+                ),
+              ),
+              value: _postSourceNotice,
+              onChanged: _submitting
+                  ? null
+                  : (v) => setState(() => _postSourceNotice = v),
+            ),
+            if (_submitError != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _submitError!,
+                key: const ValueKey('split-topic-error-text'),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: errorColor,
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(64, 48),
+                    foregroundColor: labelColor,
+                  ),
+                  onPressed: _submitting
+                      ? null
+                      : () => Navigator.of(context).pop(null),
+                  child: Text(s.t('취소', 'Cancel')),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton(
+                    key: const ValueKey('split-topic-submit-btn'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 48),
+                      backgroundColor: submitBg,
+                      foregroundColor: submitFg,
+                      disabledBackgroundColor: cs.onSurface.withValues(
+                        alpha: 0.14,
+                      ),
+                      disabledForegroundColor: cs.onSurface.withValues(
+                        alpha: 0.45,
+                      ),
+                    ),
+                    onPressed: (_submitting || _selectedAssignees.isEmpty)
+                        ? null
+                        : _submit,
+                    child: _submitting
+                        ? SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: submitFg,
+                            ),
+                          )
+                        : Text(
+                            s.t('업무 주제로 분리', 'Split to Topic Room'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                  ),
                 ),
               ],
             ),

@@ -1399,6 +1399,79 @@ class HubApiClient {
     }
   }
 
+  /// Splits an existing chat room conversation into a new task card and
+  /// dedicated topic room (`task:<id>`).
+  ///
+  /// Posts to the non-`/api` route (`POST /tasks/split-from-room`) first for
+  /// Cloudflare Access / reverse-proxy compatibility, and falls back to
+  /// `POST /api/tasks/split-from-room` ONLY on HTTP 404 or 405 when NOT
+  /// intercepted by an auth gate (401/403/CF-Access HTML).
+  Future<TaskSplitResult> splitRoomToTask({
+    required String sourceRoomId,
+    String? title,
+    List<String>? assignees,
+    String priority = 'normal',
+    String contextMode = 'recent',
+    int recentCount = 10,
+    int? anchorMessageId,
+    List<int>? messageIds,
+    bool notifyBots = true,
+    bool postSourceNotice = true,
+    String? fromId,
+  }) async {
+    final cleanSource = sourceRoomId.trim();
+    final cleanTitle = title?.trim();
+    final cleanAssignees = assignees
+        ?.map((a) => a.trim())
+        .where((a) => a.isNotEmpty)
+        .toSet()
+        .toList();
+    final cleanMessageIds = messageIds
+        ?.where((id) => id > 0)
+        .toSet()
+        .toList();
+    final body = <String, dynamic>{
+      'source_room_id': cleanSource,
+      if (cleanTitle != null && cleanTitle.isNotEmpty) 'title': cleanTitle,
+      if (cleanAssignees != null && cleanAssignees.isNotEmpty)
+        'assignees': cleanAssignees,
+      'priority': priority.trim().isEmpty ? 'normal' : priority.trim(),
+      'context_mode': contextMode.trim().isEmpty
+          ? 'recent'
+          : contextMode.trim(),
+      'recent_count': recentCount.clamp(0, 30),
+      if (anchorMessageId != null && anchorMessageId > 0)
+        'anchor_message_id': anchorMessageId,
+      if (cleanMessageIds != null && cleanMessageIds.isNotEmpty)
+        'message_ids': cleanMessageIds,
+      'notify_bots': notifyBots,
+      'post_source_notice': postSourceNotice,
+      if (fromId != null && fromId.trim().isNotEmpty) 'from_id': fromId.trim(),
+    };
+
+    Map<String, dynamic> data;
+    try {
+      data = await _requestJson('POST', '/tasks/split-from-room', body: body);
+    } on HubApiException catch (e) {
+      if ((e.statusCode == 404 || e.statusCode == 405) && !e.isAuthGate) {
+        data = await _requestJson(
+          'POST',
+          '/api/tasks/split-from-room',
+          body: body,
+        );
+      } else {
+        rethrow;
+      }
+    }
+
+    if (data['ok'] == false) {
+      final err = (data['message'] ?? data['error'] ?? 'Task topic split failed')
+          .toString();
+      throw HubApiException(err);
+    }
+    return TaskSplitResult.fromJson(data);
+  }
+
   Future<PeerInfo> createPeer({
     required String alias,
     String role = 'mcp',
