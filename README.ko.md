@@ -50,6 +50,7 @@
 | 영역 | 가이드 | 주요 내용 |
 | :--- | :--- | :--- |
 | **문서 허브** | [Documentation Hub](./docs/README.md) | 설치 플레이북·봇 연결·보안·문제 해결 전체 지도 |
+| **빠른 시작** | [60초 스모크 테스트 가이드](./docs/quickstart-60s.md) | 0–60초 단계별 첫 연결 검증(CLI 설치, `chmod 600` env, `peers doctor`, `#fragment` 페어링 · 첫 핑) |
 | **빠른 시작** | [설치 가이드](./docs/install.md) | 통합 Go `peers` CLI 설치, SHA-256 검증, `peers doctor` 진단 |
 | **셀프 호스팅** | [로컬 허브](./docs/local-hub.md) | `$0` Bun/Docker 로컬 실행, LAN, Tailscale Serve, Cloudflare Tunnel |
 | **셀프 호스팅** | [Coolify · Docker](./docs/coolify.md) | 컨테이너 셀프 호스팅, `/data` 볼륨 영속성, 리버스 프록시 HTTPS |
