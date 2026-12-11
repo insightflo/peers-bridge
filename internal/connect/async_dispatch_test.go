@@ -1464,3 +1464,228 @@ func TestAsyncReceptionConfigFromEnvAckSettings(t *testing.T) {
 		t.Fatalf("empty env must fall back to zero values, got %+v", got)
 	}
 }
+
+func TestAsyncDispatcherSplitDelayDefaultsAndOverrides(t *testing.T) {
+	if DefaultAsyncSplitDelay != 60*time.Second {
+		t.Fatalf("DefaultAsyncSplitDelay = %v, want 60s", DefaultAsyncSplitDelay)
+	}
+	// No delays configured: split waits the conservative 60s default.
+	disp := NewAsyncDispatcher(&funcTestHandler{}, AsyncReceptionConfig{Enabled: true})
+	if disp.splitDelay != 60*time.Second {
+		t.Fatalf("default split delay = %v, want 60s", disp.splitDelay)
+	}
+	if disp.ackDelay != 15*time.Second {
+		t.Fatalf("default ack delay = %v, want 15s", disp.ackDelay)
+	}
+	// Backward compatibility: an explicit AckDelay still drives SplitDelay.
+	inherited := NewAsyncDispatcher(&funcTestHandler{}, AsyncReceptionConfig{
+		Enabled:  true,
+		AckDelay: 20 * time.Millisecond,
+	})
+	if inherited.splitDelay != 20*time.Millisecond {
+		t.Fatalf("split delay must inherit explicit ack delay, got %v", inherited.splitDelay)
+	}
+	// SplitDelay overrides AckDelay cleanly.
+	overridden := NewAsyncDispatcher(&funcTestHandler{}, AsyncReceptionConfig{
+		Enabled:    true,
+		AckDelay:   10 * time.Millisecond,
+		SplitDelay: 250 * time.Millisecond,
+	})
+	if overridden.splitDelay != 250*time.Millisecond || overridden.ackDelay != 10*time.Millisecond {
+		t.Fatalf("unexpected delays: ack=%v split=%v", overridden.ackDelay, overridden.splitDelay)
+	}
+}
+
+func TestAsyncDispatcherSplitDelayOverridesAckDelayWithoutDuplicateAck(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	broker.splitTaskID = 91
+	hc := broker.newHubClient(t, "bot-1")
+
+	gate := make(chan struct{})
+	inner := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			<-gate
+			return nil
+		},
+	}
+	disp := NewAsyncDispatcher(inner, AsyncReceptionConfig{
+		Enabled:       true,
+		AckDelay:      20 * time.Millisecond,
+		SplitDelay:    200 * time.Millisecond,
+		AutoSplitTask: true,
+		Hub:           hc,
+	})
+	if err := disp.HandleMessages(context.Background(), []hub.Message{{
+		ID:       201,
+		FromID:   "human-1",
+		FromRole: "human",
+		FromKind: "human",
+		RoomID:   "direct:bot-1",
+		Text:     "장기 리팩터링 작업을 백그라운드로 진행해줘",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(3 * time.Second)
+	for len(broker.splitSnapshot()) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for the delayed auto-split")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	close(gate)
+	disp.Wait()
+
+	splits := broker.splitSnapshot()
+	if len(splits) != 1 {
+		t.Fatalf("expected 1 split after SplitDelay, got %d: %+v", len(splits), splits)
+	}
+	sent := broker.sentSnapshot()
+	if len(sent) != 1 {
+		t.Fatalf("expected exactly 1 plain ⏳ ack before the split, got %d: %+v", len(sent), sent)
+	}
+	txt := fmt.Sprint(sent[0]["text"])
+	if !strings.HasPrefix(txt, "⏳") || strings.Contains(txt, "업무 #") {
+		t.Fatalf("post-ack split must not post a second task ack, got %q", txt)
+	}
+}
+
+func TestAsyncDispatcherSilentAckSplitDelayOverridesAckDelay(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	broker.splitTaskID = 92
+	hc := broker.newHubClient(t, "bot-1")
+
+	gate := make(chan struct{})
+	inner := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			<-gate
+			return nil
+		},
+	}
+	disp := NewAsyncDispatcher(inner, AsyncReceptionConfig{
+		Enabled:       true,
+		AckDelay:      20 * time.Millisecond,
+		SplitDelay:    150 * time.Millisecond,
+		SilentAck:     true,
+		AutoSplitTask: true,
+		Hub:           hc,
+	})
+	if err := disp.HandleMessages(context.Background(), []hub.Message{{
+		ID:       202,
+		FromID:   "human-1",
+		FromRole: "human",
+		FromKind: "human",
+		RoomID:   "direct:bot-1",
+		Text:     "장기 리팩터링 작업을 백그라운드로 진행해줘",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The split must not fire on the short ack delay.
+	time.Sleep(70 * time.Millisecond)
+	if splits := broker.splitSnapshot(); len(splits) != 0 {
+		t.Fatalf("split fired on ack delay instead of SplitDelay: %+v", splits)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for len(broker.splitSnapshot()) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for the silent delayed auto-split")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	close(gate)
+	disp.Wait()
+
+	if sent := broker.sentSnapshot(); len(sent) != 0 {
+		t.Fatalf("SilentAck must stay silent, got %+v", sent)
+	}
+	if splits := broker.splitSnapshot(); len(splits) != 1 {
+		t.Fatalf("expected 1 silent split, got %d: %+v", len(splits), splits)
+	}
+}
+
+func TestAsyncDispatcherAutoSplitSkipsCasualQuestions(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	hc := broker.newHubClient(t, "bot-1")
+
+	inner := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			time.Sleep(60 * time.Millisecond)
+			return nil
+		},
+	}
+	disp := NewAsyncDispatcher(inner, AsyncReceptionConfig{
+		Enabled:       true,
+		AckDelay:      20 * time.Millisecond,
+		AutoSplitTask: true,
+		Hub:           hc,
+	})
+	if err := disp.HandleMessages(context.Background(), []hub.Message{
+		{ID: 211, FromID: "human-1", FromRole: "human", FromKind: "human", RoomID: "direct:bot-1", Text: "이게 뭐야?"},
+		{ID: 212, FromID: "human-1", FromRole: "human", FromKind: "human", RoomID: "direct:bot-2", Text: "동시에 할 수 있는건 없어?"},
+		{ID: 213, FromID: "human-1", FromRole: "human", FromKind: "human", RoomID: "direct:bot-3", Text: "└ Tip: Use /diff to view uncommitted changes in your workspace. 이게 뭐야?"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	disp.Wait()
+
+	if splits := broker.splitSnapshot(); len(splits) != 0 {
+		t.Fatalf("casual questions must not auto-split, got %+v", splits)
+	}
+}
+
+func TestAsyncDispatcherAutoSplitKeepsRealActionQuestions(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	broker.splitTaskID = 93
+	hc := broker.newHubClient(t, "bot-1")
+
+	gate := make(chan struct{})
+	inner := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			<-gate
+			return nil
+		},
+	}
+	disp := NewAsyncDispatcher(inner, AsyncReceptionConfig{
+		Enabled:       true,
+		AckDelay:      20 * time.Millisecond,
+		SilentAck:     true,
+		AutoSplitTask: true,
+		Hub:           hc,
+	})
+	if err := disp.HandleMessages(context.Background(), []hub.Message{
+		{ID: 221, FromID: "human-1", FromRole: "human", FromKind: "human", RoomID: "direct:bot-1", Text: "허더 버그 수정해줄 수 있어?"},
+		{ID: 222, FromID: "human-1", FromRole: "human", FromKind: "human", RoomID: "direct:bot-2", Text: "브로커에 허브봇 기능 구현해줘"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(3 * time.Second)
+	for len(broker.splitSnapshot()) < 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for 2 auto-splits, got %d", len(broker.splitSnapshot()))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	close(gate)
+	disp.Wait()
+
+	if splits := broker.splitSnapshot(); len(splits) != 2 {
+		t.Fatalf("real action requests must auto-split, got %+v", splits)
+	}
+}
+
+func TestAsyncReceptionConfigFromEnvAutoSplitDelay(t *testing.T) {
+	t.Setenv("PEERS_AUTO_SPLIT_DELAY", "45s")
+	if got := AsyncReceptionConfigFromEnv().SplitDelay; got != 45*time.Second {
+		t.Fatalf("SplitDelay = %v, want 45s", got)
+	}
+	t.Setenv("PEERS_AUTO_SPLIT_DELAY", "90")
+	if got := AsyncReceptionConfigFromEnv().SplitDelay; got != 90*time.Second {
+		t.Fatalf("SplitDelay seconds env = %v, want 90s", got)
+	}
+	t.Setenv("PEERS_AUTO_SPLIT_DELAY", "")
+	if got := AsyncReceptionConfigFromEnv().SplitDelay; got != 0 {
+		t.Fatalf("empty SplitDelay env = %v, want 0", got)
+	}
+}

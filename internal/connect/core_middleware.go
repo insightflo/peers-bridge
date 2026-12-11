@@ -31,12 +31,13 @@ type CoreMiddlewareConfig struct {
 }
 
 // AsyncReceptionConfigFromEnv resolves default AsyncReceptionConfig flags from
-// PEERS_ASYNC_RECEPTION, PEERS_ASYNC_ACK_DELAY, PEERS_ASYNC_SILENT_ACK, and
-// PEERS_AUTO_SPLIT_TASK environment variables.
+// PEERS_ASYNC_RECEPTION, PEERS_ASYNC_ACK_DELAY, PEERS_ASYNC_SILENT_ACK,
+// PEERS_AUTO_SPLIT_TASK, and PEERS_AUTO_SPLIT_DELAY environment variables.
 func AsyncReceptionConfigFromEnv() AsyncReceptionConfig {
 	return AsyncReceptionConfig{
 		Enabled:       config.ParseBoolEnv("PEERS_ASYNC_RECEPTION", false),
 		AckDelay:      ParseAsyncAckDelay(os.Getenv("PEERS_ASYNC_ACK_DELAY")),
+		SplitDelay:    ParseAsyncAckDelay(os.Getenv("PEERS_AUTO_SPLIT_DELAY")),
 		SilentAck:     config.ParseBoolEnv("PEERS_ASYNC_SILENT_ACK", false),
 		AutoSplitTask: config.ParseBoolEnv("PEERS_AUTO_SPLIT_TASK", false),
 	}

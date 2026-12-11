@@ -52,6 +52,12 @@ var (
 	expandChromeRe      = regexp.MustCompile(`(?i)\(ctrl\+[or]\s+to\s+expand\)\s*$`)
 	toolResultPreviewRe = regexp.MustCompile(`^\s*⎿.*$`)
 
+	// tipChromeRe matches CLI footer tip/hint chrome such as Antigravity CLI's
+	// `└ Tip: Use /diff to view uncommitted changes in your workspace.`. It
+	// requires an explicit Tip:/Hint: label so normal ASCII/box directory trees
+	// (`├─ cmd`, `└─ internal`) are preserved.
+	tipChromeRe = regexp.MustCompile(`(?i)^\s*[└⎿├│╰]\s*(?:Tip|Hint)\s*:.*$`)
+
 	col0UserPromptRe   = regexp.MustCompile(`^[>❯›]\s+\S`)
 	anyUserPromptRe    = regexp.MustCompile(`^\s*[>❯›]\s+`)
 	leadingPromptGlyph = regexp.MustCompile(`^[>❯›]\s*`)
@@ -124,6 +130,9 @@ func SanitizeLiveStatusDetail(detail string) string {
 		if looksLikeShellCommandLine(line) {
 			continue
 		}
+		if tipChromeRe.MatchString(line) {
+			continue
+		}
 		kept = append(kept, line)
 	}
 	if len(kept) == 0 {
@@ -170,6 +179,7 @@ func StripTUIFooter(s string) string {
 func stripTUIFooterLines(lines []string) []string {
 	end := len(lines)
 	sawFooterChrome := false
+	sawTipChrome := false
 	for end > 0 {
 		raw := lines[end-1]
 		plain := StripANSI(raw)
@@ -180,6 +190,20 @@ func stripTUIFooterLines(lines []string) []string {
 		}
 		if footerLineRe.MatchString(stripped) || strings.Contains(strings.ToLower(stripped), "? for shortcuts") {
 			sawFooterChrome = true
+			end--
+			continue
+		}
+		if tipChromeRe.MatchString(plain) {
+			// Antigravity CLI renders a rotating tip directly above the bottom
+			// prompt rule; it must never survive footer stripping as a fake reply.
+			sawFooterChrome = true
+			sawTipChrome = true
+			end--
+			continue
+		}
+		if sawTipChrome && spinnerChromeRe.MatchString(plain) {
+			// The live spinner line sits directly above the tip footer and is not
+			// finished assistant prose either.
 			end--
 			continue
 		}
@@ -217,6 +241,9 @@ func isChromeLine(line string) bool {
 		return false
 	}
 	if horizontalRuleRe.MatchString(stripped) || boxDrawingOnlyRe.MatchString(stripped) {
+		return true
+	}
+	if tipChromeRe.MatchString(line) {
 		return true
 	}
 	if hcSystemNoiseRe.MatchString(line) {
@@ -929,6 +956,10 @@ func ExtractHcLiveStatus(screen string) string {
 	for _, line := range tail {
 		s := strings.TrimSpace(line)
 		if s == "" {
+			continue
+		}
+		if tipChromeRe.MatchString(line) {
+			// CLI tip/hint footers are chrome, never live activity status.
 			continue
 		}
 		switch {

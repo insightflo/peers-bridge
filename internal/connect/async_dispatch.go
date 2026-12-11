@@ -15,6 +15,7 @@ import (
 
 const (
 	DefaultAsyncAckDelay           = 15 * time.Second
+	DefaultAsyncSplitDelay         = 60 * time.Second
 	DefaultAsyncMaxConcurrentRooms = 6
 	defaultAsyncAckHTTPTimeout     = 10 * time.Second
 	defaultAsyncUpdateTaskTimeout  = 5 * time.Second
@@ -24,7 +25,26 @@ const (
 	// auto-splitting a slow human request into a task:#N room by default. It keeps
 	// one-word replies like "응" from spawning bogus task rooms on a slow turn.
 	DefaultAsyncSplitMinRunes = 12
+
+	// maxCasualQuestionRunes bounds the conversational-question guard: short
+	// questions without an action keyword are chat, not task-board work items.
+	maxCasualQuestionRunes = 80
 )
+
+// autoSplitWorkKeywords lists explicit work/action markers that make a short
+// question eligible for auto-split (e.g. "이 버그 수정해줄 수 있어?").
+var autoSplitWorkKeywords = []string{
+	"구현", "수정", "고쳐", "배포", "만들어", "적용", "리팩", "빌드", "작성",
+	"분석", "조사", "정리", "삭제", "추가",
+	"implement", "fix", "deploy", "build", "create", "refactor", "write",
+	"analyze", "investigate",
+}
+
+// autoSplitChromeGlyphs are terminal chrome/activity glyphs that must never be
+// mistaken for a human work request.
+var autoSplitChromeGlyphs = []string{
+	"└", "⎿", "⢿", "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏",
+}
 
 // AsyncReceptionConfig configures AsyncDispatcher behavior.
 // A zero-value config has Enabled=false, preserving 100% synchronous backwards compatibility.
@@ -33,6 +53,10 @@ type AsyncReceptionConfig struct {
 	Enabled bool
 	// AckDelay is how long a turn may run before sending an instant ack (default 15s).
 	AckDelay time.Duration
+	// SplitDelay is how long a turn may run before auto-splitting it into a task:#N
+	// room (default 60s). When zero it inherits an explicitly set AckDelay for
+	// backward compatibility, otherwise DefaultAsyncSplitDelay applies.
+	SplitDelay time.Duration
 	// SilentAck keeps asynchronous dispatch (per-room FIFO, cross-room parallel,
 	// live activity updates) but suppresses the instant "⏳ 접수했습니다" chat ack.
 	SilentAck bool
@@ -116,7 +140,10 @@ type AsyncDispatcher struct {
 	cfg      AsyncReceptionConfig
 	activity *ActivityStreamer
 	ackDelay time.Duration
-	sem      chan struct{}
+	// splitDelay is deliberately decoupled from ackDelay so a short ack never
+	// implies an aggressive task-board split on casual conversational turns.
+	splitDelay time.Duration
+	sem        chan struct{}
 
 	mu            sync.Mutex
 	queues        map[string]*asyncRoomQueue
@@ -135,6 +162,16 @@ func NewAsyncDispatcher(inner Handler, cfg AsyncReceptionConfig) *AsyncDispatche
 	if ackDelay <= 0 {
 		ackDelay = DefaultAsyncAckDelay
 	}
+	splitDelay := cfg.SplitDelay
+	if splitDelay <= 0 {
+		// Backward compatibility: an explicit AckDelay (including --async-ack-delay)
+		// keeps driving the split timer unless SplitDelay is set explicitly.
+		if cfg.AckDelay > 0 {
+			splitDelay = cfg.AckDelay
+		} else {
+			splitDelay = DefaultAsyncSplitDelay
+		}
+	}
 	maxConc := cfg.MaxConcurrentRooms
 	if maxConc <= 0 {
 		maxConc = DefaultAsyncMaxConcurrentRooms
@@ -147,6 +184,7 @@ func NewAsyncDispatcher(inner Handler, cfg AsyncReceptionConfig) *AsyncDispatche
 		cfg:           cfg,
 		activity:      cfg.Activity,
 		ackDelay:      ackDelay,
+		splitDelay:    splitDelay,
 		sem:           make(chan struct{}, maxConc),
 		queues:        make(map[string]*asyncRoomQueue),
 		inflight:      make(map[int64]bool),
@@ -325,28 +363,73 @@ func (d *AsyncDispatcher) executeTurn(item asyncQueuedItem) {
 	if d.cfg.Hub != nil && (!d.cfg.SilentAck || d.shouldAutoSplit(m, responderID)) && isHumanAsyncMessage(m, responderID) {
 		go func() {
 			defer close(ackDoneCh)
-			timer := time.NewTimer(d.ackDelay)
-			defer timer.Stop()
-			select {
-			case <-doneCh:
-				return
-			case <-turnCtx.Done():
-				return
-			case <-timer.C:
+			// wait sleeps for dur and reports whether the turn already ended.
+			wait := func(dur time.Duration) bool {
+				if dur <= 0 {
+					return false
+				}
+				timer := time.NewTimer(dur)
+				defer timer.Stop()
+				select {
+				case <-doneCh:
+					return true
+				case <-turnCtx.Done():
+					return true
+				case <-timer.C:
+					return false
+				}
 			}
-			select {
-			case <-doneCh:
-				return
-			case <-turnCtx.Done():
-				return
-			default:
+			// stillRunning re-checks the turn after a timer fires, before any ack
+			// or split is attempted, so a fast turn never posts stale chrome.
+			stillRunning := func() bool {
+				select {
+				case <-doneCh:
+					return false
+				case <-turnCtx.Done():
+					return false
+				default:
+					return true
+				}
 			}
-			tid, trid := d.sendSlowAckOrSplit(turnCtx, ackState, m, room, responderID)
-			if tid > 0 {
+			// recordSplit publishes the split task/room to executeTurn under splitMu.
+			recordSplit := func(tid int64, trid string) {
+				if tid <= 0 {
+					return
+				}
 				splitMu.Lock()
 				splitTaskID = tid
 				splitRoomID = trid
 				splitMu.Unlock()
+			}
+			autoSplit := d.shouldAutoSplit(m, responderID)
+
+			switch {
+			case autoSplit && d.cfg.SilentAck:
+				// Silent operators keep zero chat noise: wait the (longer) split delay,
+				// then split quietly.
+				if wait(d.splitDelay) || !stillRunning() {
+					return
+				}
+				tid, trid := d.sendSlowAckOrSplit(turnCtx, ackState, m, room, responderID)
+				recordSplit(tid, trid)
+			case autoSplit && d.splitDelay > d.ackDelay:
+				// Acknowledge quickly, then split later only if the turn is still running.
+				if wait(d.ackDelay) || !stillRunning() {
+					return
+				}
+				d.sendPlainAck(turnCtx, ackState, responderID, m, room)
+				if wait(d.splitDelay-d.ackDelay) || !stillRunning() {
+					return
+				}
+				tid, trid := d.splitAutoTask(turnCtx, ackState, m, room, responderID)
+				recordSplit(tid, trid)
+			default:
+				// Split (when enabled) and/or plain ack share the single ack delay.
+				if wait(d.ackDelay) || !stillRunning() {
+					return
+				}
+				tid, trid := d.sendSlowAckOrSplit(turnCtx, ackState, m, room, responderID)
+				recordSplit(tid, trid)
 			}
 		}()
 	} else {
@@ -426,54 +509,72 @@ func (d *AsyncDispatcher) shouldAutoSplit(m hub.Message, responderID string) boo
 	if d.cfg.SplitMinRunes > 0 && utf8.RuneCountInString(strings.TrimSpace(m.Text)) < d.cfg.SplitMinRunes {
 		return false
 	}
+	// Short conversational questions and terminal chrome echoes are chat, not
+	// task-board work items; never spawn a task:#N room for them.
+	if looksLikeCasualQuestion(m.Text) {
+		return false
+	}
 	return true
 }
 
-func (d *AsyncDispatcher) sendSlowAckOrSplit(ctx context.Context, ackState *AsyncAckState, m hub.Message, room, responderID string) (int64, string) {
-	ackCtx, cancel := context.WithTimeout(ctx, defaultAsyncAckHTTPTimeout)
-	defer cancel()
+// looksLikeCasualQuestion reports whether a message is a short conversational
+// question or terminal chrome echo that must never auto-split into a task room.
+// Real action requests ("허더 버그 수정해줄 수 있어?") stay eligible because they
+// carry an explicit work/action keyword.
+func looksLikeCasualQuestion(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return false
+	}
 
-	if d.shouldAutoSplit(m, responderID) {
-		sourceRoom := strings.TrimSpace(m.RoomID)
-		notifyBots := false
-		postSourceNotice := true
-		var assignees []string
-		if responderID != "" {
-			assignees = []string{responderID}
+	if first := firstMeaningfulLine(trimmed); first != "" {
+		for _, glyph := range autoSplitChromeGlyphs {
+			if strings.HasPrefix(first, glyph) {
+				return true
+			}
 		}
-		res, err := d.cfg.Hub.SplitTaskFromRoom(ackCtx, hub.SplitTaskFromRoomRequest{
-			SourceRoomID:         sourceRoom,
-			Title:                autoSplitTaskTitle(m.Text),
-			Assignees:            assignees,
-			ContextMode:          "from_message",
-			AnchorMessageID:      m.ID,
-			NotifyBots:           &notifyBots,
-			SkipRequesterTrigger: true,
-			PostSourceNotice:     &postSourceNotice,
-			FromID:               responderID,
-		})
-		if err == nil && res.Task.ID > 0 {
-			taskID := res.Task.ID
-			taskRoomID := strings.TrimSpace(res.Room.ID)
-			if taskRoomID == "" {
-				taskRoomID = fmt.Sprintf("task:%d", taskID)
-			}
-			if d.activity != nil && responderID != "" {
-				d.activity.Update(responderID, fmt.Sprintf("업무 #%d 처리 중", taskID))
-			}
+	}
+
+	isQuestion := strings.HasSuffix(trimmed, "?") || strings.HasSuffix(trimmed, "？")
+	if !isQuestion || utf8.RuneCountInString(trimmed) >= maxCasualQuestionRunes {
+		return false
+	}
+	lower := strings.ToLower(trimmed)
+	for _, kw := range autoSplitWorkKeywords {
+		if strings.Contains(lower, kw) {
+			return false
+		}
+	}
+	return true
+}
+
+// firstMeaningfulLine returns the first non-empty line that is not a room header
+// prefix, trimmed of surrounding whitespace.
+func firstMeaningfulLine(text string) string {
+	for _, rawLine := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "[Room:") || strings.HasPrefix(line, "[ROOM ") {
+			continue
+		}
+		return line
+	}
+	return ""
+}
+
+func (d *AsyncDispatcher) sendSlowAckOrSplit(ctx context.Context, ackState *AsyncAckState, m hub.Message, room, responderID string) (int64, string) {
+	if d.shouldAutoSplit(m, responderID) {
+		taskID, taskRoomID := d.splitAutoTask(ctx, ackState, m, room, responderID)
+		if taskID > 0 {
 			if !d.cfg.SilentAck {
+				ackCtx, cancel := context.WithTimeout(ctx, defaultAsyncAckHTTPTimeout)
+				defer cancel()
 				ackText := fmt.Sprintf("⏳ 접수했습니다 — 업무 #%d로 분리해 백그라운드에서 진행 중입니다. 다른 지시도 바로 주셔도 됩니다.", taskID)
 				d.sendAckMessage(ackCtx, ackState, responderID, m, room, ackText)
-			} else if ackState != nil {
-				// The split itself already surfaced the task (source notice card, task board,
-				// live activity badge), so stay silent in chat while still signalling the
-				// handler that this long turn was acknowledged to avoid a duplicate ⏳ notice.
-				ackState.MarkSent()
 			}
 			return taskID, taskRoomID
-		}
-		if err != nil {
-			d.logf("async_dispatch: SplitTaskFromRoom failed for room %s (falling back to plain ack): %v", room, err)
 		}
 	}
 
@@ -483,9 +584,67 @@ func (d *AsyncDispatcher) sendSlowAckOrSplit(ctx context.Context, ackState *Asyn
 		return 0, ""
 	}
 
+	d.sendPlainAck(ctx, ackState, responderID, m, room)
+	return 0, ""
+}
+
+// sendPlainAck posts the generic ⏳ instant ack for a slow turn.
+func (d *AsyncDispatcher) sendPlainAck(ctx context.Context, ackState *AsyncAckState, responderID string, m hub.Message, room string) {
+	ackCtx, cancel := context.WithTimeout(ctx, defaultAsyncAckHTTPTimeout)
+	defer cancel()
 	plainAck := "⏳ 접수했습니다 — 백그라운드에서 진행 중입니다. 완료되는 대로 바로 보고드리겠습니다."
 	d.sendAckMessage(ackCtx, ackState, responderID, m, room, plainAck)
-	return 0, ""
+}
+
+// splitAutoTask performs only the task-board split (no chat message) and returns
+// the new task and room IDs, or (0, "") when the split did not happen.
+func (d *AsyncDispatcher) splitAutoTask(ctx context.Context, ackState *AsyncAckState, m hub.Message, room, responderID string) (int64, string) {
+	if !d.shouldAutoSplit(m, responderID) {
+		return 0, ""
+	}
+	ackCtx, cancel := context.WithTimeout(ctx, defaultAsyncAckHTTPTimeout)
+	defer cancel()
+
+	sourceRoom := strings.TrimSpace(m.RoomID)
+	notifyBots := false
+	postSourceNotice := true
+	var assignees []string
+	if responderID != "" {
+		assignees = []string{responderID}
+	}
+	res, err := d.cfg.Hub.SplitTaskFromRoom(ackCtx, hub.SplitTaskFromRoomRequest{
+		SourceRoomID:         sourceRoom,
+		Title:                autoSplitTaskTitle(m.Text),
+		Assignees:            assignees,
+		ContextMode:          "from_message",
+		AnchorMessageID:      m.ID,
+		NotifyBots:           &notifyBots,
+		SkipRequesterTrigger: true,
+		PostSourceNotice:     &postSourceNotice,
+		FromID:               responderID,
+	})
+	if err != nil {
+		d.logf("async_dispatch: SplitTaskFromRoom failed for room %s (falling back to plain ack): %v", room, err)
+		return 0, ""
+	}
+	if res.Task.ID <= 0 {
+		return 0, ""
+	}
+	taskID := res.Task.ID
+	taskRoomID := strings.TrimSpace(res.Room.ID)
+	if taskRoomID == "" {
+		taskRoomID = fmt.Sprintf("task:%d", taskID)
+	}
+	if d.activity != nil && responderID != "" {
+		d.activity.Update(responderID, fmt.Sprintf("업무 #%d 처리 중", taskID))
+	}
+	if d.cfg.SilentAck && ackState != nil {
+		// The split itself already surfaced the task (source notice card, task board,
+		// live activity badge), so stay silent in chat while still signalling the
+		// handler that this long turn was acknowledged to avoid a duplicate ⏳ notice.
+		ackState.MarkSent()
+	}
+	return taskID, taskRoomID
 }
 
 func (d *AsyncDispatcher) sendAckMessage(ctx context.Context, ackState *AsyncAckState, responderID string, m hub.Message, room, text string) {
