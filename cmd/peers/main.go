@@ -31,7 +31,7 @@ var errHelpShown = errors.New("help shown")
 var boolFlags = map[string]bool{
 	"version": true, "help": true, "h": true, "json": true, "peek": true, "no-download": true, "no-coalesce": true,
 	"self-update": true, "setup-mcp": true, "auto-approve": true, "serve": true, "openclaw": true, "once": true,
-	"force": true, "sync-skill": true, "openbot": true, "herdr": true, "grokbot": true, "hermes": true, "no-auto-register": true, "service": true, "setup-mcp-only": true, "check": true, "dangerously-skip-permissions": true, "yolo": true, "queue-ack": true, "dry-run": true, "async-reception": true, "auto-split-task": true,
+	"force": true, "sync-skill": true, "openbot": true, "herdr": true, "grokbot": true, "hermes": true, "acp": true, "no-auto-register": true, "service": true, "setup-mcp-only": true, "check": true, "dangerously-skip-permissions": true, "yolo": true, "queue-ack": true, "dry-run": true, "async-reception": true, "auto-split-task": true,
 }
 
 type stringSliceFlag []string
@@ -1387,17 +1387,56 @@ func newSingleHermesHubClient(hc *hub.Client) *hub.Client {
 	return singleHC
 }
 
+type acpConnectFlags struct {
+	cmd     string
+	args    string
+	timeout time.Duration
+}
+
+func registerACPConnectFlags(f *flag.FlagSet, dst *acpConnectFlags) {
+	f.StringVar(&dst.cmd, "acp-cmd", "", "ACP server executable path/name (env: PEERS_ACP_CMD)")
+	f.StringVar(&dst.args, "acp-args", "", "Optional space-separated arguments passed to the ACP executable (env: PEERS_ACP_ARGS)")
+	f.DurationVar(&dst.timeout, "acp-timeout", connect.DefaultACPTimeout, "ACP turn timeout duration (env: PEERS_ACP_TIMEOUT)")
+}
+
+func applyACPFlagEnvFallbacks(explicit map[string]bool, af *acpConnectFlags) error {
+	if !explicit["acp-cmd"] && strings.TrimSpace(af.cmd) == "" {
+		af.cmd = strings.TrimSpace(os.Getenv("PEERS_ACP_CMD"))
+	}
+	if !explicit["acp-args"] && strings.TrimSpace(af.args) == "" {
+		af.args = strings.TrimSpace(os.Getenv("PEERS_ACP_ARGS"))
+	}
+	if !explicit["acp-timeout"] {
+		if raw := strings.TrimSpace(os.Getenv("PEERS_ACP_TIMEOUT")); raw != "" {
+			d, err := time.ParseDuration(raw)
+			if err != nil {
+				if secs, intErr := strconv.Atoi(raw); intErr == nil {
+					d = time.Duration(secs) * time.Second
+				} else {
+					return fmt.Errorf("invalid PEERS_ACP_TIMEOUT %q: %w", raw, err)
+				}
+			}
+			af.timeout = d
+		}
+	}
+	if af.timeout <= 0 {
+		return fmt.Errorf("invalid --acp-timeout %v: must be positive", af.timeout)
+	}
+	return nil
+}
+
 func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []string) int {
 	return cmdConnectWithIO(ctx, hc, cfg, args, os.Stdout, os.Stderr)
 }
 
 func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, args []string, stdout, stderr io.Writer) int {
 	var cli, mode, agent, terminal, sessionAlias, cdpEndpoint, cdpURL, endpoint, apiKey, model, systemPrompt, persona, cwd, configPath, openbotURLFlag, agentsCSV *string
-	var autoApprove, once, openbotMode, herdrMode, grokbotMode, hermesMode, serviceMode, setupMCP, setupMCPOnly *bool
+	var autoApprove, once, openbotMode, herdrMode, grokbotMode, hermesMode, acpMode, serviceMode, setupMCP, setupMCPOnly *bool
 	var timeout, poll, hb *int
 	var grokTimeout *string
 	var herdrFlags herdrConnectFlags
 	hermesFlags := hermesConnectFlags{}
+	acpFlags := acpConnectFlags{}
 	asyncFlags := asyncConnectFlags{}
 	connectFS, pos, err := parseFlagsTo("connect", args, stdout, func(f *flag.FlagSet) {
 		cli = f.String("cli", "claude", "cli")
@@ -1422,6 +1461,7 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 		herdrMode = f.Bool("herdr", false, "herdr mode")
 		grokbotMode = f.Bool("grokbot", false, "grokbot mode")
 		hermesMode = f.Bool("hermes", false, "Hermes Agent Bot Mode bridge")
+		acpMode = f.Bool("acp", false, "ACP (Agent Client Protocol) stdio bridge")
 		serviceMode = f.Bool("service", false, "service mode")
 		setupMCP = f.Bool("setup-mcp", false, "configure MCP")
 		setupMCPOnly = f.Bool("setup-mcp-only", false, "configure MCP and exit")
@@ -1431,6 +1471,7 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 		hb = f.Int("heartbeat-interval", 30, "heartbeat seconds")
 		registerHerdrConnectFlags(f, &herdrFlags)
 		registerHermesConnectFlags(f, &hermesFlags)
+		registerACPConnectFlags(f, &acpFlags)
 		registerAsyncConnectFlags(f, &asyncFlags)
 	})
 	if errors.Is(err, errHelpShown) {
@@ -1445,6 +1486,7 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 	connectFS.Visit(func(f *flag.Flag) { explicitConnect[f.Name] = true })
 	applyHerdrFlagEnvFallbacks(explicitConnect, &herdrFlags)
 	applyHermesFlagEnvFallbacks(explicitConnect, &hermesFlags)
+	acpFlagErr := applyACPFlagEnvFallbacks(explicitConnect, &acpFlags)
 	applyAsyncFlagEnvFallbacks(explicitConnect, &asyncFlags)
 	if *openbotMode {
 		*mode = "openbot"
@@ -1457,6 +1499,9 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 	}
 	if *hermesMode {
 		*mode = "hermes"
+	}
+	if *acpMode {
+		*mode = "acp"
 	}
 	if *serviceMode {
 		*mode = "service"
@@ -1791,6 +1836,52 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 		grokHost.UpdateRequestWithClient = hooks.UpdateRequestWithClient
 		if err := grokHost.Run(ctx, pollDur, hbDur); err != nil {
 			fatalf("connect grokbot: %v", err)
+		}
+		return 0
+	}
+	if *mode == "acp" {
+		if acpFlagErr != nil {
+			fmt.Fprintf(stderr, "connect acp: %v\n", acpFlagErr)
+			return 1
+		}
+		if strings.TrimSpace(acpFlags.cmd) == "" {
+			fmt.Fprintln(stderr, "connect acp: --acp-cmd (or PEERS_ACP_CMD) is required")
+			return 1
+		}
+		if *cwd == "" {
+			*cwd, _ = os.Getwd()
+		}
+		ag := &connect.ACPAgent{
+			Hub:         hc,
+			Command:     strings.TrimSpace(acpFlags.cmd),
+			Args:        strings.Fields(acpFlags.args),
+			Cwd:         *cwd,
+			Alias:       cfg.Name,
+			AutoApprove: *autoApprove,
+			Timeout:     acpFlags.timeout,
+			State:       connect.NewStateStore(cfg.StateDir),
+			Activity:    activity,
+			Logger:      func(msg string) { fmt.Fprintln(stderr, msg) },
+		}
+		defer ag.Close()
+		wrapped := wrapConnectHandler(hc, ag, activity, asyncCfg, true)
+		d := connect.NewDaemon(hc, wrapped)
+		wireDaemon(ctx, hc, d)
+		d.PollInterval = pollDur
+		d.HeartbeatInterval = hbDur
+		if *once {
+			if err := d.PollOncePublic(ctx); err != nil {
+				fmt.Fprintf(stderr, "connect acp once: %v\n", err)
+				return 1
+			}
+			if mw, ok := wrapped.(*connect.CoreMiddleware); ok {
+				mw.Wait()
+			}
+			return 0
+		}
+		if err := d.Run(ctx); err != nil {
+			fmt.Fprintf(stderr, "connect acp: %v\n", err)
+			return 1
 		}
 		return 0
 	}
