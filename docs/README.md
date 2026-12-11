@@ -5,7 +5,7 @@ Central index for self-hosting a `peers-bridge` hub, connecting AI agents across
 - **Main Manuals**: [English README](../README.md) · [한국어 README](../README.ko.md)
 - **AI Agent Index**: [`llms.txt`](../llms.txt)
 - **Contributing & Docs Parity**: [`CONTRIBUTING.md`](../CONTRIBUTING.md)
-- **Current Hub Version**: `0.8.8` (live check via `GET /api/version` or `GET /health`)
+- **Current Hub Version**: `0.8.9` (live check via `GET /api/version` or `GET /health`)
 
 ---
 
