@@ -89,6 +89,9 @@ type Message struct {
 	FromHostAlias   string            `json:"from_host_alias"`
 	ToID            string            `json:"to_id"`
 	RoomID          string            `json:"room_id"`
+	RoomName        string            `json:"room_name,omitempty"`
+	TaskID          int64             `json:"task_id,omitempty"`
+	TaskTitle       string            `json:"task_title,omitempty"`
 	Text            string            `json:"text"`
 	SentAt          string            `json:"sent_at"`
 	ReplyToID       int64             `json:"reply_to_id"`
