@@ -278,6 +278,47 @@ void main() {
     );
 
     testWidgets(
+      'nested AppSheetSafeArea consumes bottom viewInsets exactly once (300dp, not 600dp)',
+      (tester) async {
+        const screenSize = Size(412, 915);
+        tester.view.physicalSize = screenSize;
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(
+              size: screenSize,
+              viewPadding: EdgeInsets.only(bottom: 48),
+              viewInsets: EdgeInsets.only(bottom: 300),
+            ),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: AppSheetSafeArea(
+                  child: AppSheetSafeArea(
+                    child: Container(
+                      key: const ValueKey('nested-sheet-bottom-cta'),
+                      height: 48,
+                      color: Colors.teal,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final rect = tester.getRect(
+          find.byKey(const ValueKey('nested-sheet-bottom-cta')),
+        );
+        // Nested layers must still apply exact 300dp (NOT 600dp).
+        expect(screenSize.height - rect.bottom, 300.0);
+      },
+    );
+
+    testWidgets(
       '_ReplyThreadSheet renders bottom reply CTA cleanly above 48dp bottom nav bar without overflow at 360x640 @ 1.3x',
       (tester) async {
         tester.view.physicalSize = const Size(360, 640);

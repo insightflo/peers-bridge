@@ -86,6 +86,10 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
   bool _startingAuth = false;
   bool _polling = false;
 
+  /// Set when the user types into any text field so background config
+  /// refreshes never overwrite their in-progress input.
+  bool _userEditedFields = false;
+
   String? _feedback;
   bool _feedbackIsError = false;
 
@@ -138,13 +142,14 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
     _confirmBeforeAction = cfg.confirmBeforeAction;
     _autoWelcome = cfg.autoWelcome;
     _proactiveWatchdog = cfg.proactiveWatchdog;
-    _stallThresholdCtrl.text = '${cfg.stallThresholdMinutes}';
     _apiProvider = _kApiProviders.contains(cfg.provider)
         ? cfg.provider
         : 'openai';
     if (_kAuthProviders.any((p) => p.id == cfg.provider)) {
       _authProvider = cfg.provider;
     }
+    if (_userEditedFields) return;
+    _stallThresholdCtrl.text = '${cfg.stallThresholdMinutes}';
     _baseUrlCtrl.text = cfg.baseUrl;
     _modelCtrl.text = cfg.model;
     _systemPromptCtrl.text = cfg.systemPrompt;
@@ -246,7 +251,10 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
       if (next.authorized) {
         _pollTimer?.cancel();
         _pollTimer = null;
-        setState(() => _applyConfig(_controller.hubBotConfig));
+        setState(() {
+          _userEditedFields = false;
+          _applyConfig(_controller.hubBotConfig);
+        });
         _setFeedback(
           AppStrings.of(context, _controller).t(
             '인증이 완료되었습니다. AI 자율 모드로 전환되었습니다.',
@@ -291,7 +299,10 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
       if (next.authorized) {
         _pollTimer?.cancel();
         _pollTimer = null;
-        setState(() => _applyConfig(_controller.hubBotConfig));
+        setState(() {
+          _userEditedFields = false;
+          _applyConfig(_controller.hubBotConfig);
+        });
         _setFeedback(s.t('인증 코드가 확인되었습니다.', 'Authorization code accepted.'));
       } else {
         _setFeedback(
@@ -338,6 +349,7 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
       _pollTimer = null;
       setState(() {
         _flow = null;
+        _userEditedFields = false;
         _applyConfig(_controller.hubBotConfig);
       });
       _setFeedback(s.t('로그아웃했습니다.', 'Signed out.'));
@@ -392,7 +404,10 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
       }
       final cfg = await _controller.saveHubBotConfig(body);
       if (!mounted) return;
-      setState(() => _applyConfig(cfg));
+      setState(() {
+        _userEditedFields = false;
+        _applyConfig(cfg);
+      });
       _setFeedback(s.t('허브봇 설정을 저장했습니다.', 'HubBot settings saved.'));
     } catch (e) {
       if (!mounted) return;
@@ -441,6 +456,7 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
       _pollTimer = null;
       setState(() {
         _flow = null;
+        _userEditedFields = false;
         _applyConfig(cfg);
       });
       _setFeedback(
@@ -465,160 +481,207 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.92,
         ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
-          child: Column(
-            key: const ValueKey('hubbot-settings-sheet'),
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          s.t('허브봇 AI 두뇌 설정', 'HubBot AI Brain Settings'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.2,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          _controller.hubBotConfig.configured
-                              ? s.t('현재 연결됨 · 저장하면 즉시 반영됩니다', 'Connected · changes apply on save')
-                              : s.t('기본 모드(무키)로 동작 중입니다', 'Running in built-in keyless mode'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: cs.onSurface.withValues(alpha: 0.66),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    key: const ValueKey('hubbot-settings-close-btn'),
-                    tooltip: s.t('닫기', 'Close'),
-                    constraints: const BoxConstraints(
-                      minWidth: 48,
-                      minHeight: 48,
-                    ),
-                    onPressed: () => Navigator.of(context).maybePop(),
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: SegmentedButton<String>(
-                  showSelectedIcon: false,
-                  style: ButtonStyle(
-                    visualDensity: VisualDensity.compact,
-                    tapTargetSize: MaterialTapTargetSize.padded,
-                    minimumSize: WidgetStateProperty.all(
-                      const Size(48, 48),
-                    ),
-                  ),
-                  segments: [
-                    ButtonSegment<String>(
-                      value: 'subscription',
-                      label: Text(s.t('구독 인증', 'Subscription')),
-                    ),
-                    ButtonSegment<String>(
-                      value: 'api_key',
-                      label: Text(s.t('API 키', 'API Key')),
-                    ),
-                    ButtonSegment<String>(
-                      value: 'options',
-                      label: Text(s.t('운영 옵션', 'Options')),
-                    ),
-                  ],
-                  selected: {_tab},
-                  onSelectionChanged: (selection) =>
-                      setState(() => _tab = selection.first),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Flexible(
-                child: SingleChildScrollView(
-                  key: const ValueKey('hubbot-settings-scroll'),
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: switch (_tab) {
-                    'api_key' => _buildApiKeyTab(s, cs, isDark),
-                    'options' => _buildOptionsTab(s, cs),
-                    _ => _buildSubscriptionTab(s, cs, isDark),
-                  },
-                ),
-              ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isCompact = constraints.maxHeight < 360;
+            final body = switch (_tab) {
+              'api_key' => _buildApiKeyTab(s, cs, isDark),
+              'options' => _buildOptionsTab(s, cs),
+              _ => _buildSubscriptionTab(s, cs, isDark),
+            };
+            final footer = <Widget>[
               const Divider(height: 14),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  OutlinedButton.icon(
-                    key: const ValueKey('hubbot-test-btn'),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      tapTargetSize: MaterialTapTargetSize.padded,
-                    ),
-                    onPressed: _busy ? null : _test,
-                    icon: const Icon(Icons.network_check_rounded, size: 17),
-                    label: Text(s.t('연결 테스트', 'Test')),
-                  ),
-                  OutlinedButton.icon(
-                    key: const ValueKey('hubbot-reset-btn'),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      tapTargetSize: MaterialTapTargetSize.padded,
-                    ),
-                    onPressed: _busy ? null : _reset,
-                    icon: const Icon(Icons.restart_alt_rounded, size: 17),
-                    label: Text(s.t('초기화', 'Reset')),
-                  ),
-                  FilledButton.icon(
-                    key: const ValueKey('hubbot-save-btn'),
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      tapTargetSize: MaterialTapTargetSize.padded,
-                    ),
-                    onPressed: _busy ? null : _save,
-                    icon: const Icon(Icons.save_outlined, size: 17),
-                    label: Text(s.t('저장', 'Save')),
-                  ),
-                ],
-              ),
+              _buildFooterActions(s),
               if (_feedback != null && _feedback!.trim().isNotEmpty) ...[
                 const SizedBox(height: 6),
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    _feedback!,
-                    key: const ValueKey('hubbot-feedback'),
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: _feedbackIsError
-                          ? (isDark ? AppColors.rose : AppColors.roseLightText)
-                          : (isDark
-                                ? AppColors.primaryText
-                                : AppColors.emeraldLightText),
+                _buildFeedback(isDark),
+              ],
+            ];
+
+            // Compact / landscape / split-screen: the whole sheet scrolls so
+            // TextFields never collapse to 0px above the soft keyboard.
+            if (isCompact) {
+              return SingleChildScrollView(
+                key: const ValueKey('hubbot-settings-scroll'),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
+                child: Column(
+                  key: const ValueKey('hubbot-settings-sheet'),
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildHeader(s, cs),
+                    const SizedBox(height: 6),
+                    _buildTabs(s),
+                    const SizedBox(height: 8),
+                    body,
+                    ...footer,
+                  ],
+                ),
+              );
+            }
+
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
+              child: Column(
+                key: const ValueKey('hubbot-settings-sheet'),
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildHeader(s, cs),
+                  const SizedBox(height: 6),
+                  _buildTabs(s),
+                  const SizedBox(height: 8),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      key: const ValueKey('hubbot-settings-scroll'),
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: body,
                     ),
                   ),
+                  ...footer,
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader(AppStrings s, ColorScheme cs) {
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                s.t('허브봇 AI 두뇌 설정', 'HubBot AI Brain Settings'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.2,
                 ),
-              ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _controller.hubBotConfig.configured
+                    ? s.t('현재 연결됨 · 저장하면 즉시 반영됩니다', 'Connected · changes apply on save')
+                    : s.t('기본 모드(무키)로 동작 중입니다', 'Running in built-in keyless mode'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: cs.onSurface.withValues(alpha: 0.66),
+                ),
+              ),
             ],
           ),
+        ),
+        IconButton(
+          key: const ValueKey('hubbot-settings-close-btn'),
+          tooltip: s.t('닫기', 'Close'),
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: const Icon(Icons.close_rounded, size: 20),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTabs(AppStrings s) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: SegmentedButton<String>(
+        showSelectedIcon: false,
+        style: ButtonStyle(
+          visualDensity: VisualDensity.compact,
+          tapTargetSize: MaterialTapTargetSize.padded,
+          minimumSize: WidgetStateProperty.all(const Size(48, 48)),
+        ),
+        segments: [
+          ButtonSegment<String>(
+            value: 'subscription',
+            label: Text(s.t('구독 인증', 'Subscription')),
+          ),
+          ButtonSegment<String>(
+            value: 'api_key',
+            label: Text(s.t('API 키', 'API Key')),
+          ),
+          ButtonSegment<String>(
+            value: 'options',
+            label: Text(s.t('운영 옵션', 'Options')),
+          ),
+        ],
+        selected: {_tab},
+        onSelectionChanged: (selection) =>
+            setState(() => _tab = selection.first),
+      ),
+    );
+  }
+
+  Widget _buildFooterActions(AppStrings s) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        OutlinedButton.icon(
+          key: const ValueKey('hubbot-test-btn'),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            tapTargetSize: MaterialTapTargetSize.padded,
+          ),
+          onPressed: _busy ? null : _test,
+          icon: const Icon(Icons.network_check_rounded, size: 17),
+          label: Text(s.t('연결 테스트', 'Test')),
+        ),
+        OutlinedButton.icon(
+          key: const ValueKey('hubbot-reset-btn'),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            tapTargetSize: MaterialTapTargetSize.padded,
+          ),
+          onPressed: _busy ? null : _reset,
+          icon: const Icon(Icons.restart_alt_rounded, size: 17),
+          label: Text(s.t('초기화', 'Reset')),
+        ),
+        FilledButton.icon(
+          key: const ValueKey('hubbot-save-btn'),
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            tapTargetSize: MaterialTapTargetSize.padded,
+          ),
+          onPressed: _busy ? null : _save,
+          icon: const Icon(Icons.save_outlined, size: 17),
+          label: Text(s.t('저장', 'Save')),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFeedback(bool isDark) {
+    return Semantics(
+      liveRegion: true,
+      child: Text(
+        _feedback!,
+        key: const ValueKey('hubbot-feedback'),
+        maxLines: 3,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: _feedbackIsError
+              ? (isDark ? AppColors.rose : AppColors.roseLightText)
+              : (isDark
+                    ? AppColors.primaryText
+                    : AppColors.emeraldLightText),
         ),
       ),
     );
@@ -707,6 +770,8 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
                   obscureText: true,
                   autocorrect: false,
                   enableSuggestions: false,
+                  scrollPadding: const EdgeInsets.only(bottom: 72),
+                  onChanged: (_) => _userEditedFields = true,
                   decoration: InputDecoration(
                     labelText: s.t('OAuth 액세스 토큰', 'OAuth access token'),
                     hintText: _controller.hubBotConfig.oauthTokenHint
@@ -726,6 +791,8 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
                   controller: _oauthRefreshUrlCtrl,
                   enabled: !_busy,
                   keyboardType: TextInputType.url,
+                  scrollPadding: const EdgeInsets.only(bottom: 72),
+                  onChanged: (_) => _userEditedFields = true,
                   decoration: InputDecoration(
                     labelText: s.t(
                       'OAuth 갱신 주소 (선택)',
@@ -741,6 +808,8 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
                   controller: _baseUrlCtrl,
                   enabled: !_busy,
                   keyboardType: TextInputType.url,
+                  scrollPadding: const EdgeInsets.only(bottom: 72),
+                  onChanged: (_) => _userEditedFields = true,
                   decoration: InputDecoration(
                     labelText: s.t('Base URL (선택)', 'Base URL (optional)'),
                     hintText: 'https://api.openai.com/v1',
@@ -752,6 +821,8 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
                   key: const ValueKey('hubbot-oauth-model-field'),
                   controller: _modelCtrl,
                   enabled: !_busy,
+                  scrollPadding: const EdgeInsets.only(bottom: 72),
+                  onChanged: (_) => _userEditedFields = true,
                   decoration: InputDecoration(
                     labelText: s.t('모델', 'Model'),
                     hintText: 'gpt-5.2',
@@ -944,6 +1015,7 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
                     controller: _codeCtrl,
                     enabled: !_busy,
                     textInputAction: TextInputAction.done,
+                    scrollPadding: const EdgeInsets.only(bottom: 72),
                     onSubmitted: (_) => _submitCode(),
                     decoration: InputDecoration(
                       labelText: s.t('인증 코드 붙여넣기', 'Paste authorization code'),
@@ -1079,6 +1151,8 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
           controller: _baseUrlCtrl,
           enabled: !_busy,
           keyboardType: TextInputType.url,
+          scrollPadding: const EdgeInsets.only(bottom: 72),
+          onChanged: (_) => _userEditedFields = true,
           decoration: InputDecoration(
             labelText: s.t('Base URL (선택)', 'Base URL (optional)'),
             hintText: 'https://api.openai.com/v1',
@@ -1090,6 +1164,8 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
           key: const ValueKey('hubbot-model-field'),
           controller: _modelCtrl,
           enabled: !_busy,
+          scrollPadding: const EdgeInsets.only(bottom: 72),
+          onChanged: (_) => _userEditedFields = true,
           decoration: InputDecoration(
             labelText: s.t('모델', 'Model'),
             hintText: 'gpt-5.2',
@@ -1104,6 +1180,8 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
           obscureText: true,
           autocorrect: false,
           enableSuggestions: false,
+          scrollPadding: const EdgeInsets.only(bottom: 72),
+          onChanged: (_) => _userEditedFields = true,
           decoration: InputDecoration(
             labelText: s.t('API 키', 'API key'),
             hintText: _controller.hubBotConfig.apiKeyHint.trim().isNotEmpty
@@ -1198,6 +1276,8 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
           controller: _stallThresholdCtrl,
           enabled: !_busy,
           keyboardType: TextInputType.number,
+          scrollPadding: const EdgeInsets.only(bottom: 72),
+          onChanged: (_) => _userEditedFields = true,
           decoration: InputDecoration(
             labelText: s.t('멈춤 감지 기준 (분)', 'Stall threshold (minutes)'),
             hintText: '15',
@@ -1215,6 +1295,8 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
           enabled: !_busy,
           minLines: 3,
           maxLines: 6,
+          scrollPadding: const EdgeInsets.only(bottom: 72),
+          onChanged: (_) => _userEditedFields = true,
           decoration: InputDecoration(
             labelText: s.t('사용자 지정 시스템 지시', 'Custom system instruction'),
             hintText: s.t(

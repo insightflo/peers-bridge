@@ -15,6 +15,13 @@ import 'package:flutter/material.dart';
 ///   so `SafeArea(top: false)` adds `0` and the outer [Padding] adds exact
 ///   `300` (zero double-padding).
 ///
+/// Bottom `viewInsets` are consumed via
+/// `MediaQuery.removeViewInsets(removeBottom: true)` before [SafeArea] runs, so
+/// nested [AppSheetSafeArea] widgets (or any inner `viewInsets.bottom` reader)
+/// never see the keyboard inset a second time. Nested usage is therefore
+/// strictly idempotent: opening the keyboard applies exact 1× padding with zero
+/// double-padding, no matter how many [AppSheetSafeArea] layers wrap the sheet.
+///
 /// Contract: wrapped sheets MUST NOT add their own inner
 /// `MediaQuery.viewInsetsOf(context).bottom` padding.
 /// For [DraggableScrollableSheet], place [AppSheetSafeArea] INSIDE the
@@ -38,7 +45,11 @@ class AppSheetSafeArea extends StatelessWidget {
         : Padding(padding: padding, child: child);
     return Padding(
       padding: EdgeInsets.only(bottom: keyboardInset),
-      child: SafeArea(top: false, child: content),
+      child: MediaQuery.removeViewInsets(
+        context: context,
+        removeBottom: true,
+        child: SafeArea(top: false, child: content),
+      ),
     );
   }
 }
