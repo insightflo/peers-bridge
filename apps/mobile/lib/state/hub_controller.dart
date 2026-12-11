@@ -759,6 +759,13 @@ class HubController extends ChangeNotifier {
   List<PeerInfo> roomMembers(String roomId) {
     final normalized = normalizeRoomId(roomId);
     if (normalized == 'all') return botPeers;
+    if (normalized == 'direct:hubbot' ||
+        (_hubbot?.roomId.trim() == normalized && normalized.isNotEmpty)) {
+      final hb = _hubbot;
+      return hb != null
+          ? [hb.toVirtualPeerInfo()]
+          : const <PeerInfo>[];
+    }
     if (normalized.startsWith('direct:')) {
       final p = peerById(normalized.substring(7));
       return p != null ? [p] : const [];
@@ -984,6 +991,32 @@ class HubController extends ChangeNotifier {
   /// matching `dashboard.html`'s `roomTypingPeers()` with strict completion
   /// guards so finished bots never linger as "typing".
   List<TypingPeerStatus> typingPeersForRoom(String roomId, {DateTime? now}) {
+    final normalized = normalizeRoomId(roomId);
+    final hb = _hubbot;
+    final isHubBotRoom =
+        normalized == 'direct:hubbot' ||
+        (normalized.isNotEmpty && hb?.roomId.trim() == normalized);
+    if (isHubBotRoom) {
+      // HubBot is virtual (never in `_peers`), so emit exactly one status and
+      // never fall through to the generic peer loop.
+      if (hb == null || !hb.isWorking) return const [];
+      final ms = hb.activityUpdatedAt;
+      final since = ms == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true).toLocal();
+      final detail = hb.activityDetail.trim();
+      return [
+        TypingPeerStatus(
+          peer: hb.toVirtualPeerInfo(),
+          name: hb.label,
+          phase: 'working',
+          label: detail.isNotEmpty
+              ? detail
+              : strings.t('입력 중…', 'Typing…'),
+          since: since,
+        ),
+      ];
+    }
     final members = roomMembers(roomId);
     if (members.isEmpty) return const [];
     final currentNow = now ?? DateTime.now();

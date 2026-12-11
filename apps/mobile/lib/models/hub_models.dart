@@ -1599,6 +1599,7 @@ class HubBotInfo {
     this.roomId = 'direct:hubbot',
     this.activity = 'idle',
     this.activityDetail = '',
+    this.activityUpdatedAt,
     this.summary = '',
     this.mode = 'builtin_stage1',
     this.provider = '',
@@ -1631,6 +1632,12 @@ class HubBotInfo {
   final String roomId;
   final String activity;
   final String activityDetail;
+
+  /// Epoch millis of the last activity transition, or `null` on older hubs.
+  ///
+  /// Backends emit `activity_updated_at` as an epoch-ms int; ISO-8601 strings
+  /// from sloppy hubs are still accepted defensively.
+  final int? activityUpdatedAt;
   final String summary;
   final String mode;
   final String provider;
@@ -1684,6 +1691,26 @@ class HubBotInfo {
 
   bool get hasPendingAction => pendingAction?.isEmpty == false;
 
+  /// Virtual [PeerInfo] used by rooms/typing surfaces so HubBot participates
+  /// in the same live activity pipeline without joining the raw peer list.
+  PeerInfo toVirtualPeerInfo() {
+    final ms = activityUpdatedAt;
+    final iso = ms == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true)
+              .toIso8601String();
+    return PeerInfo(
+      id: 'hubbot',
+      kind: 'hubbot',
+      displayName: displayName,
+      status: 'online',
+      activity: activity,
+      activityDetail: activityDetail,
+      activityUpdatedAt: iso,
+      summary: summary,
+    );
+  }
+
   factory HubBotInfo.fromJson(Map<String, dynamic> json) {
     final rawPending = json['pending_action'];
     final rawLast = json['last_message'];
@@ -1698,6 +1725,7 @@ class HubBotInfo {
       roomId: _stringOrNull(json['room_id']) ?? 'direct:hubbot',
       activity: _stringOrNull(json['activity']) ?? 'idle',
       activityDetail: _stringOrNull(json['activity_detail']) ?? '',
+      activityUpdatedAt: _epochOrNull(json['activity_updated_at']),
       summary: _stringOrNull(json['summary']) ?? '',
       mode: _stringOrNull(json['mode']) ?? 'builtin_stage1',
       provider: _stringOrNull(json['provider']) ?? '',

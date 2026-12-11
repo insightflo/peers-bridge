@@ -7010,12 +7010,20 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ? s.t('AI 자율', 'AI Autonomous')
           : s.t('기본 운영 모드', 'Built-in mode');
       final model = hubbot?.model.trim() ?? '';
-      subtitleText = hubbot != null && hubbot.isAutonomous && model.isNotEmpty
+      final base = hubbot != null && hubbot.isAutonomous && model.isNotEmpty
           ? '$modeLabel · $model'
           : modeLabel;
-      subtitleColor = hubbot?.isAutonomous == true
-          ? (isDark ? AppColors.teal : const Color(0xFF0F766E))
-          : cs.onSurface.withValues(alpha: mutedTextAlpha);
+      if (hubbot?.isWorking == true) {
+        final detail = hubbot!.activityDetail.trim();
+        subtitleText =
+            '$base · ${s.t('입력 중…', 'Typing…')}${detail.isNotEmpty ? ' · $detail' : ''}';
+        subtitleColor = isDark ? AppColors.cyan : const Color(0xFF075985);
+      } else {
+        subtitleText = base;
+        subtitleColor = hubbot?.isAutonomous == true
+            ? (isDark ? AppColors.teal : const Color(0xFF0F766E))
+            : cs.onSurface.withValues(alpha: mutedTextAlpha);
+      }
     } else if (directPeer != null) {
       if (directPeer.muted) {
         subtitleText = s.t('⏸ 일시정지됨', '⏸ Paused');
@@ -7298,7 +7306,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     )
                   else
                     Text(
-                      subtitleText,
+                      isHubBot && hubbot?.isWorking == true
+                          ? '${s.t('작업 중', 'Working')} · $subtitleText'
+                          : subtitleText,
+                      key: isHubBot && hubbot?.isWorking == true
+                          ? const ValueKey('chat-hubbot-working-pill')
+                          : null,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -12449,23 +12462,26 @@ class _LiveWorkStatusBarState extends State<_LiveWorkStatusBar>
                 },
               ),
               const SizedBox(width: 7),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 112),
-                child: Text(
-                  '${primary.name} ${isWaiting ? s.t('승인 대기', 'Waiting') : s.t('작업 중', 'Working')}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    height: 1.2,
-                    color: isDark
-                        ? (isWaiting
-                              ? const Color(0xFFFDE68A)
-                              : AppColors.primaryText)
-                        : (isWaiting
-                              ? const Color(0xFF92400E)
-                              : const Color(0xFF0F766E)),
+              Flexible(
+                fit: FlexFit.loose,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 112),
+                  child: Text(
+                    '${primary.name} ${isWaiting ? s.t('승인 대기', 'Waiting') : s.t('작업 중', 'Working')}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      height: 1.2,
+                      color: isDark
+                          ? (isWaiting
+                                ? const Color(0xFFFDE68A)
+                                : AppColors.primaryText)
+                          : (isWaiting
+                                ? const Color(0xFF92400E)
+                                : const Color(0xFF0F766E)),
+                    ),
                   ),
                 ),
               ),
