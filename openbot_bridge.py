@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 USER_AGENT = "peers-bridge/1.0"
-BRIDGE_VERSION = "0.8.7"
+BRIDGE_VERSION = "0.8.8"
 BRIDGE_ADAPTER = "openbot_bridge.py"
 AUTO_UPDATE_CHECK_INTERVAL_SECONDS = 600.0
 DEFAULT_ATTACHMENT_DIR = Path.home() / ".peers-bridge" / "attachments"
