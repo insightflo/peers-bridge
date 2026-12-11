@@ -96,6 +96,23 @@ export interface HubBotHost {
   sendMessageToBot(input: { bot_id: string; text: string }): Promise<HubBotActionResult> | HubBotActionResult;
   reconnectPeer(input: { bot_id: string; mode: "probe" | "restart" }): Promise<HubBotActionResult> | HubBotActionResult;
   clearUnanswered(input: { bot_id?: string | null; all?: boolean }): Promise<HubBotActionResult> | HubBotActionResult;
+  saveSharedMemory(input: {
+    title: string;
+    rule: string;
+    scope?: string;
+    tags?: string[];
+    source_bot?: string;
+  }): Promise<HubBotActionResult> | HubBotActionResult;
+  listSharedMemories(): Promise<HubBotActionResult> | HubBotActionResult;
+  deleteSharedMemory(input: { memory_id: number }): Promise<HubBotActionResult> | HubBotActionResult;
+  planMission(input: {
+    goal: string;
+    title?: string;
+    auto_plan?: boolean;
+    steps?: unknown[];
+  }): Promise<HubBotActionResult> | HubBotActionResult;
+  launchMission(input: { mission_id: number }): Promise<HubBotActionResult> | HubBotActionResult;
+  listMissions(): Promise<HubBotActionResult> | HubBotActionResult;
   loadHistory?(limit: number): HubBotHistoryMessage[];
 }
 
@@ -109,7 +126,13 @@ export type HubBotAction =
   | { type: "reassign_task"; task_id: number; bot_id: string; from_bot_id?: string | null }
   | { type: "send_message_to_bot"; bot_id: string; text: string }
   | { type: "reconnect_bot"; bot_id: string; mode: "probe" | "restart" }
-  | { type: "clear_unanswered"; bot_id?: string | null; all?: boolean };
+  | { type: "clear_unanswered"; bot_id?: string | null; all?: boolean }
+  | { type: "save_shared_memory"; title: string; rule: string; scope?: string; tags?: string[] }
+  | { type: "list_shared_memories" }
+  | { type: "delete_shared_memory"; memory_id: number }
+  | { type: "plan_mission"; goal: string; title?: string; auto_plan?: boolean; steps?: unknown[] }
+  | { type: "launch_mission"; mission_id: number; mission_title?: string; step_count?: number }
+  | { type: "list_missions" };
 
 const READ_ACTIONS = new Set([
   "get_fleet_status",
@@ -117,6 +140,8 @@ const READ_ACTIONS = new Set([
   "list_pending_approvals",
   "get_onboarding_guide",
   "recommend_bot",
+  "list_shared_memories",
+  "list_missions",
 ]);
 
 const MUTATING_ACTIONS = new Set([
@@ -125,6 +150,10 @@ const MUTATING_ACTIONS = new Set([
   "send_message_to_bot",
   "reconnect_bot",
   "clear_unanswered",
+  "save_shared_memory",
+  "delete_shared_memory",
+  "plan_mission",
+  "launch_mission",
 ]);
 
 export interface PendingHubBotAction {
@@ -168,6 +197,10 @@ export function evaluateHubBotAction(
       if (!task) return "deny";
     }
   }
+  if (action.type === "save_shared_memory" && (!action.title?.trim() || !action.rule?.trim())) return "deny";
+  if (action.type === "delete_shared_memory" && (!Number.isInteger(action.memory_id) || action.memory_id <= 0)) return "deny";
+  if (action.type === "plan_mission" && !action.goal?.trim()) return "deny";
+  if (action.type === "launch_mission" && (!Number.isInteger(action.mission_id) || action.mission_id <= 0)) return "deny";
   if (confirmBeforeAction && !confirmed) return "require_confirmation";
   return "allow";
 }
@@ -321,6 +354,65 @@ export const HUBBOT_TOOLS: readonly HubBotToolSpec[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: "save_shared_memory",
+    description: "여러 봇이 함께 따를 운영 결정/규칙을 공유 기억 카드로 저장합니다. 이후 업무 배정과 메시지에 자동 주입됩니다.",
+    parameters: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "규칙 제목 (120자 이내)" },
+        rule: { type: "string", description: "규칙 내용 (1000자 이내)" },
+        scope: { type: "string", description: "적용 범위 (선택, 기본 global)" },
+        tags: { type: "array", items: { type: "string" }, description: "태그 (선택)" },
+      },
+      required: ["title", "rule"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_shared_memories",
+    description: "저장된 공유 운영 규칙(기억 카드) 목록을 조회합니다.",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "delete_shared_memory",
+    description: "공유 기억 카드를 삭제합니다.",
+    parameters: {
+      type: "object",
+      properties: { memory_id: { type: "number", description: "기억 카드 번호" } },
+      required: ["memory_id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "plan_mission",
+    description: "큰 목표를 봇별 실행 단계로 분해해 드래프트 미션을 만듭니다. 실행은 launch_mission으로 합니다.",
+    parameters: {
+      type: "object",
+      properties: {
+        goal: { type: "string", description: "미션 목표" },
+        title: { type: "string", description: "미션 제목 (선택)" },
+        auto_plan: { type: "boolean", description: "자동 단계 분해 여부" },
+      },
+      required: ["goal"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "launch_mission",
+    description: "드래프트 미션의 대기 단계를 실제 업무로 생성해 봇에게 발송합니다.",
+    parameters: {
+      type: "object",
+      properties: { mission_id: { type: "number", description: "미션 번호" } },
+      required: ["mission_id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_missions",
+    description: "진행 중/완료된 미션 목록과 단계별 진행률을 조회합니다.",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+  },
 ];
 
 function actionFromToolCall(name: string, rawArguments: string): HubBotAction | null {
@@ -344,6 +436,23 @@ function actionFromToolCall(name: string, rawArguments: string): HubBotAction | 
     case "send_message_to_bot": return { type: "send_message_to_bot", bot_id: str("bot_id"), text: str("text") };
     case "reconnect_bot": return { type: "reconnect_bot", bot_id: str("bot_id"), mode: str("mode") === "restart" ? "restart" : "probe" };
     case "clear_unanswered": return { type: "clear_unanswered", bot_id: str("bot_id") || null, all: args.all === true };
+    case "save_shared_memory": return {
+      type: "save_shared_memory",
+      title: str("title"),
+      rule: str("rule"),
+      scope: str("scope") || undefined,
+      tags: Array.isArray(args.tags) ? args.tags.filter((tag): tag is string => typeof tag === "string") : [],
+    };
+    case "list_shared_memories": return { type: "list_shared_memories" };
+    case "delete_shared_memory": return { type: "delete_shared_memory", memory_id: num("memory_id") };
+    case "plan_mission": return {
+      type: "plan_mission",
+      goal: str("goal"),
+      title: str("title") || undefined,
+      auto_plan: args.auto_plan !== false,
+    };
+    case "launch_mission": return { type: "launch_mission", mission_id: num("mission_id") };
+    case "list_missions": return { type: "list_missions" };
     default: return null;
   }
 }
@@ -366,6 +475,13 @@ export interface HubBotSnapshotInput {
   activityDetail?: string;
   pendingAction?: { id: string; summary: string } | null;
   lastMessage?: { id: number; from_id: string; text: string; created_at: string } | null;
+  ops?: {
+    proactive_watchdog: boolean;
+    stall_threshold_minutes: number;
+    needs_you_count: number;
+    active_memories_count: number;
+    running_missions_count: number;
+  } | null;
 }
 
 export function buildHubBotSnapshot(input: HubBotSnapshotInput): Record<string, unknown> {
@@ -394,6 +510,13 @@ export function buildHubBotSnapshot(input: HubBotSnapshotInput): Record<string, 
     avatar_color: HUBBOT_AVATAR_COLOR,
     pending_action: input.pendingAction ?? null,
     last_message: input.lastMessage ?? null,
+    proactive_watchdog: input.ops?.proactive_watchdog !== false,
+    stall_threshold_minutes: typeof input.ops?.stall_threshold_minutes === "number"
+      ? input.ops.stall_threshold_minutes
+      : 15,
+    needs_you_count: Number(input.ops?.needs_you_count ?? 0) || 0,
+    active_memories_count: Number(input.ops?.active_memories_count ?? 0) || 0,
+    running_missions_count: Number(input.ops?.running_missions_count ?? 0) || 0,
   };
 }
 
@@ -750,6 +873,18 @@ export class HubBotEngine {
       lines.push(`• 내용: ${clip(action.text, 160)}`);
     } else if (action.type === "clear_unanswered") {
       lines.push(`• 범위: ${action.all ? "전체 미응답" : action.bot_id ?? "지정 봇"}`);
+    } else if (action.type === "save_shared_memory") {
+      lines.push(`• 규칙: ${clip(action.title, 100)}`);
+      lines.push(`• 내용: ${clip(action.rule, 160)}`);
+      if (action.scope) lines.push(`• 범위: ${clip(action.scope, 40)}`);
+    } else if (action.type === "delete_shared_memory") {
+      lines.push(`• 기억 카드 #${action.memory_id} 삭제`);
+    } else if (action.type === "plan_mission") {
+      lines.push(`• 목표: ${clip(action.goal, 160)}`);
+      lines.push("• 단계: 자동 분해 후 드래프트 저장");
+    } else if (action.type === "launch_mission") {
+      lines.push(`• 미션: #${action.mission_id}${action.mission_title ? ` ${clip(action.mission_title, 80)}` : ""}`);
+      if (action.step_count) lines.push(`• 단계: ${action.step_count}개를 실제 업무로 생성·발송`);
     }
     lines.push("", "이 작업을 지금 실행할까요?", "", choicesBlock([HUBBOT_CONFIRM_CHOICE, HUBBOT_CANCEL_CHOICE]));
     return lines.join("\n");
@@ -778,6 +913,12 @@ export class HubBotEngine {
       case "send_message_to_bot": return `봇 메시지 발송 → ${this.labelForId(action.bot_id)}`;
       case "reconnect_bot": return `${this.labelForId(action.bot_id)} ${action.mode === "restart" ? "재시작" : "재연결"} 요청`;
       case "clear_unanswered": return action.all ? "전체 미응답 정리" : `미응답 정리 → ${this.labelForId(action.bot_id)}`;
+      case "save_shared_memory": return `공유 규칙 저장: "${clip(action.title, 80)}"`;
+      case "delete_shared_memory": return `기억 카드 #${action.memory_id} 삭제`;
+      case "plan_mission": return `미션 계획: "${clip(action.goal, 80)}"`;
+      case "launch_mission": return `미션 #${action.mission_id} 실행`;
+      case "list_shared_memories": return "공유 규칙 목록";
+      case "list_missions": return "미션 현황";
       default: return action.type;
     }
   }
@@ -813,6 +954,29 @@ export class HubBotEngine {
         return await this.host.reconnectPeer({ bot_id: action.bot_id, mode: action.mode });
       case "clear_unanswered":
         return await this.host.clearUnanswered({ bot_id: action.bot_id ?? null, all: action.all === true });
+      case "save_shared_memory":
+        return await this.host.saveSharedMemory({
+          title: action.title,
+          rule: action.rule,
+          scope: action.scope,
+          tags: action.tags,
+          source_bot: HUBBOT_ID,
+        });
+      case "list_shared_memories":
+        return await this.host.listSharedMemories();
+      case "delete_shared_memory":
+        return await this.host.deleteSharedMemory({ memory_id: action.memory_id });
+      case "plan_mission":
+        return await this.host.planMission({
+          goal: action.goal,
+          title: action.title,
+          auto_plan: action.auto_plan !== false,
+          steps: action.steps,
+        });
+      case "launch_mission":
+        return await this.host.launchMission({ mission_id: action.mission_id });
+      case "list_missions":
+        return await this.host.listMissions();
       default:
         return { ok: false, message: "지원하지 않는 작업입니다." };
     }
@@ -948,6 +1112,96 @@ export class HubBotEngine {
     }));
   }
 
+
+  private async buildMemorySaveTurn(raw: string): Promise<HubBotTurnResult> {
+    const body = (raw ?? "").trim();
+    if (!body) {
+      return {
+        text: [
+          "저장할 규칙 내용을 함께 적어 주세요.",
+          "예: `규칙 저장: 배포 규칙 | 금요일 18시 이후에는 배포하지 않는다`",
+          "",
+          choicesBlock(["공유 규칙 보여줘", "봇 현황 보여줘", "온보딩 시작"]),
+        ].join("\n"),
+      };
+    }
+    let title = "";
+    let rule = body;
+    const lines = body.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    if (lines.length >= 2) {
+      title = lines[0];
+      rule = lines.slice(1).join(" ");
+    } else {
+      const sep = /\s+[|｜]\s+|\s+::\s+/.exec(body);
+      if (sep) {
+        title = body.slice(0, sep.index).trim();
+        rule = body.slice(sep.index + sep[0].length).trim();
+      }
+    }
+    title = clip(title || rule, 120);
+    rule = rule.slice(0, 1000);
+    if (!title || !rule) {
+      return { text: "규칙 제목과 내용을 모두 확인해 주세요." };
+    }
+    const result = await this.host.saveSharedMemory({ title, rule, source_bot: HUBBOT_ID });
+    if (!result.ok) return { text: `⚠️ ${result.message}` };
+    return {
+      text: [
+        `🧠 공유 규칙을 저장했습니다: **${clip(title, 80)}**`,
+        `• 내용: ${clip(rule, 160)}`,
+        "이후 업무 배정·메시지·미션 실행에 자동으로 함께 전달됩니다.",
+        "",
+        choicesBlock(["공유 규칙 보여줘", "봇 현황 보여줘", "유휴 봇에 업무 배분", "미션 현황"]),
+      ].join("\n"),
+    };
+  }
+
+  private async buildMissionPlanTurn(senderId: string, rawGoal: string, config: HubBotConfig): Promise<HubBotTurnResult> {
+    const goal = (rawGoal ?? "").trim();
+    if (!goal) {
+      return {
+        text: [
+          "미션 목표를 함께 적어 주세요.",
+          "예: `미션 시작: 랜딩페이지 리뉴얼`",
+          "",
+          choicesBlock(["미션 현황", "봇 현황 보여줘", "유휴 봇에 업무 배분"]),
+        ].join("\n"),
+      };
+    }
+    const planned = await this.host.planMission({ goal, auto_plan: true });
+    if (!planned.ok) return { text: `⚠️ ${planned.message}` };
+    const mission = (planned.data?.mission ?? null) as Record<string, unknown> | null;
+    const missionId = Number(mission?.id ?? 0);
+    if (!Number.isInteger(missionId) || missionId <= 0) {
+      return { text: "⚠️ 미션 계획을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요." };
+    }
+    const steps = Array.isArray(mission?.steps) ? (mission!.steps as unknown[]) : [];
+    const action: HubBotAction = {
+      type: "launch_mission",
+      mission_id: missionId,
+      mission_title: String(mission?.title ?? ""),
+      step_count: steps.length,
+    };
+    const preview = steps
+      .slice(0, 6)
+      .map((step, idx) => {
+        const row = (step ?? {}) as Record<string, unknown>;
+        const who = String(row.assignee_name ?? row.assignee_id ?? "미지정");
+        return `${idx + 1}. ${clip(String(row.title ?? ""), 70)} — ${who}`;
+      });
+    const staged = await this.runOrStage(senderId, action, config);
+    if (!staged.staged) return staged;
+    return {
+      ...staged,
+      text: [
+        `🎯 미션 드래프트 #${missionId}: **${clip(String(mission?.title ?? goal), 80)}**`,
+        ...preview,
+        "",
+        staged.text,
+      ].join("\n"),
+    };
+  }
+
   private runStage1(senderId: string, text: string, config: HubBotConfig): Promise<HubBotTurnResult> | HubBotTurnResult {
     const value = (text ?? "").trim();
     if (!value) {
@@ -959,6 +1213,20 @@ export class HubBotEngine {
           choicesBlock(["봇 현황 보여줘", "유휴 봇에 업무 배분", "끊긴 봇 복구", "온보딩 시작"]),
         ].join("\n"),
       };
+    }
+    const memorySave = /^(?:규칙\s*저장|기억해)\s*[:：]\s*([\s\S]+)$/.exec(value);
+    if (memorySave) {
+      return this.buildMemorySaveTurn(memorySave[1]);
+    }
+    if (/^(?:공유\s*규칙|메모리|기억)\s*(?:목록|보여줘|보여|조회|리스트)/.test(value) || /공유\s*규칙\s*보여/.test(value)) {
+      return this.host.listSharedMemories().then((result) => ({ text: result.message }));
+    }
+    const missionPlan = /^(?:미션\s*시작|미션\s*계획|미션\s*실행)\s*[:：]\s*([\s\S]+)$/.exec(value);
+    if (missionPlan) {
+      return this.buildMissionPlanTurn(senderId, missionPlan[1], config);
+    }
+    if (/미션\s*(?:현황|목록|상태)|진행\s*중인\s*미션/.test(value)) {
+      return this.host.listMissions().then((result) => ({ text: result.message }));
     }
     if (/미응답.*(정리|클리어|삭제|비우)|(?:정리|클리어).*미응답|clear.?unanswered/i.test(value)) {
       return this.buildClearUnansweredTurn(senderId, config);

@@ -56,6 +56,17 @@ import {
   type HubBotHost,
   type HubBotPeerView,
 } from "./hubbot_engine";
+import {
+  HubBotOps,
+  HubBotOpsError,
+  ensureHubBotOpsSchema,
+  type HubBotMissionView,
+  type HubBotOpsHost,
+  type HubBotOpsTaskInfo,
+  type HubBotOpsUnansweredRoom,
+  type HubBotWatchdogSettings,
+  type SharedMemoryCard,
+} from "./hubbot_ops";
 
 const FALLBACK_HUB_VERSION = "0.3.11";
 function readHubVersion(): string {
@@ -2054,7 +2065,7 @@ const hubBotHostObject: HubBotHost = {
   async createTask(input) {
     const result = handleCreateTask({
       title: input.title,
-      description: input.description ?? "",
+      description: hubBotOps.injectIntoText(input.description ?? ""),
       assignees: input.assignees,
       dispatch: true,
       created_by: input.created_by ?? HUBBOT_ID,
@@ -2076,6 +2087,7 @@ const hubBotHostObject: HubBotHost = {
     if (!task) return { ok: false, message: `업무 #${input.task_id}을(를) 찾을 수 없습니다.` };
     const updated = handlePatchTask(input.task_id, {
       assignees: [input.bot_id],
+      description: hubBotOps.injectIntoText(task.description ?? ""),
       add_update: `허브봇 재배치: ${input.from_bot_id ?? "이전 담당"} → ${input.bot_id}`,
       by: HUBBOT_ID,
     });
@@ -2090,7 +2102,7 @@ const hubBotHostObject: HubBotHost = {
     const result = handleSendMessage({
       from_id: HUBBOT_ID,
       to_id: input.bot_id,
-      text: input.text,
+      text: hubBotOps.injectIntoText(input.text),
       room_id: `direct:${input.bot_id}`,
     });
     return {
@@ -2134,8 +2146,226 @@ const hubBotHostObject: HubBotHost = {
     ).all(HUBBOT_ROOM_ID, limit) as Array<{ id: number; from_id: string; text: string; sent_at: string }>;
     return rows.map((row) => ({ id: row.id, from_id: row.from_id, text: row.text, created_at: row.sent_at }));
   },
+  async saveSharedMemory(input) {
+    try {
+      const memory = hubBotOps.createMemory({
+        title: input.title,
+        rule: input.rule,
+        scope: input.scope,
+        tags: input.tags,
+        source_bot: input.source_bot ?? HUBBOT_ID,
+      });
+      broadcastSnapshot();
+      return {
+        ok: true,
+        message: `공유 규칙 #${memory.id} "${memory.title}"을(를) 저장했습니다. 이후 업무·메시지·미션에 자동 주입됩니다.`,
+        data: { memory },
+      };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "규칙을 저장하지 못했습니다." };
+    }
+  },
+  async listSharedMemories() {
+    const memories = hubBotOps.listMemories(false);
+    if (!memories.length) {
+      return {
+        ok: true,
+        message: ["🧠 저장된 공유 운영 규칙이 없습니다.", "", "[선택지]", "규칙 저장: 제목 | 내용", "봇 현황 보여줘", "미션 현황"].join("\n"),
+        data: { memories },
+      };
+    }
+    const lines = ["🧠 **공유 운영 규칙**", ""];
+    for (const memory of memories) {
+      lines.push(`• #${memory.id} [${memory.active ? "사용" : "중지"}] **${memory.title}** — ${memory.rule.slice(0, 160)}`);
+    }
+    lines.push("", "[선택지]", "규칙 저장: 제목 | 내용", "봇 현황 보여줘", "미션 현황", "유휴 봇에 업무 배분");
+    return { ok: true, message: lines.join("\n"), data: { memories } };
+  },
+  async deleteSharedMemory(input) {
+    try {
+      const existing = hubBotOps.getMemory(input.memory_id);
+      hubBotOps.deleteMemory(input.memory_id);
+      broadcastSnapshot();
+      return {
+        ok: true,
+        message: `공유 규칙 #${input.memory_id}${existing ? ` "${existing.title}"` : ""}을(를) 삭제했습니다.`,
+        data: { deleted: true, id: input.memory_id },
+      };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "규칙을 삭제하지 못했습니다." };
+    }
+  },
+  async planMission(input) {
+    try {
+      const mission = hubBotOps.createMission({
+        title: input.title,
+        goal: input.goal,
+        steps: input.steps,
+        auto_plan: input.auto_plan,
+      });
+      return { ok: true, message: hubBotMissionPlanMessage(mission), data: { mission } };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "미션 계획을 만들지 못했습니다." };
+    }
+  },
+  async launchMission(input) {
+    try {
+      const mission = hubBotOps.launchMission(input.mission_id);
+      return { ok: true, message: hubBotMissionLaunchMessage(mission), data: { mission } };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "미션을 실행하지 못했습니다." };
+    }
+  },
+  async listMissions() {
+    const missions = hubBotOps.listMissions();
+    if (!missions.length) {
+      return {
+        ok: true,
+        message: ["🎯 진행 중인 미션이 없습니다.", "", "[선택지]", "미션 시작: 목표", "봇 현황 보여줘", "유휴 봇에 업무 배분"].join("\n"),
+        data: { missions },
+      };
+    }
+    const lines = ["🎯 **미션 현황**", ""];
+    for (const mission of missions.slice(0, 12)) {
+      const statusLabel = mission.status === "running" ? "진행" : mission.status === "draft" ? "드래프트"
+        : mission.status === "completed" ? "완료" : "취소";
+      lines.push(`• #${mission.id} [${statusLabel}] **${clipTaskSnippet(mission.title, 70)}** — ${mission.progress.done}/${mission.progress.total} 단계 (진행 ${mission.progress.in_progress})`);
+    }
+    lines.push("", "[선택지]", "미션 시작: 목표", "봇 현황 보여줘", "승인·미응답 확인", "공유 규칙 보여줘");
+    return { ok: true, message: lines.join("\n"), data: { missions } };
+  },
+  createMissionTask(input) {
+    const result = handleCreateTask({
+      title: input.title,
+      description: hubBotOps.injectIntoText(input.description),
+      assignees: [input.assignee_id],
+      status: "in_progress",
+      dispatch: true,
+      created_by: HUBBOT_ID,
+      from_id: HUBBOT_ID,
+      latest_update: "허브봇 미션 단계 실행",
+    }, HUBBOT_ID);
+    const roomId = result.room?.id ?? result.task.room_id ?? `task:${result.task.id}`;
+    return { task_id: result.task.id, room_id: roomId };
+  },
 };
 const hubBotEngine = new HubBotEngine(hubBotHostObject);
+
+function hubBotMissionPlanMessage(mission: HubBotMissionView): string {
+  const lines = [
+    `🎯 미션 드래프트 #${mission.id}: **${clipTaskSnippet(mission.title, 80)}**`,
+    `목표: ${clipTaskSnippet(mission.goal, 160)}`,
+    "",
+  ];
+  for (const step of mission.steps) {
+    const who = step.assignee_name || step.assignee_id || "미정";
+    lines.push(`${step.index}. ${clipTaskSnippet(step.title, 70)} — ${who}`);
+  }
+  lines.push("", "실행하려면 확인을 눌러 주세요.", "", "[선택지]", `미션 시작: ${clipTaskSnippet(mission.goal, 80)}`, "미션 현황", "봇 현황 보여줘");
+  return lines.join("\n");
+}
+
+function hubBotMissionLaunchMessage(mission: HubBotMissionView): string {
+  const launched = mission.steps.filter((step) => step.task_id !== null);
+  const lines = [`🚀 미션 #${mission.id} 실행 — **${clipTaskSnippet(mission.title, 80)}**`, ""];
+  for (const step of launched) {
+    lines.push(`${step.index}. #${step.task_id} ${clipTaskSnippet(step.title, 70)} — ${step.assignee_name || step.assignee_id} · ${step.room_id || `task:${step.task_id}`}`);
+  }
+  lines.push("", "각 봇에게 업무가 발송됐습니다. 완료되면 제가 자동으로 결과를 정리합니다.", "", "[선택지]", "미션 현황", "봇 현황 보여줘", "승인·미응답 확인");
+  return lines.join("\n");
+}
+
+const hubBotWatchdogCooldownMinutes = (() => {
+  const raw = process.env.HUBBOT_WATCHDOG_COOLDOWN_MINUTES;
+  if (raw === undefined || raw.trim() === "") return 30;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : 30;
+})();
+
+const hubBotOpsHost: HubBotOpsHost = {
+  listPeers() {
+    return hubBotHostObject.listPeers();
+  },
+  listTasks(): HubBotOpsTaskInfo[] {
+    return listTasks(500).map((task) => ({
+      id: task.id,
+      title: task.title,
+      status: task.status,
+      assignees: task.assignees ?? [],
+      room_id: task.room_id ?? null,
+      latest_update: task.latest_update ?? null,
+      updated_at: task.updated_at ?? null,
+    }));
+  },
+  listPendingApprovals(limit = 50) {
+    return listHumanApprovals(limit, "pending").map((approval) => ({
+      id: approval.id,
+      title: approval.title,
+      status: approval.status,
+      requester_alias: approval.requester_alias,
+      requester_id: approval.requester_id,
+      room_id: approval.source_room_id,
+      created_at: approval.created_at,
+    }));
+  },
+  listUnansweredRooms(): HubBotOpsUnansweredRoom[] {
+    const cutoff = new Date(Date.now() - Math.max(1, UNANSWERED_THRESHOLD_MS)).toISOString();
+    const rows = db.query(
+      `SELECT to_id AS peer_id, COALESCE(room_id, '') AS room_id, COUNT(*) AS cnt, MIN(sent_at) AS oldest
+       FROM messages
+       WHERE delivered = 1 AND replied_at IS NULL AND unanswered_cleared_at IS NULL
+         AND COALESCE(from_kind, '') != 'system'
+         AND to_id != ?
+         AND sent_at <= ?
+       GROUP BY to_id, COALESCE(room_id, '')`,
+    ).all(HUBBOT_ID, cutoff) as Array<{ peer_id: string; room_id: string; cnt: number; oldest: string | null }>;
+    return rows.map((row) => ({
+      peer_id: row.peer_id,
+      room_id: row.room_id,
+      count: Number(row.cnt) || 0,
+      oldest_at: row.oldest,
+    }));
+  },
+  postToHubChat(text: string) {
+    const target = db.query(
+      "SELECT id FROM peers WHERE LOWER(COALESCE(role, '')) = 'human' ORDER BY last_seen DESC LIMIT 1",
+    ).get() as { id: string } | null;
+    const toId = target?.id ?? "dashboard";
+    const id = insertMessageRow(HUBBOT_ID, toId, text, HUBBOT_NAME, "peer", [], HUBBOT_ROOM_ID, null);
+    db.run("UPDATE messages SET delivered = 1 WHERE id = ?", [id]);
+    broadcastDashboardMessage(id);
+    broadcastSnapshot();
+    const row = db.query("SELECT id, from_id, text, sent_at FROM messages WHERE id = ?").get(id) as {
+      id: number; from_id: string; text: string; sent_at: string;
+    };
+    return { id: row.id, from_id: row.from_id, text: row.text, created_at: row.sent_at };
+  },
+  broadcastSnapshot() {
+    broadcastSnapshot();
+  },
+  getWatchdogConfig(): HubBotWatchdogSettings {
+    const config = loadHubBotConfig(hubBotSettingStore);
+    return {
+      proactive_watchdog: config.proactive_watchdog !== false,
+      stall_threshold_minutes: config.stall_threshold_minutes,
+      watchdog_cooldown_minutes: hubBotWatchdogCooldownMinutes,
+    };
+  },
+  createMissionTask(input) {
+    return hubBotHostObject.createMissionTask(input);
+  },
+};
+
+ensureHubBotOpsSchema(db);
+const hubBotOps = new HubBotOps(db, hubBotOpsHost);
+
+function syncHubBotMissionsForTask(taskId: number, taskStatus: string, latestUpdate: string): void {
+  try {
+    hubBotOps.syncForTask(taskId, taskStatus, latestUpdate ?? "");
+  } catch {
+    /* Mission sync must never break a task update. */
+  }
+}
 
 function hubBotLatestMessage(): { id: number; from_id: string; text: string; created_at: string } | null {
   const row = db.query(
@@ -2156,6 +2386,13 @@ function getHubBotSnapshot(): Record<string, unknown> {
     activityDetail,
     pendingAction: hubBotEngine.getLatestPendingSummary(),
     lastMessage: hubBotLatestMessage(),
+    ops: {
+      proactive_watchdog: config.proactive_watchdog !== false,
+      stall_threshold_minutes: config.stall_threshold_minutes,
+      needs_you_count: hubBotOps.needsYouCount(),
+      active_memories_count: hubBotOps.activeMemoryCount(),
+      running_missions_count: hubBotOps.runningMissionCount(),
+    },
   });
 }
 
@@ -2315,6 +2552,8 @@ async function handleHubBotRoute(req: Request, url: URL, path: string, method: s
       ...(typeof patch.oauth_refresh_url === "string" ? { oauth_refresh_url: patch.oauth_refresh_url } : {}),
       ...(typeof patch.confirm_before_action === "boolean" ? { confirm_before_action: patch.confirm_before_action } : {}),
       ...(typeof patch.auto_welcome === "boolean" ? { auto_welcome: patch.auto_welcome } : {}),
+      ...(typeof patch.proactive_watchdog === "boolean" ? { proactive_watchdog: patch.proactive_watchdog } : {}),
+      ...(typeof patch.stall_threshold_minutes === "number" ? { stall_threshold_minutes: patch.stall_threshold_minutes } : {}),
       ...(typeof patch.system_prompt_extra === "string" ? { system_prompt_extra: patch.system_prompt_extra } : {}),
       ...(patch.clear_api_key === true ? { clear_api_key: true } : {}),
       ...(patch.clear_oauth_token === true ? { clear_oauth_token: true } : {}),
@@ -2375,6 +2614,105 @@ async function handleHubBotRoute(req: Request, url: URL, path: string, method: s
   if (method === "POST" && sub === "/welcome") {
     await req.json().catch(() => ({}));
     return Response.json(seedHubBotWelcome());
+  }
+  if (sub === "/briefing" || sub.startsWith("/watchdog/") || sub.startsWith("/memories") || sub.startsWith("/missions")) {
+    try {
+      return await handleHubBotOpsRoute(req, url, sub, method);
+    } catch (error) {
+      if (error instanceof HubBotOpsError) {
+        return Response.json({ ok: false, error: error.code, message: error.message }, { status: error.status });
+      }
+      throw error;
+    }
+  }
+  return Response.json({ error: "not_found" }, { status: 404 });
+}
+
+async function readJsonObject(req: Request): Promise<Record<string, unknown>> {
+  const body = await req.json().catch(() => ({}));
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new RequestValidationError("Expected a JSON object");
+  }
+  return body as Record<string, unknown>;
+}
+
+function hubBotMemoryResponse(memory: SharedMemoryCard): Record<string, unknown> {
+  return { ok: true, memory };
+}
+
+async function handleHubBotOpsRoute(req: Request, url: URL, sub: string, method: string): Promise<Response> {
+  if (method === "GET" && sub === "/briefing") {
+    return Response.json(
+      { ok: true, briefing: hubBotOps.computeBriefing() },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  }
+  if (method === "POST" && sub === "/watchdog/scan") {
+    const body = await readJsonObject(req);
+    return Response.json(hubBotOps.runWatchdogScan({
+      post_to_chat: body.post_to_chat !== false,
+      force: body.force === true,
+    }));
+  }
+  if (sub === "/memories") {
+    if (method === "GET") {
+      const activeOnly = (url.searchParams.get("active_only") ?? "") === "1";
+      return Response.json({ ok: true, memories: hubBotOps.listMemories(activeOnly) });
+    }
+    if (method === "POST") {
+      const body = await readJsonObject(req);
+      const memory = hubBotOps.createMemory({
+        title: typeof body.title === "string" ? body.title : "",
+        rule: typeof body.rule === "string" ? body.rule : "",
+        scope: typeof body.scope === "string" ? body.scope : undefined,
+        tags: Array.isArray(body.tags) ? body.tags : [],
+        source_bot: typeof body.source_bot === "string" ? body.source_bot : "",
+        active: body.active !== false,
+      });
+      broadcastSnapshot();
+      return Response.json(hubBotMemoryResponse(memory), { status: 201 });
+    }
+  }
+  const memoryRoute = /^\/memories\/(\d+)$/.exec(sub);
+  if (memoryRoute) {
+    const id = Number(memoryRoute[1]);
+    if (method === "PATCH") {
+      const body = await readJsonObject(req);
+      const memory = hubBotOps.patchMemory(id, body);
+      broadcastSnapshot();
+      return Response.json(hubBotMemoryResponse(memory));
+    }
+    if (method === "DELETE") {
+      hubBotOps.deleteMemory(id);
+      broadcastSnapshot();
+      return Response.json({ ok: true, deleted: true, id });
+    }
+  }
+  if (sub === "/missions") {
+    if (method === "GET") {
+      return Response.json({ ok: true, missions: hubBotOps.listMissions() });
+    }
+    if (method === "POST") {
+      const body = await readJsonObject(req);
+      const mission = hubBotOps.createMission({
+        title: body.title,
+        goal: body.goal,
+        steps: body.steps,
+        auto_plan: body.auto_plan,
+      });
+      broadcastSnapshot();
+      return Response.json({ ok: true, mission }, { status: 201 });
+    }
+  }
+  const launchRoute = /^\/missions\/(\d+)\/launch$/.exec(sub);
+  if (method === "POST" && launchRoute) {
+    await req.json().catch(() => ({}));
+    return Response.json({ ok: true, mission: hubBotOps.launchMission(Number(launchRoute[1])) });
+  }
+  const cancelRoute = /^\/missions\/(\d+)\/cancel$/.exec(sub);
+  if (method === "POST" && cancelRoute) {
+    await req.json().catch(() => ({}));
+    return Response.json({ ok: true, mission: hubBotOps.cancelMission(Number(cancelRoute[1])) });
   }
   return Response.json({ error: "not_found" }, { status: 404 });
 }
@@ -4063,6 +4401,7 @@ function handlePatchTask(rawId: string | number, body: Record<string, unknown>):
   }
   broadcastSnapshot();
   const updated = toTaskPublic(getTaskById(id)!);
+  syncHubBotMissionsForTask(id, status, finalLatest);
   if (existing.status !== "review" && status === "review" && actor !== "dashboard") {
     const actorPeer = resolvePeer(actor);
     const actorNotifyMuted = actorPeer ? isPeerNotifyMuted(actorPeer.id) : false;
@@ -12290,6 +12629,12 @@ async function route(req: Request, url: URL): Promise<Response> {
     (method === "POST" && path === "/messages/clear-unanswered") ||
     ((method === "GET" || method === "PUT" || method === "DELETE") && path === "/hubbot/config") ||
     (method === "GET" && path === "/hubbot/auth/status") ||
+    (method === "GET" && path === "/hubbot/briefing") ||
+    (method === "POST" && path === "/hubbot/watchdog/scan") ||
+    ((method === "GET" || method === "POST") && path === "/hubbot/memories") ||
+    ((method === "PATCH" || method === "DELETE") && /^\/hubbot\/memories\/\d+$/.test(path)) ||
+    ((method === "GET" || method === "POST") && path === "/hubbot/missions") ||
+    (method === "POST" && /^\/hubbot\/missions\/\d+\/(?:launch|cancel)$/.test(path)) ||
     (method === "POST" && (
       path === "/hubbot/test" ||
       path === "/hubbot/welcome" ||
@@ -12376,7 +12721,7 @@ async function route(req: Request, url: URL): Promise<Response> {
   const isTelephonyOptionalBodyPost = method === "POST" &&
     (path === "/api/telephony/config/reveal" || path === "/api/telephony/test");
   const isHubBotOptionalBodyPost = method === "POST" &&
-    /^\/api\/hubbot\/(?:welcome|test|auth\/start|auth\/submit-code|auth\/cancel|auth\/signout)$/.test(path);
+    /^\/api\/hubbot\/(?:welcome|test|auth\/start|auth\/submit-code|auth\/cancel|auth\/signout|watchdog\/scan|memories|missions(?:\/\d+\/(?:launch|cancel))?)$/.test(path);
   const contentType = req.headers.get("Content-Type")?.toLowerCase() ?? "";
   if (api && !isUpload && !isVoiceTranscribe && (method === "POST" || method === "PATCH" || method === "PUT") &&
       !(isTaskRoomOpen && !contentType) && !(isPeerUpdatePost && !contentType) &&
@@ -13213,6 +13558,29 @@ cleanStalePeers();
 const stalePeersTimer = setInterval(cleanStalePeers, 30_000);
 gcAttachments();
 const gcAttachmentsTimer = setInterval(gcAttachments, ATTACHMENT_GC_MS);
+// Deterministic background watchdog: HUBBOT_WATCHDOG_INTERVAL_MS=0 disables the
+// timer entirely so tests and fresh hubs never see spontaneous chat posts.
+const HUBBOT_WATCHDOG_INTERVAL_MS = (() => {
+  const raw = process.env.HUBBOT_WATCHDOG_INTERVAL_MS;
+  if (raw === undefined || raw.trim() === "") return 5 * 60_000;
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 ? value : 5 * 60_000;
+})();
+const hubBotWatchdogTimer = HUBBOT_WATCHDOG_INTERVAL_MS > 0
+  ? setInterval(() => {
+      try {
+        const config = loadHubBotConfig(hubBotSettingStore);
+        if (config.proactive_watchdog === false) return;
+        const external = hubBotHostObject.listPeers().filter(
+          (peer) => peer.id !== HUBBOT_ID && (peer.role ?? "").toLowerCase() !== "human",
+        );
+        if (!external.length) return;
+        hubBotOps.runWatchdogScan({ post_to_chat: true, force: false });
+      } catch {
+        /* Background watchdog failures must never break the broker. */
+      }
+    }, HUBBOT_WATCHDOG_INTERVAL_MS)
+  : null;
 
 function requestUrl(req: Request): URL {
   try {
@@ -13257,6 +13625,7 @@ function shutdownBroker(): void {
   shuttingDown = true;
   clearInterval(stalePeersTimer);
   clearInterval(gcAttachmentsTimer);
+  if (hubBotWatchdogTimer) clearInterval(hubBotWatchdogTimer);
   for (const timer of wakeRetryTimers.values()) clearTimeout(timer);
   wakeRetryTimers.clear();
   try {

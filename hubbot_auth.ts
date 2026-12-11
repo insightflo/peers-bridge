@@ -137,7 +137,17 @@ export const HUBBOT_CREDENTIALS_FILENAME = "hubbot-credentials.json";
 export const HUBBOT_AUTH_FLOW_TTL_MS = 10 * 60_000;
 // How long /auth/start waits for the CLI to emit its authorization URL / user code.
 export const HUBBOT_AUTH_SIGNAL_WAIT_MS = 1_500;
+export const HUBBOT_STALL_THRESHOLD_DEFAULT = 15;
+export const HUBBOT_STALL_THRESHOLD_MIN = 5;
+export const HUBBOT_STALL_THRESHOLD_MAX = 240;
 const REFRESH_MARGIN_MS = 2 * 60_000;
+
+/** Clamps the stall watchdog threshold into the canonical 5..240 minute band. */
+export function clampStallThresholdMinutes(value: unknown): number {
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num)) return HUBBOT_STALL_THRESHOLD_DEFAULT;
+  return Math.min(HUBBOT_STALL_THRESHOLD_MAX, Math.max(HUBBOT_STALL_THRESHOLD_MIN, Math.round(num)));
+}
 
 export function getHubBotProvider(id: string): HubBotProviderSpec | null {
   return PROVIDER_BY_ID.get((id ?? "").trim()) ?? null;
@@ -175,6 +185,8 @@ export interface HubBotConfig {
   oauth_refresh_url: string;
   confirm_before_action: boolean;
   auto_welcome: boolean;
+  proactive_watchdog: boolean;
+  stall_threshold_minutes: number;
   system_prompt_extra: string;
 }
 
@@ -191,6 +203,8 @@ export interface HubBotPublicConfig {
   oauth_refresh_url: string;
   confirm_before_action: boolean;
   auto_welcome: boolean;
+  proactive_watchdog: boolean;
+  stall_threshold_minutes: number;
   system_prompt_extra: string;
   configured: boolean;
 }
@@ -204,6 +218,8 @@ interface StoredHubBotConfig {
   oauth_refresh_url?: string;
   confirm_before_action?: boolean;
   auto_welcome?: boolean;
+  proactive_watchdog?: boolean;
+  stall_threshold_minutes?: number;
   system_prompt_extra?: string;
 }
 
@@ -353,6 +369,10 @@ export function loadHubBotConfig(host: HubBotSettingStore): HubBotConfig {
     oauth_refresh_url: (stored.oauth_refresh_url ?? cred.oauth_refresh_url ?? "").trim(),
     confirm_before_action: stored.confirm_before_action !== false,
     auto_welcome: stored.auto_welcome !== false,
+    proactive_watchdog: stored.proactive_watchdog !== false,
+    stall_threshold_minutes: clampStallThresholdMinutes(
+      stored.stall_threshold_minutes ?? env.HUBBOT_STALL_THRESHOLD_MINUTES,
+    ),
     system_prompt_extra: (stored.system_prompt_extra ?? "").trim().slice(0, 4000),
   };
 }
@@ -371,6 +391,10 @@ export function saveHubBotConfig(host: HubBotSettingStore, patch: Partial<HubBot
     ...(typeof patch.oauth_refresh_url === "string" ? { oauth_refresh_url: patch.oauth_refresh_url.trim() } : {}),
     ...(typeof patch.confirm_before_action === "boolean" ? { confirm_before_action: patch.confirm_before_action } : {}),
     ...(typeof patch.auto_welcome === "boolean" ? { auto_welcome: patch.auto_welcome } : {}),
+    ...(typeof patch.proactive_watchdog === "boolean" ? { proactive_watchdog: patch.proactive_watchdog } : {}),
+    ...(patch.stall_threshold_minutes !== undefined
+      ? { stall_threshold_minutes: clampStallThresholdMinutes(patch.stall_threshold_minutes) }
+      : {}),
     ...(typeof patch.system_prompt_extra === "string"
       ? { system_prompt_extra: patch.system_prompt_extra.trim().slice(0, 4000) }
       : {}),
@@ -432,6 +456,8 @@ export function saveHubBotConfig(host: HubBotSettingStore, patch: Partial<HubBot
     oauth_refresh_url: next.oauth_refresh_url,
     confirm_before_action: next.confirm_before_action,
     auto_welcome: next.auto_welcome,
+    proactive_watchdog: next.proactive_watchdog,
+    stall_threshold_minutes: clampStallThresholdMinutes(next.stall_threshold_minutes),
     system_prompt_extra: next.system_prompt_extra,
   };
   host.setSetting(HUBBOT_CONFIG_SETTING_KEY, JSON.stringify(stored));
@@ -482,6 +508,8 @@ export function publicHubBotConfig(host: HubBotSettingStore): HubBotPublicConfig
     oauth_refresh_url: config.oauth_refresh_url,
     confirm_before_action: config.confirm_before_action,
     auto_welcome: config.auto_welcome,
+    proactive_watchdog: config.proactive_watchdog,
+    stall_threshold_minutes: config.stall_threshold_minutes,
     system_prompt_extra: config.system_prompt_extra,
     configured,
   };
