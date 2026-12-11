@@ -3426,6 +3426,143 @@ function parseTaskRoomId(roomId: string | null | undefined): number | null {
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
+// --- Hidden completed task room preferences (hub_settings key-value store) ---
+const HIDDEN_TASK_ROOMS_SETTINGS_KEY = "ui_hidden_task_rooms";
+const MAX_HIDDEN_TASK_ROOM_IDS = 2000;
+
+interface HiddenTaskRoomPrefs {
+  hidden_room_ids: string[];
+  auto_hide_completed: boolean;
+}
+
+function defaultHiddenTaskRoomPrefs(): HiddenTaskRoomPrefs {
+  return { hidden_room_ids: [], auto_hide_completed: false };
+}
+
+function normalizeHiddenTaskRoomPrefs(raw: unknown): HiddenTaskRoomPrefs {
+  const source = raw && typeof raw === "object" && !Array.isArray(raw)
+    ? raw as Record<string, unknown>
+    : {};
+  const hiddenRoomIds: string[] = [];
+  const seen = new Set<string>();
+  if (Array.isArray(source.hidden_room_ids)) {
+    for (const item of source.hidden_room_ids) {
+      if (hiddenRoomIds.length >= MAX_HIDDEN_TASK_ROOM_IDS) break;
+      if (typeof item !== "string") continue;
+      const id = item.trim();
+      if (!id || !/^task:\d+$/.test(id) || seen.has(id)) continue;
+      seen.add(id);
+      hiddenRoomIds.push(id);
+    }
+  }
+  return {
+    hidden_room_ids: hiddenRoomIds,
+    auto_hide_completed: source.auto_hide_completed === true,
+  };
+}
+
+function readHiddenTaskRoomPrefs(): HiddenTaskRoomPrefs {
+  try {
+    const row = db.query("SELECT value FROM hub_settings WHERE key = ?").get(HIDDEN_TASK_ROOMS_SETTINGS_KEY) as
+      { value: string } | null;
+    if (!row?.value) return defaultHiddenTaskRoomPrefs();
+    return normalizeHiddenTaskRoomPrefs(JSON.parse(row.value));
+  } catch {
+    return defaultHiddenTaskRoomPrefs();
+  }
+}
+
+function writeHiddenTaskRoomPrefs(prefs: HiddenTaskRoomPrefs): HiddenTaskRoomPrefs {
+  const normalized = normalizeHiddenTaskRoomPrefs(prefs);
+  db.run(
+    "INSERT INTO hub_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    [HIDDEN_TASK_ROOMS_SETTINGS_KEY, JSON.stringify(normalized)],
+  );
+  return normalized;
+}
+
+function hiddenTaskRoomPrefsJsonResponse(body: unknown, init?: ResponseInit): Response {
+  const response = Response.json(body, init);
+  response.headers.set("Cache-Control", "no-store");
+  return response;
+}
+
+async function hasTaskRoomPrefsAuth(req: Request): Promise<boolean> {
+  return (HUB_TOKEN.length > 0 && validToken(bearerTokenFromRequest(req))) || Boolean(await verifyCloudflareAccess(req));
+}
+
+async function handleGetHiddenTaskRooms(req: Request): Promise<Response> {
+  if (!(await hasTaskRoomPrefsAuth(req))) {
+    return hiddenTaskRoomPrefsJsonResponse({ error: "unauthorized" }, { status: 401 });
+  }
+  return hiddenTaskRoomPrefsJsonResponse({ ok: true, ...readHiddenTaskRoomPrefs() });
+}
+
+async function handlePutHiddenTaskRooms(req: Request): Promise<Response> {
+  if (!(await hasTaskRoomPrefsAuth(req))) {
+    return hiddenTaskRoomPrefsJsonResponse({ error: "unauthorized" }, { status: 401 });
+  }
+  const rawBody = await req.text();
+  let payload: Record<string, unknown> = {};
+  if (rawBody.trim()) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(rawBody);
+    } catch {
+      throw new RequestValidationError("Expected a JSON object");
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new RequestValidationError("Expected a JSON object");
+    }
+    payload = parsed as Record<string, unknown>;
+  }
+  if ("hidden_room_ids" in payload && !Array.isArray(payload.hidden_room_ids)) {
+    throw new RequestValidationError("hidden_room_ids must be an array of strings");
+  }
+  if ("auto_hide_completed" in payload && typeof payload.auto_hide_completed !== "boolean") {
+    throw new RequestValidationError("auto_hide_completed must be a boolean");
+  }
+  const current = readHiddenTaskRoomPrefs();
+  const next = writeHiddenTaskRoomPrefs({
+    hidden_room_ids: "hidden_room_ids" in payload
+      ? payload.hidden_room_ids as string[]
+      : current.hidden_room_ids,
+    auto_hide_completed: "auto_hide_completed" in payload
+      ? payload.auto_hide_completed as boolean
+      : current.auto_hide_completed,
+  });
+  return hiddenTaskRoomPrefsJsonResponse({ ok: true, ...next });
+}
+
+async function handleHideCompletedTaskRooms(req: Request): Promise<Response> {
+  if (!(await hasTaskRoomPrefsAuth(req))) {
+    return hiddenTaskRoomPrefsJsonResponse({ error: "unauthorized" }, { status: 401 });
+  }
+  await req.text().catch(() => "");
+  const current = readHiddenTaskRoomPrefs();
+  const doneRows = db.query("SELECT id FROM tasks WHERE status = 'done' ORDER BY id").all() as { id: number }[];
+  const seen = new Set(current.hidden_room_ids);
+  const merged = [...current.hidden_room_ids];
+  let addedCount = 0;
+  for (const row of doneRows) {
+    const roomId = `task:${row.id}`;
+    if (seen.has(roomId)) continue;
+    seen.add(roomId);
+    merged.push(roomId);
+    addedCount += 1;
+  }
+  const next = writeHiddenTaskRoomPrefs({
+    hidden_room_ids: merged,
+    auto_hide_completed: current.auto_hide_completed,
+  });
+  return hiddenTaskRoomPrefsJsonResponse({
+    ok: true,
+    added_count: addedCount,
+    hidden_room_ids: next.hidden_room_ids,
+    auto_hide_completed: next.auto_hide_completed,
+  });
+}
+
 function formatTaskTopicRoomName(taskId: number, title: string): string {
   const cleanTitle = title.replace(/\s+/g, " ").trim();
   const full = cleanTitle ? `📋 #${taskId} ${cleanTitle}` : `📋 #${taskId}`;
@@ -13159,6 +13296,8 @@ async function route(req: Request, url: URL): Promise<Response> {
     (method === "POST" && /^\/peers\/[^/]+\/reconnect$/.test(path)) ||
     (method === "GET" && path === "/tasks") ||
     (method === "POST" && path === "/tasks/split-from-room") ||
+    ((method === "GET" || method === "PUT") && path === "/rooms/hidden") ||
+    (method === "POST" && path === "/rooms/hide-completed") ||
     (method === "POST" && path === "/ack-messages") ||
     (method === "POST" && path === "/messages/clear-unanswered") ||
     ((method === "GET" || method === "PUT" || method === "DELETE") && path === "/hubbot/config") ||
@@ -13198,6 +13337,8 @@ async function route(req: Request, url: URL): Promise<Response> {
       path = "/api/tasks/split-from-room";
     } else if (path === "/ack-messages") {
       path = "/api/ack-messages";
+    } else if (path === "/rooms/hidden" || path === "/rooms/hide-completed") {
+      path = `/api${path}`;
     } else if (path === "/messages/clear-unanswered") {
       path = "/api/messages/clear-unanswered";
     } else if (path.startsWith("/hubbot/")) {
@@ -13263,6 +13404,7 @@ async function route(req: Request, url: URL): Promise<Response> {
     (path === "/api/telephony/config/reveal" || path === "/api/telephony/test");
   const isHubBotOptionalBodyPost = method === "POST" &&
     /^\/api\/hubbot\/(?:welcome|test|auth\/start|auth\/submit-code|auth\/cancel|auth\/signout|watchdog\/scan|memories|memories\/seed-defaults|missions(?:\/\d+\/(?:launch|cancel))?|dream|neverstuck\/diagnose|evolutions|evolutions\/\d+\/decide|memories\/\d+\/supersede)$/.test(path);
+  const isHiddenTaskRoomsOptionalBodyPost = method === "POST" && path === "/api/rooms/hide-completed";
   const contentType = req.headers.get("Content-Type")?.toLowerCase() ?? "";
   if (api && !isUpload && !isVoiceTranscribe && (method === "POST" || method === "PATCH" || method === "PUT") &&
       !(isTaskRoomOpen && !contentType) && !(isPeerUpdatePost && !contentType) &&
@@ -13270,6 +13412,7 @@ async function route(req: Request, url: URL): Promise<Response> {
       !(isApprovalCancelPost && !contentType) &&
       !(isTelephonyOptionalBodyPost && !contentType) &&
       !(isHubBotOptionalBodyPost && !contentType) &&
+      !(isHiddenTaskRoomsOptionalBodyPost && !contentType) &&
       !contentType.startsWith("application/json")) {
     return Response.json({ error: "unsupported_media_type" }, { status: 415 });
   }
@@ -13301,6 +13444,16 @@ async function route(req: Request, url: URL): Promise<Response> {
     }
     if (method === "POST" && path === "/api/telephony/test") {
       return await handleTelephonyTest(req);
+    }
+    // Static room-preference routes must win over any dynamic `/api/rooms/:id` matcher.
+    if (method === "GET" && path === "/api/rooms/hidden") {
+      return await handleGetHiddenTaskRooms(req);
+    }
+    if (method === "PUT" && path === "/api/rooms/hidden") {
+      return await handlePutHiddenTaskRooms(req);
+    }
+    if (method === "POST" && path === "/api/rooms/hide-completed") {
+      return await handleHideCompletedTaskRooms(req);
     }
     if (isGetOrHead) {
       const finish = (resp: Response): Response =>
