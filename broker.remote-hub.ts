@@ -49,10 +49,12 @@ import {
   type HubBotSettingStore,
 } from "./hubbot_auth";
 import {
+  HUBBOT_DEFAULT_GUIDELINES,
   HUBBOT_ID,
   HUBBOT_NAME,
   HUBBOT_ROOM_ID,
   HubBotEngine,
+  buildDefaultOperatingGuidelinesPrompt,
   buildHubBotSnapshot,
   buildHubBotWelcomeMessage,
   type HubBotHost,
@@ -2210,6 +2212,13 @@ const hubBotHostObject: HubBotHost = {
     ).all(HUBBOT_ROOM_ID, limit) as Array<{ id: number; from_id: string; text: string; sent_at: string }>;
     return rows.map((row) => ({ id: row.id, from_id: row.from_id, text: row.text, created_at: row.sent_at }));
   },
+  activeMemoriesBlock() {
+    try {
+      return hubBotOps.activeMemoriesBlock();
+    } catch {
+      return "";
+    }
+  },
   async saveSharedMemory(input) {
     try {
       const memory = hubBotOps.createMemory({
@@ -2721,12 +2730,25 @@ function seedHubBotWelcome(): { ok: true; seeded: boolean; message: { id: number
 
 async function hubBotConfigResponse(forceRefresh = false): Promise<Record<string, unknown>> {
   const status = await hubBotAuth.getAuthStatus(undefined, forceRefresh);
+  const defaultGuidelines = HUBBOT_DEFAULT_GUIDELINES;
+  const defaultSystemPrompt = buildDefaultOperatingGuidelinesPrompt();
+  // Additive, distribution-safe fields. The legacy config object and the
+  // 27-field snapshot contract stay untouched; both the top-level envelope and
+  // the config object carry the defaults so every client envelope reader sees
+  // them without a schema change.
+  const config = {
+    ...publicHubBotConfig(hubBotSettingStore),
+    default_guidelines: defaultGuidelines,
+    default_system_prompt: defaultSystemPrompt,
+  };
   return {
     ok: true,
-    config: publicHubBotConfig(hubBotSettingStore),
+    config,
     providers: publicHubBotProviders(),
     subscription_clis: status.subscription_clis,
     active_auth_flow: status.flow,
+    default_guidelines: defaultGuidelines,
+    default_system_prompt: defaultSystemPrompt,
   };
 }
 
@@ -2910,6 +2932,17 @@ async function handleHubBotOpsRoute(req: Request, url: URL, sub: string, method:
     } finally {
       done();
     }
+  }
+  if (method === "POST" && sub === "/memories/seed-defaults") {
+    const result = hubBotOps.seedDefaultGuidelines(HUBBOT_DEFAULT_GUIDELINES);
+    broadcastSnapshot();
+    return Response.json({
+      ok: true,
+      created: result.created,
+      created_count: result.created.length,
+      skipped: result.skipped,
+      memories: result.memories,
+    });
   }
   if (sub === "/memories") {
     if (method === "GET") {
@@ -13103,6 +13136,7 @@ async function route(req: Request, url: URL): Promise<Response> {
     (method === "GET" && path === "/hubbot/briefing") ||
     (method === "POST" && path === "/hubbot/watchdog/scan") ||
     ((method === "GET" || method === "POST") && path === "/hubbot/memories") ||
+    (method === "POST" && path === "/hubbot/memories/seed-defaults") ||
     ((method === "PATCH" || method === "DELETE") && /^\/hubbot\/memories\/\d+$/.test(path)) ||
     ((method === "GET" || method === "POST") && path === "/hubbot/missions") ||
     (method === "POST" && /^\/hubbot\/missions\/\d+\/(?:launch|cancel)$/.test(path)) ||
@@ -13198,7 +13232,7 @@ async function route(req: Request, url: URL): Promise<Response> {
   const isTelephonyOptionalBodyPost = method === "POST" &&
     (path === "/api/telephony/config/reveal" || path === "/api/telephony/test");
   const isHubBotOptionalBodyPost = method === "POST" &&
-    /^\/api\/hubbot\/(?:welcome|test|auth\/start|auth\/submit-code|auth\/cancel|auth\/signout|watchdog\/scan|memories|missions(?:\/\d+\/(?:launch|cancel))?|dream|neverstuck\/diagnose|evolutions|evolutions\/\d+\/decide|memories\/\d+\/supersede)$/.test(path);
+    /^\/api\/hubbot\/(?:welcome|test|auth\/start|auth\/submit-code|auth\/cancel|auth\/signout|watchdog\/scan|memories|memories\/seed-defaults|missions(?:\/\d+\/(?:launch|cancel))?|dream|neverstuck\/diagnose|evolutions|evolutions\/\d+\/decide|memories\/\d+\/supersede)$/.test(path);
   const contentType = req.headers.get("Content-Type")?.toLowerCase() ?? "";
   if (api && !isUpload && !isVoiceTranscribe && (method === "POST" || method === "PATCH" || method === "PUT") &&
       !(isTaskRoomOpen && !contentType) && !(isPeerUpdatePost && !contentType) &&
