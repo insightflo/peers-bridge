@@ -1036,3 +1036,199 @@ func TestAsyncDispatcherAutoSplitGroupRoomBroadcastToIDFallback(t *testing.T) {
 		t.Fatalf("loop guard flags missing on grp split: %+v", req)
 	}
 }
+
+func TestAsyncDispatcherDefaultAckDelayIsFifteenSeconds(t *testing.T) {
+	disp := NewAsyncDispatcher(&funcTestHandler{}, AsyncReceptionConfig{Enabled: true})
+	if disp.ackDelay != 15*time.Second {
+		t.Fatalf("default ack delay = %v, want 15s", disp.ackDelay)
+	}
+	if DefaultAsyncAckDelay != 15*time.Second {
+		t.Fatalf("DefaultAsyncAckDelay = %v, want 15s", DefaultAsyncAckDelay)
+	}
+	// A zero-value dispatcher config keeps synchronous behavior.
+	if disp.Enabled() != true {
+		t.Fatal("explicit Enabled=true must be preserved")
+	}
+	if (&AsyncDispatcher{cfg: AsyncReceptionConfig{}}).Enabled() {
+		t.Fatal("zero-value config must stay disabled")
+	}
+}
+
+func TestAsyncDispatcherSilentAckSendsNoAckButCompletesTurn(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	hc := broker.newHubClient(t, "bot-1")
+	sender := &fakeActivitySender{}
+	act := NewActivityStreamer(ActivityStreamerConfig{Sender: sender, Interval: time.Hour})
+
+	var handled int32
+	inner := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			// A silent ack turn must never signal AsyncAckWasSent.
+			if AsyncAckWasSent(ctx) {
+				t.Error("SilentAck turn must not mark AsyncAckWasSent")
+			}
+			time.Sleep(80 * time.Millisecond)
+			atomic.AddInt32(&handled, int32(len(msgs)))
+			return nil
+		},
+	}
+
+	disp := NewAsyncDispatcher(inner, AsyncReceptionConfig{
+		Enabled:       true,
+		AckDelay:      20 * time.Millisecond,
+		SilentAck:     true,
+		AutoSplitTask: true,
+		Hub:           hc,
+		Activity:      act,
+	})
+	if err := disp.HandleMessages(context.Background(), []hub.Message{{
+		ID:       70,
+		FromID:   "human-1",
+		FromRole: "human",
+		RoomID:   "direct:bot-1",
+		Text:     "silent ack request",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	disp.Wait()
+
+	if atomic.LoadInt32(&handled) != 1 {
+		t.Fatalf("handled=%d want 1", handled)
+	}
+	if sent := broker.sentSnapshot(); len(sent) != 0 {
+		t.Fatalf("SilentAck must send 0 chat messages, got %+v", sent)
+	}
+	if splits := broker.splitSnapshot(); len(splits) != 0 {
+		t.Fatalf("SilentAck must not split tasks, got %+v", splits)
+	}
+	calls := sender.snapshot()
+	if len(calls) < 2 || calls[0].state != "working" || calls[len(calls)-1].state != "idle" {
+		t.Fatalf("SilentAck must still stream activity updates: %+v", calls)
+	}
+}
+
+func TestAsyncDispatcherAckStateSignalsHandler(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	hc := broker.newHubClient(t, "bot-1")
+
+	var sawBefore, sawAfter bool
+	inner := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			sawBefore = AsyncAckWasSent(ctx)
+			// Wait for the ack goroutine (AckDelay 20ms) to mark the shared state.
+			deadline := time.Now().Add(2 * time.Second)
+			for !AsyncAckWasSent(ctx) && time.Now().Before(deadline) {
+				time.Sleep(5 * time.Millisecond)
+			}
+			sawAfter = AsyncAckWasSent(ctx)
+			return nil
+		},
+	}
+
+	disp := NewAsyncDispatcher(inner, AsyncReceptionConfig{
+		Enabled:  true,
+		AckDelay: 20 * time.Millisecond,
+		Hub:      hc,
+	})
+	if err := disp.HandleMessages(context.Background(), []hub.Message{{
+		ID:       71,
+		FromID:   "human-1",
+		FromRole: "human",
+		RoomID:   "direct:bot-1",
+		Text:     "slow request",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	disp.Wait()
+
+	if sawBefore {
+		t.Fatal("AsyncAckWasSent must be false before the ack is sent")
+	}
+	if !sawAfter {
+		t.Fatal("AsyncAckWasSent must become true once the ack is posted")
+	}
+	if sent := broker.sentSnapshot(); len(sent) != 1 {
+		t.Fatalf("expected exactly 1 ack, got %+v", sent)
+	}
+}
+
+func TestAsyncAckStateHelpers(t *testing.T) {
+	if AsyncAckWasSent(context.Background()) {
+		t.Fatal("bare context must report no ack")
+	}
+	//nolint:staticcheck // explicit nil ctx guard coverage
+	if AsyncAckWasSent(nil) {
+		t.Fatal("nil context must report no ack")
+	}
+	var nilState *AsyncAckState
+	nilState.MarkSent()
+	if nilState.WasSent() || AsyncAckWasSent(context.Background()) {
+		t.Fatal("nil state must be inert")
+	}
+
+	ctx, state := WithAsyncAckState(context.Background())
+	if state == nil {
+		t.Fatal("WithAsyncAckState returned nil state")
+	}
+	if AsyncAckWasSent(ctx) {
+		t.Fatal("fresh ack state must report false")
+	}
+	state.MarkSent()
+	if !AsyncAckWasSent(ctx) {
+		t.Fatal("marked ack state must report true")
+	}
+	// A derived context keeps the same state pointer.
+	derived := context.WithValue(ctx, struct{ k string }{}, "v")
+	if !AsyncAckWasSent(derived) {
+		t.Fatal("derived context must retain ack state")
+	}
+}
+
+func TestParseAsyncAckDelay(t *testing.T) {
+	cases := map[string]time.Duration{
+		"":      0,
+		"15s":   15 * time.Second,
+		"750ms": 750 * time.Millisecond,
+		"15":    15 * time.Second,
+		" 20 ":  20 * time.Second,
+		"bogus": 0,
+		"-5s":   0,
+		"-3":    0,
+		"1h30m": 90 * time.Minute,
+		"0":     0,
+	}
+	for raw, want := range cases {
+		if got := ParseAsyncAckDelay(raw); got != want {
+			t.Fatalf("ParseAsyncAckDelay(%q) = %v, want %v", raw, got, want)
+		}
+	}
+}
+
+func TestAsyncReceptionConfigFromEnvAckSettings(t *testing.T) {
+	t.Setenv("PEERS_ASYNC_RECEPTION", "1")
+	t.Setenv("PEERS_ASYNC_ACK_DELAY", "42")
+	t.Setenv("PEERS_ASYNC_SILENT_ACK", "yes")
+	t.Setenv("PEERS_AUTO_SPLIT_TASK", "0")
+
+	cfg := AsyncReceptionConfigFromEnv()
+	if !cfg.Enabled || cfg.AutoSplitTask {
+		t.Fatalf("unexpected enabled/split: %+v", cfg)
+	}
+	if cfg.AckDelay != 42*time.Second {
+		t.Fatalf("AckDelay = %v, want 42s", cfg.AckDelay)
+	}
+	if !cfg.SilentAck {
+		t.Fatal("SilentAck must parse PEERS_ASYNC_SILENT_ACK")
+	}
+
+	t.Setenv("PEERS_ASYNC_ACK_DELAY", "1500ms")
+	if got := AsyncReceptionConfigFromEnv().AckDelay; got != 1500*time.Millisecond {
+		t.Fatalf("AckDelay duration env = %v, want 1500ms", got)
+	}
+
+	t.Setenv("PEERS_ASYNC_ACK_DELAY", "")
+	t.Setenv("PEERS_ASYNC_SILENT_ACK", "")
+	if got := AsyncReceptionConfigFromEnv(); got.AckDelay != 0 || got.SilentAck {
+		t.Fatalf("empty env must fall back to zero values, got %+v", got)
+	}
+}

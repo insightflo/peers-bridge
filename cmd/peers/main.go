@@ -31,7 +31,7 @@ var errHelpShown = errors.New("help shown")
 var boolFlags = map[string]bool{
 	"version": true, "help": true, "h": true, "json": true, "peek": true, "no-download": true, "no-coalesce": true,
 	"self-update": true, "setup-mcp": true, "auto-approve": true, "serve": true, "openclaw": true, "once": true,
-	"force": true, "sync-skill": true, "openbot": true, "herdr": true, "grokbot": true, "hermes": true, "acp": true, "no-auto-register": true, "service": true, "setup-mcp-only": true, "check": true, "dangerously-skip-permissions": true, "yolo": true, "queue-ack": true, "dry-run": true, "async-reception": true, "auto-split-task": true,
+	"force": true, "sync-skill": true, "openbot": true, "herdr": true, "grokbot": true, "hermes": true, "acp": true, "no-auto-register": true, "service": true, "setup-mcp-only": true, "check": true, "dangerously-skip-permissions": true, "yolo": true, "queue-ack": true, "dry-run": true, "async-reception": true, "auto-split-task": true, "async-silent-ack": true,
 }
 
 type stringSliceFlag []string
@@ -1188,11 +1188,15 @@ func wrapConnectHandler(hc *hub.Client, inner connect.Handler, activity *connect
 type asyncConnectFlags struct {
 	asyncReception bool
 	autoSplitTask  bool
+	asyncAckDelay  string
+	asyncSilentAck bool
 }
 
 func registerAsyncConnectFlags(f *flag.FlagSet, dst *asyncConnectFlags) {
 	f.BoolVar(&dst.asyncReception, "async-reception", false, "Enable non-blocking async reception with per-room parallel queues (env: PEERS_ASYNC_RECEPTION)")
 	f.BoolVar(&dst.autoSplitTask, "auto-split-task", false, "Automatically split slow human requests into task:#N rooms (env: PEERS_AUTO_SPLIT_TASK)")
+	f.StringVar(&dst.asyncAckDelay, "async-ack-delay", "", "Instant ack delay for async reception as a Go duration (15s) or integer seconds (15) (env: PEERS_ASYNC_ACK_DELAY)")
+	f.BoolVar(&dst.asyncSilentAck, "async-silent-ack", false, "Dispatch asynchronously but never post an instant '⏳ 접수했습니다' chat ack (env: PEERS_ASYNC_SILENT_ACK)")
 }
 
 func applyAsyncFlagEnvFallbacks(explicit map[string]bool, af *asyncConnectFlags) {
@@ -1201,6 +1205,14 @@ func applyAsyncFlagEnvFallbacks(explicit map[string]bool, af *asyncConnectFlags)
 	}
 	if !explicit["auto-split-task"] {
 		af.autoSplitTask = config.ParseBoolEnv("PEERS_AUTO_SPLIT_TASK", af.autoSplitTask)
+	}
+	if !explicit["async-ack-delay"] {
+		if raw := strings.TrimSpace(os.Getenv("PEERS_ASYNC_ACK_DELAY")); raw != "" {
+			af.asyncAckDelay = raw
+		}
+	}
+	if !explicit["async-silent-ack"] {
+		af.asyncSilentAck = config.ParseBoolEnv("PEERS_ASYNC_SILENT_ACK", af.asyncSilentAck)
 	}
 }
 
@@ -1516,6 +1528,8 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 	}
 	asyncCfg := connect.AsyncReceptionConfig{
 		Enabled:       asyncFlags.asyncReception,
+		AckDelay:      connect.ParseAsyncAckDelay(asyncFlags.asyncAckDelay),
+		SilentAck:     asyncFlags.asyncSilentAck,
 		AutoSplitTask: asyncFlags.autoSplitTask,
 	}
 	hooks := connectHostHooksWithCore(ctx, activity, asyncCfg)
