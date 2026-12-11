@@ -459,9 +459,32 @@ func parseAgyTranscript(path string, cursor Cursor, promptMarker string) State {
 
 	lastFinalText := ""
 	lastFinalID := ""
+	lastFinalLineIdx := 0
 	lastLive := ""
 	working := false
 	sawAnyResponse := false
+
+	// A completed non-tool reply is an anchor: if an automated background
+	// notification (<SYSTEM_MESSAGE>/<hc>/[dgate ...]) arrives after it, that
+	// notification belongs to a different task and must not overwrite the
+	// reply the user already received. Return the anchored reply and advance
+	// the cursor only past it so later events are not silently swallowed.
+	anchoredReply := func() State {
+		state.IsWorking = false
+		state.LiveStatus = lastLive
+		if !state.LocalUserInput && lastFinalText != "" {
+			state.FinalReply = lastFinalText
+			state.FinalEventID = lastFinalID
+		}
+		anchored := nextCur
+		anchored.LineCount = lastFinalLineIdx + 1
+		anchored.MessageCount = lastFinalLineIdx + 1
+		if lastFinalID != "" {
+			anchored.LastEventID = lastFinalID
+		}
+		state.NextCursor = anchored
+		return state
+	}
 
 	for _, ev := range events {
 		etype := asString(ev.obj["type"])
@@ -469,6 +492,9 @@ func parseAgyTranscript(path string, cursor Cursor, promptMarker string) State {
 		case "USER_INPUT":
 			uText := strings.TrimSpace(agyEventContent(path, ev.idx, ev.obj))
 			if isAutomatedSystemUserInput(uText) {
+				if lastFinalText != "" && !state.LocalUserInput {
+					return anchoredReply()
+				}
 				working = true
 				lastFinalText = ""
 				lastFinalID = ""
@@ -504,11 +530,15 @@ func parseAgyTranscript(path string, cursor Cursor, promptMarker string) State {
 				if text != "" {
 					lastFinalText = text
 					lastFinalID = "agy:" + formatStepID(ev.obj["step_index"], ev.idx)
+					lastFinalLineIdx = ev.idx
 					working = false
 				}
 			}
 
 		case "GENERIC", "SYSTEM_MESSAGE", "TOOL_RESULT":
+			if etype == "SYSTEM_MESSAGE" && lastFinalText != "" && !state.LocalUserInput {
+				return anchoredReply()
+			}
 			if sawAnyResponse || state.TurnStarted {
 				working = true
 				lastFinalText = ""
