@@ -2692,7 +2692,7 @@ function taskCounts(): Record<TaskStatus, number> {
 }
 
 
-type HumanApprovalStatus = "pending" | "approved" | "rejected" | "revised";
+type HumanApprovalStatus = "pending" | "approved" | "rejected" | "revised" | "cancelled";
 
 interface HumanApprovalRow {
   id: number;
@@ -2730,7 +2730,7 @@ interface HumanApprovalPublic {
   decided_at: string | null;
 }
 
-const HUMAN_APPROVAL_STATUSES = new Set<string>(["pending", "approved", "rejected", "revised"]);
+const HUMAN_APPROVAL_STATUSES = new Set<string>(["pending", "approved", "rejected", "revised", "cancelled"]);
 const HUMAN_APPROVAL_DECISIONS = new Set<string>(["approved", "rejected", "revised"]);
 
 function toHumanApproval(row: HumanApprovalRow): HumanApprovalPublic {
@@ -3204,6 +3204,173 @@ function handleDecideHumanApproval(id: number, body: Record<string, unknown>, re
   );
   notifyMessage(approval.requester_id, replyId);
   return Response.json({ ok: true, approval, message_id: replyId });
+}
+
+function cancelForbiddenResponse(): Response {
+  return Response.json(
+    { error: "cancel_forbidden", message: "Only the requester, its parent host, or a human operator can cancel an approval" },
+    { status: 403 },
+  );
+}
+
+function clearUnansweredForApprovals(
+  approvals: Array<{ source_message_id: number | null; relay_message_id: number | null }>,
+  now: string,
+): number {
+  const idSet = new Set<number>();
+  for (const ap of approvals) {
+    if (typeof ap.source_message_id === "number" && Number.isInteger(ap.source_message_id) && ap.source_message_id > 0) {
+      idSet.add(ap.source_message_id);
+    }
+    if (typeof ap.relay_message_id === "number" && Number.isInteger(ap.relay_message_id) && ap.relay_message_id > 0) {
+      idSet.add(ap.relay_message_id);
+    }
+  }
+  const ids = Array.from(idSet);
+  if (!ids.length) return 0;
+  const ph = ids.map(() => "?").join(", ");
+  const res = db.run(
+    `UPDATE messages SET unanswered_cleared_at = ? WHERE id IN (${ph}) AND unanswered_cleared_at IS NULL`,
+    [now, ...ids],
+  );
+  return Number(res.changes) || 0;
+}
+
+function handleCancelHumanApproval(id: number, body: Record<string, unknown>, req: Request): Response {
+  if (!Number.isInteger(id) || id <= 0) {
+    return Response.json({ error: "not_found", message: "Approval not found" }, { status: 404 });
+  }
+  const existing = getHumanApproval(id);
+  if (!existing) {
+    return Response.json({ error: "not_found", message: "Approval not found" }, { status: 404 });
+  }
+
+  const requesterPeer = getPeer(existing.requester_id);
+  const headerValues: string[] = [];
+  for (const headerName of ["X-Peers-Id", "X-Peer-Id"]) {
+    const headerValue = (req.headers.get(headerName) ?? "").trim();
+    if (headerValue) headerValues.push(headerValue);
+  }
+
+  let decidedByRaw = "";
+  if (body.decided_by !== undefined && body.decided_by !== null) {
+    if (typeof body.decided_by !== "string") return cancelForbiddenResponse();
+    decidedByRaw = body.decided_by.trim();
+  }
+
+  let hasVerifiedHumanIdentity = false;
+  let hasAuthorizedPeerHeader = false;
+  let actorId = "";
+
+  if (headerValues.length > 0) {
+    for (const headerValue of headerValues) {
+      if (headerValue.toLowerCase() === "dashboard") {
+        hasVerifiedHumanIdentity = true;
+        if (!actorId) actorId = "dashboard";
+        continue;
+      }
+      const headerPeer = resolvePeer(headerValue);
+      if (!headerPeer) {
+        return cancelForbiddenResponse();
+      }
+      const isHuman = (headerPeer.role ?? "").toLowerCase() === "human";
+      const isRequester = headerPeer.id === existing.requester_id;
+      const isParentHost = Boolean(requesterPeer?.host_id && requesterPeer.host_id === headerPeer.id);
+      if (!isHuman && !isRequester && !isParentHost) {
+        return cancelForbiddenResponse();
+      }
+      if (isHuman) hasVerifiedHumanIdentity = true;
+      else hasAuthorizedPeerHeader = true;
+      if (!actorId) actorId = headerPeer.id;
+    }
+  } else if (decidedByRaw) {
+    if (decidedByRaw.toLowerCase() === "dashboard") {
+      hasVerifiedHumanIdentity = true;
+      actorId = "dashboard";
+    } else {
+      const decidedPeer = resolvePeer(decidedByRaw);
+      if (!decidedPeer || (decidedPeer.role ?? "").toLowerCase() !== "human") {
+        return cancelForbiddenResponse();
+      }
+      hasVerifiedHumanIdentity = true;
+      actorId = decidedPeer.id;
+    }
+  }
+
+  if (!hasVerifiedHumanIdentity && !hasAuthorizedPeerHeader) {
+    return cancelForbiddenResponse();
+  }
+
+  const reasonSource = typeof body.reason === "string"
+    ? body.reason
+    : (typeof body.note === "string"
+      ? body.note
+      : (typeof body.decision_note === "string" ? body.decision_note : ""));
+  const reason = reasonSource.trim();
+  if (reason.length > 2000) {
+    return Response.json({ error: "invalid_note", message: "reason must be at most 2000 characters" }, { status: 400 });
+  }
+
+  if (existing.status === "cancelled") {
+    return Response.json({ ok: true, approval: existing, already_cancelled: true, cleared_unanswered: 0 });
+  }
+  if (existing.status !== "pending") {
+    return Response.json(
+      { error: "already_decided", status: existing.status, approval: existing },
+      { status: 409 },
+    );
+  }
+
+  const cancelledAt = new Date().toISOString();
+  const storedDecidedBy = actorId || existing.target_human_id || "dashboard";
+  const updated = db.run(
+    `UPDATE human_approvals
+     SET status = 'cancelled', decision_note = ?, decided_by = ?, decided_at = ?
+     WHERE id = ? AND status = 'pending'`,
+    [reason || "cancelled", storedDecidedBy, cancelledAt, id],
+  );
+  if (Number(updated.changes) !== 1) {
+    const latest = getHumanApproval(id);
+    if (latest?.status === "cancelled") {
+      return Response.json({ ok: true, approval: latest, already_cancelled: true, cleared_unanswered: 0 });
+    }
+    return Response.json(
+      { error: "already_decided", status: latest?.status ?? null, approval: latest },
+      { status: 409 },
+    );
+  }
+  const approval = getHumanApproval(id)!;
+  const clearedUnanswered = clearUnansweredForApprovals([approval], cancelledAt);
+  broadcastSnapshot();
+  return Response.json({ ok: true, approval, already_cancelled: false, cleared_unanswered: clearedUnanswered });
+}
+
+function cancelPendingApprovalsForRequester(requesterId: string, reason = "requester_unregistered"): number {
+  const trimmedId = requesterId.trim();
+  if (!trimmedId) return 0;
+  const now = new Date().toISOString();
+  const note = reason.trim() || "cancelled";
+  const changed = db.transaction(() => {
+    const pending = db.query(
+      "SELECT id, source_message_id, relay_message_id FROM human_approvals WHERE requester_id = ? AND status = 'pending'",
+    ).all(trimmedId) as Array<{ id: number; source_message_id: number | null; relay_message_id: number | null }>;
+    if (!pending.length) return 0;
+    const updated = db.run(
+      `UPDATE human_approvals
+       SET status = 'cancelled', decision_note = ?, decided_by = ?, decided_at = ?
+       WHERE requester_id = ? AND status = 'pending'`,
+      [note, trimmedId, now, trimmedId],
+    );
+    const count = Number(updated.changes) || 0;
+    if (count > 0) {
+      clearUnansweredForApprovals(pending, now);
+    }
+    return count;
+  })();
+  if (changed > 0) {
+    broadcastSnapshot();
+  }
+  return changed;
 }
 
 const TRIVIAL_CHAT_RE = /^(?:응+|어+|네+|예+|그래|좋아|좋아요|알았어|알겠어|알겠어요|고마워|고마워요|감사|감사해|감사합니다|수고|수고했어|수고했어요|안녕|안녕하세요|하이|ㅎㅇ|ㅋㅋ+|ㅎㅎ+|ㅇㅇ+|ㄴㄴ+|ok|okay|yes|no|yep|nope|thanks?|thx|ty|cool|nice|got it|sounds good|done|👍|👌|🙏|🎉|테스트|test)[.!?~ ]*$/i;
@@ -7202,7 +7369,8 @@ function handleUnregister(body: { id: string; bridge_mode?: string }): void {
     deletePeerCascade(body.id);
     deleted = true;
   }
-  broadcastSnapshot();
+  const cancelledApprovals = cancelPendingApprovalsForRequester(peer?.id ?? body.id, "requester_unregistered");
+  if (!cancelledApprovals) broadcastSnapshot();
   if (deleted) broadcastAlertPeers();
 }
 
@@ -11655,6 +11823,7 @@ async function route(req: Request, url: URL): Promise<Response> {
   const clientDirectAlias = (
     (method === "GET" && (path === "/bundle/manifest" || /^\/bundle\/[^/]+$/.test(path))) ||
     ((method === "GET" || method === "POST") && path === "/approvals") ||
+    (method === "POST" && /^\/approvals\/\d+\/cancel$/.test(path)) ||
     (method === "POST" && /^\/peers\/[^/]+\/interrupt$/.test(path)) ||
     (method === "POST" && /^\/peers\/[^/]+\/reconnect$/.test(path)) ||
     (method === "GET" && path === "/tasks") ||
@@ -11667,6 +11836,8 @@ async function route(req: Request, url: URL): Promise<Response> {
       path = `/api/bundle/${path.slice("/bundle/".length)}`;
     } else if (path === "/approvals") {
       path = "/api/approvals";
+    } else if (/^\/approvals\/\d+\/cancel$/.test(path)) {
+      path = `/api${path}`;
     } else if (path === "/tasks") {
       path = "/api/tasks";
     } else if (path === "/tasks/split-from-room") {
@@ -11731,12 +11902,14 @@ async function route(req: Request, url: URL): Promise<Response> {
   const isTaskRoomOpen = method === "POST" && /^\/api\/tasks\/(\d+)\/room$/.test(path);
   const isPeerUpdatePost = method === "POST" && /^\/api\/peers\/([^/]+)\/update$/.test(path);
   const isPeerReconnectPost = method === "POST" && /^\/api\/peers\/([^/]+)\/reconnect$/.test(path);
+  const isApprovalCancelPost = method === "POST" && /^\/(?:api\/)?approvals\/(\d+)\/cancel$/.test(path);
   const isTelephonyOptionalBodyPost = method === "POST" &&
     (path === "/api/telephony/config/reveal" || path === "/api/telephony/test");
   const contentType = req.headers.get("Content-Type")?.toLowerCase() ?? "";
   if (api && !isUpload && !isVoiceTranscribe && (method === "POST" || method === "PATCH" || method === "PUT") &&
       !(isTaskRoomOpen && !contentType) && !(isPeerUpdatePost && !contentType) &&
       !(isPeerReconnectPost && !contentType) &&
+      !(isApprovalCancelPost && !contentType) &&
       !(isTelephonyOptionalBodyPost && !contentType) &&
       !contentType.startsWith("application/json")) {
     return Response.json({ error: "unsupported_media_type" }, { status: 415 });
@@ -11956,8 +12129,8 @@ async function route(req: Request, url: URL): Promise<Response> {
         case "/api/approvals": {
           const requested = Number(url.searchParams.get("limit") ?? "50");
           const statusFilter = (url.searchParams.get("status") ?? "all").trim().toLowerCase();
-          if (statusFilter && statusFilter !== "all" && statusFilter !== "pending") {
-            throw new RequestValidationError("status must be pending or all");
+          if (statusFilter && statusFilter !== "all" && statusFilter !== "pending" && statusFilter !== "cancelled") {
+            throw new RequestValidationError("status must be pending, cancelled, or all");
           }
           return Response.json({
             ok: true,
@@ -12232,6 +12405,24 @@ async function route(req: Request, url: URL): Promise<Response> {
     if (method === "POST" && peerUpdateRoute) {
       await req.json().catch(() => ({}));
       return handlePeerUpdateRequest(decodeURIComponent(peerUpdateRoute[1]), req, url);
+    }
+    const approvalCancelRoute = /^\/(?:api\/)?approvals\/(\d+)\/cancel$/.exec(path);
+    if (method === "POST" && approvalCancelRoute) {
+      const rawBody = await req.text();
+      let payload: Record<string, unknown> = {};
+      if (rawBody.trim()) {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(rawBody);
+        } catch {
+          throw new RequestValidationError("Expected a JSON object");
+        }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          throw new RequestValidationError("Expected a JSON object");
+        }
+        payload = parsed as Record<string, unknown>;
+      }
+      return handleCancelHumanApproval(Number(approvalCancelRoute[1]), payload, req);
     }
     if (method === "POST" || method === "PATCH") {
       const body = await req.json();
