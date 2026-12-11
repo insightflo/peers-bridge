@@ -2020,6 +2020,49 @@ const hubBotSettingStore: HubBotSettingStore = {
 const hubBotAuth = new HubBotAuthController(hubBotSettingStore);
 let hubBotActivity: "idle" | "working" = "idle";
 let hubBotActivityDetail = "";
+let hubBotActivityUpdatedAt: number | null = null;
+// Ref-counted active HubBot work so nested/concurrent tasks never flip the
+// snapshot back to idle while another task is still running.
+let hubBotWorkDepth = 0;
+
+function beginHubBotWork(detail: string): () => void {
+  hubBotWorkDepth += 1;
+  hubBotActivity = "working";
+  hubBotActivityDetail = detail;
+  hubBotActivityUpdatedAt = Date.now();
+  broadcastSnapshot();
+  let finished = false;
+  return () => {
+    if (finished) return;
+    finished = true;
+    hubBotWorkDepth = Math.max(0, hubBotWorkDepth - 1);
+    if (hubBotWorkDepth === 0 && hubBotActivity === "working") {
+      hubBotActivity = "idle";
+      hubBotActivityDetail = "";
+      hubBotActivityUpdatedAt = Date.now();
+      broadcastSnapshot();
+    }
+  };
+}
+
+function updateHubBotWorkDetail(detail: string): void {
+  if (hubBotActivity !== "working") return;
+  if (hubBotActivityDetail === detail) return;
+  hubBotActivityDetail = detail;
+  hubBotActivityUpdatedAt = Date.now();
+  broadcastSnapshot();
+}
+
+/**
+ * Stale TTL for HubBot "working" presence. Defaults to ACTIVITY_STALE_MS;
+ * HUBBOT_ACTIVITY_STALE_MS lets tests exercise expiry without a 10 minute wait.
+ */
+function hubBotActivityStaleMs(): number {
+  const raw = process.env.HUBBOT_ACTIVITY_STALE_MS;
+  if (raw === undefined || raw.trim() === "") return ACTIVITY_STALE_MS;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : ACTIVITY_STALE_MS;
+}
 
 function hubBotActiveTaskCounts(tasks?: HubBotOpsTaskInfo[]): Map<string, number> {
   const counts = new Map<string, number>();
@@ -2519,6 +2562,16 @@ function hubBotLatestMessage(): { id: number; from_id: string; text: string; cre
 
 function getHubBotSnapshot(precomputedPeers?: HubBotPeerView[]): Record<string, unknown> {
   const config = publicHubBotConfig(hubBotSettingStore);
+  // Stale TTL guard: a hung upstream call must never pin HubBot as working.
+  if (
+    hubBotActivity === "working"
+    && hubBotActivityUpdatedAt !== null
+    && Date.now() - hubBotActivityUpdatedAt > hubBotActivityStaleMs()
+  ) {
+    hubBotActivity = "idle";
+    hubBotActivityDetail = "";
+    hubBotWorkDepth = 0;
+  }
   const activityDetail = hubBotActivity === "working"
     ? (hubBotActivityDetail || "메시지를 처리하는 중…")
     : "";
@@ -2543,6 +2596,7 @@ function getHubBotSnapshot(precomputedPeers?: HubBotPeerView[]): Record<string, 
     mode: config.mode,
     activity: hubBotActivity,
     activityDetail,
+    activityUpdatedAt: hubBotActivityUpdatedAt,
     pendingAction: hubBotEngine.getLatestPendingSummary(),
     lastMessage: hubBotLatestMessage(),
     ops: {
@@ -2599,9 +2653,7 @@ function handleHubBotSendMessage(input: {
 }
 
 async function processHubBotTurn(input: { senderId: string; text: string; userMessageId: number }): Promise<void> {
-  hubBotActivity = "working";
-  hubBotActivityDetail = "요청을 분석하고 있어요…";
-  broadcastSnapshot();
+  const done = beginHubBotWork("요청을 분석하고 있어요…");
   try {
     const config = loadHubBotConfig(hubBotSettingStore);
     const mode = deriveHubBotMode(config);
@@ -2611,6 +2663,7 @@ async function processHubBotTurn(input: { senderId: string; text: string; userMe
       message_id: input.userMessageId,
       config,
       mode,
+      onProgress: (detail) => updateHubBotWorkDetail(detail),
     });
     const replyText = (result.text ?? "").trim() || "요청을 처리했지만 표시할 내용이 없습니다. 다시 말씀해 주세요.";
     const replyId = insertMessageRow(
@@ -2642,9 +2695,7 @@ async function processHubBotTurn(input: { senderId: string; text: string; userMe
       broadcastDashboardMessage(replyId);
     } catch { /* never break the broker on HubBot failures */ }
   } finally {
-    hubBotActivity = "idle";
-    hubBotActivityDetail = "";
-    broadcastSnapshot();
+    done();
   }
 }
 
@@ -2850,10 +2901,15 @@ async function handleHubBotOpsRoute(req: Request, url: URL, sub: string, method:
   }
   if (method === "POST" && sub === "/watchdog/scan") {
     const body = await readJsonObject(req);
-    return Response.json(hubBotOps.runWatchdogScan({
-      post_to_chat: body.post_to_chat !== false,
-      force: body.force === true,
-    }));
+    const done = beginHubBotWork("봇 상태 점검 중…");
+    try {
+      return Response.json(hubBotOps.runWatchdogScan({
+        post_to_chat: body.post_to_chat !== false,
+        force: body.force === true,
+      }));
+    } finally {
+      done();
+    }
   }
   if (sub === "/memories") {
     if (method === "GET") {
@@ -2942,9 +2998,14 @@ async function handleHubBotSkillsRoute(req: Request, url: URL, sub: string, meth
   if (method === "POST" && sub === "/dream") {
     const body = await readJsonObject(req);
     const dryRun = body.dry_run !== false;
-    const result = hubBotSkills.runDreamCycle({ dryRun });
-    broadcastSnapshot();
-    return Response.json({ ok: true, dream: result });
+    const done = beginHubBotWork("기억 통합(Dream) 실행 중…");
+    try {
+      const result = hubBotSkills.runDreamCycle({ dryRun });
+      broadcastSnapshot();
+      return Response.json({ ok: true, dream: result });
+    } finally {
+      done();
+    }
   }
   if (method === "GET" && sub === "/dream/history") {
     const limit = Number(url.searchParams.get("limit") ?? 20);
@@ -13991,7 +14052,12 @@ const hubBotWatchdogTimer = HUBBOT_WATCHDOG_INTERVAL_MS > 0
           (peer) => peer.id !== HUBBOT_ID && (peer.role ?? "").toLowerCase() !== "human",
         );
         if (!external.length) return;
-        hubBotOps.runWatchdogScan({ post_to_chat: true, force: false });
+        const done = beginHubBotWork("봇 상태 점검 중…");
+        try {
+          hubBotOps.runWatchdogScan({ post_to_chat: true, force: false });
+        } finally {
+          done();
+        }
       } catch {
         /* Background watchdog failures must never break the broker. */
       }
