@@ -3117,6 +3117,16 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <button type="button" data-pc-bot="pi" aria-pressed="false">Pi</button>
    <button type="button" data-pc-bot="opencode" aria-pressed="false">OpenCode</button>
   </div>
+  <div class="pills group" id="mcpPcBotExtraPills" role="group" aria-label="추가 CLI 선택: Grok" style="flex-wrap:wrap" hidden>
+   <button type="button" data-pc-bot="grok" aria-pressed="false">Grok</button>
+  </div>
+  <div class="pills group" id="mcpPcIoModePills" role="group" aria-label="CLI 연결 방식 선택: Headless CLI · 허더 실시간 터미널 · ACP 상주 프로세스" style="flex-wrap:wrap" hidden>
+   <button type="button" data-io-mode="headless" aria-pressed="true"><span class="kub-ico-slot" data-kub-ico="keyboard" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">Headless CLI 모드 (--headless)</span></button>
+   <button type="button" data-io-mode="cli" aria-pressed="false"><span class="kub-ico-slot" data-kub-ico="bot" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">상시 CLI 봇 (--cli)</span></button>
+   <button type="button" data-io-mode="herdr" aria-pressed="false"><span class="kub-ico-slot" data-kub-ico="terminal" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">허더 실시간 터미널 (--herdr)</span></button>
+   <button type="button" data-io-mode="acp" aria-pressed="false"><span class="kub-ico-slot" data-kub-ico="plug" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">ACP 상주 프로세스 (--acp)</span></button>
+  </div>
+  <p class="svc-inline-note" id="mcpPcIoModeHint" hidden></p>
   <p class="svc-inline-note" id="mcpWhereHint"></p>
  </div>
  <div class="svc-step" id="mcpStep2Box">
@@ -11461,11 +11471,22 @@ function buildUnifiedPeersLauncher(opts = {}, connectArgs = '') {
  return lines.join('\n');
 }
 function buildCliBotAgentSnippet(opts = {}) {
- const cliNames = ['auto', 'claude', 'codex', 'gemini', 'agy', 'pi', 'opencode'];
+ const cliNames = ['auto', 'claude', 'codex', 'gemini', 'agy', 'pi', 'opencode', 'grok'];
  const requestedCli = cleanSnippetLine(opts.cli || 'auto').toLowerCase();
  const cli = cliNames.includes(requestedCli) ? requestedCli : 'auto';
  const label = cleanSnippetLine(opts.label || 'Coding-CLI-Bot') || 'Coding-CLI-Bot';
  return buildUnifiedPeersLauncher(opts, 'connect --env-file ~/.peers-bridge/hub.env --cli ' + cli + ' --name ' + shQuote(label) + ' --setup-mcp');
+}
+function buildPeersHeadlessSnippet(opts = {}) {
+ const cliNames = ['auto', 'claude', 'codex', 'gemini', 'agy', 'pi', 'opencode', 'grok'];
+ const requestedCli = cleanSnippetLine(opts.cli || 'auto').toLowerCase();
+ const cli = cliNames.includes(requestedCli) ? requestedCli : 'auto';
+ const label = cleanSnippetLine(opts.label || 'Coding-CLI-Bot') || 'Coding-CLI-Bot';
+ return buildUnifiedPeersLauncher(opts, 'connect --env-file ~/.peers-bridge/hub.env --headless ' + cli + ' --name ' + shQuote(label) + ' --setup-mcp');
+}
+function buildPeersAcpSnippet(opts = {}) {
+ const label = cleanSnippetLine(opts.label || 'ACP-Agent') || 'ACP-Agent';
+ return buildUnifiedPeersLauncher(opts, 'connect --env-file ~/.peers-bridge/hub.env --acp --acp-cmd <path-to-acp-agent> --name ' + shQuote(label));
 }
 function buildPeersOpenBotSnippet(opts = {}) {
  const label = cleanSnippetLine(opts.label || 'OpenBot-Host') || 'OpenBot-Host';
@@ -11552,7 +11573,7 @@ function buildPeersHerdrLiveSessionCommand() {
 }
 function buildLegacyCliBotAgentSnippet(opts = {}) {
  const origin = cleanSnippetLine(opts.origin || location.origin || 'http://127.0.0.1:7899').replace(/\/+$/, '');
- const cliNames = ['auto', 'claude', 'codex', 'gemini', 'agy', 'pi', 'opencode'];
+ const cliNames = ['auto', 'claude', 'codex', 'gemini', 'agy', 'pi', 'opencode', 'grok'];
  const requestedCli = cleanSnippetLine(opts.cli || 'auto').toLowerCase();
  const cli = cliNames.includes(requestedCli) ? requestedCli : 'auto';
  const label = cleanSnippetLine(opts.label || 'Coding-CLI-Bot') || 'Coding-CLI-Bot';
@@ -12067,7 +12088,7 @@ $('peerHistoryCloseBtn').addEventListener('click',() => $('peerHistoryDialog').c
 $('peerHistoryDialog').addEventListener('click',event => { if (event.target === $('peerHistoryDialog')) $('peerHistoryDialog').close(); });
 $('peerHistoryChatBtn').addEventListener('click',() => { const id = selected; $('peerHistoryDialog').close(); if (id) openMessengerRoom('direct:' + id); });
 $('openSvcGuideBtn').addEventListener('click',() => { if (selected) openServiceGuide(selected); });
-let mcpDialogPeerId = '', mcpDialogFormat = 'url', resolvedHubToken = '', mcpPcBotSelection = '';
+let mcpDialogPeerId = '', mcpDialogFormat = 'url', resolvedHubToken = '', mcpPcBotSelection = '', mcpPcIoMode = 'headless';
 function effectiveMcpToken() {
  return token || resolvedHubToken || '';
 }
@@ -12236,6 +12257,19 @@ function renderMcpDialog() {
  if ($('mcpFormatTabs')) $('mcpFormatTabs').setAttribute('aria-label', t('봇 연결 유형 선택', 'Select bot connection type'));
  if ($('mcpAiAppSubtabs')) $('mcpAiAppSubtabs').setAttribute('aria-label', t('AI 앱 설정 형식 선택', 'Select AI app config format'));
  if ($('mcpPcBotPills')) $('mcpPcBotPills').setAttribute('aria-label', t('PC·서버 봇 종류 선택', 'Select PC or server bot type'));
+ if ($('mcpPcIoModePills')) {
+  $('mcpPcIoModePills').setAttribute('aria-label', t('CLI 연결 방식 선택: Headless CLI · 허더 실시간 터미널 · ACP 상주 프로세스', 'CLI connection mode: Headless CLI · Herdr live terminal · ACP resident process'));
+  const ioLabels = {
+   headless: t('Headless CLI 모드 (--headless)', 'Headless CLI mode (--headless)'),
+   cli: t('상시 CLI 봇 (--cli)', 'Always-on CLI bot (--cli)'),
+   herdr: t('허더 실시간 터미널 (--herdr)', 'Herdr live terminal (--herdr)'),
+   acp: t('ACP 상주 프로세스 (--acp)', 'ACP resident process (--acp)'),
+  };
+  for (const b of $('mcpPcIoModePills').querySelectorAll('button[data-io-mode]')) {
+   const lbl = b.querySelector('.kub-lbl');
+   if (lbl) setTextIfChanged(lbl, ioLabels[b.dataset.ioMode] || b.dataset.ioMode);
+  }
+ }
  const cliOnlyPills = $('mcpCliOnlyPills') || document.querySelector('#mcpCliOnlyDetails .pills.group');
  if (cliOnlyPills) cliOnlyPills.setAttribute('aria-label', t('터미널 MCP 도구 선택', 'Select terminal MCP tool'));
  syncMcpCopyButton('mcpCopyUrlBtn', '주소 복사', 'Copy URL');
@@ -12267,6 +12301,9 @@ function renderMcpDialog() {
  if ($('mcpAdvancedTools')) $('mcpAdvancedTools').hidden = !isAiAppMode;
  if ($('mcpAiAppSubtabs')) $('mcpAiAppSubtabs').hidden = !isAiAppMode;
  if ($('mcpPcBotPills')) $('mcpPcBotPills').hidden = !isPcMode;
+ if ($('mcpPcBotExtraPills')) $('mcpPcBotExtraPills').hidden = !isPcMode;
+ if ($('mcpPcIoModePills')) $('mcpPcIoModePills').hidden = !isPcMode;
+ if ($('mcpPcIoModeHint')) $('mcpPcIoModeHint').hidden = !isPcMode;
  const cliOnlyDetails = $('mcpCliOnlyDetails');
  if (cliOnlyDetails) {
   cliOnlyDetails.hidden = !isPcMode;
@@ -12305,17 +12342,34 @@ function renderMcpDialog() {
   setTextIfChanged($('mcpCheckText'), t('봇이 인스턴스 브릿지 연결 확인 후 대표님(CEO)에게 설정 완료 메시지를 보내면 바로 온라인이 됩니다. 허브 토큰은 프롬프트가 아니라 [허브 토큰 복사] 버튼으로만 별도 전달하세요.', 'Once the bot verifies its bridge connection and sends a setup-complete message to the CEO, it comes online right away. Share the hub token separately via [Copy Hub Token], never inside the prompt.'));
  } else if (mcpDialogFormat === 'cli-bot') {
   let pcKind = mcpPcBotSelection || detectPcCliKind(peer);
-  if (pcKind !== 'openbot' && !['auto','claude','codex','gemini','agy','pi','opencode'].includes(pcKind)) pcKind = 'auto';
+  if (pcKind !== 'openbot' && !['auto','claude','codex','gemini','agy','pi','opencode','grok'].includes(pcKind)) pcKind = 'auto';
   setTextIfChanged($('mcpWhereHint'), t(
    '1. OpenBot 또는 코딩 CLI가 설치된 컴퓨터를 고르세요.\n2. 아래 안전한 1-커맨드를 그 컴퓨터 터미널에 붙여넣으면 상시 자동응답 봇이 실행됩니다.\n3. MCP 도구만 필요하면 아래 접이식 고급 안내를 여세요.',
    '1. Choose the machine running OpenBot or a coding CLI.\n2. Paste the safe one-command block into that machine\'s terminal to run an always-on auto-reply bot.\n3. Open the collapsed advanced section only if you need MCP tools without the bot runner.'
   ));
-  setTextIfChanged($('mcpSnippetTitle'), pcKind === 'openbot'
+  if ($('mcpPcIoModeHint')) setTextIfChanged($('mcpPcIoModeHint'), t(
+   'Headless CLI 모드는 허더(Herdr) 터미널 없이도 구조화된 CLI 입출력으로 대화합니다. 허더는 이미 켜 둔 실시간 터미널 세션에 붙을 때만, ACP는 JSON-RPC 상주 프로세스를 쓸 때만 고르세요.',
+   'Headless CLI chats through structured CLI I/O without any Herdr terminal. Pick Herdr only to attach existing live terminal sessions, and ACP only for a persistent JSON-RPC process.'
+  ));
+  const activeIoMode = (typeof mcpPcIoMode === 'undefined' ? 'headless' : mcpPcIoMode);
+  const ioMode = pcKind === 'openbot' ? 'openbot' : activeIoMode;
+  const snippetTitle = ioMode === 'openbot'
    ? t('OpenBot 머신을 연결하는 안전한 1-커맨드', 'Safe one-command connector for an OpenBot machine')
-   : t('코딩 CLI를 상시 자동응답 봇으로 실행하는 안전한 1-커맨드', 'Safe one-command launcher for an always-on coding CLI bot'));
-  setTextIfChanged($('mcpSnippetBox'), pcKind === 'openbot'
-   ? buildPeersOpenBotSnippet({ label: peer ? label : 'OpenBot-Host', includeToken: includeTokChecked, origin: location.origin })
-   : buildCliBotAgentSnippet({ cli: pcKind, label: peer ? label : 'Coding-CLI-Bot', includeToken: includeTokChecked, origin: location.origin }));
+   : ioMode === 'headless'
+    ? t('Headless CLI 모드로 연결하는 안전한 1-커맨드 (--headless, 허더 불필요)', 'Safe one-command Headless CLI connector (--headless, no Herdr needed)')
+    : ioMode === 'herdr'
+     ? t('허더(Herdr) 실시간 터미널 세션 연결 (--herdr)', 'Connect live Herdr terminal sessions (--herdr)')
+     : ioMode === 'acp'
+      ? t('ACP 상주 프로세스 연결 (--acp)', 'Connect a resident ACP process (--acp)')
+      : t('코딩 CLI를 상시 자동응답 봇으로 실행하는 안전한 1-커맨드', 'Safe one-command launcher for an always-on coding CLI bot');
+  const snippetOrigin = location.origin;
+  setTextIfChanged($('mcpSnippetTitle'), snippetTitle);
+  setTextIfChanged($('mcpSnippetBox'),
+   ioMode === 'openbot' ? buildPeersOpenBotSnippet({ label: peer ? label : 'OpenBot-Host', includeToken: includeTokChecked, origin: snippetOrigin })
+   : ioMode === 'headless' ? buildPeersHeadlessSnippet({ cli: pcKind, label: peer ? label : 'Coding-CLI-Bot', includeToken: includeTokChecked, origin: snippetOrigin })
+   : ioMode === 'herdr' ? buildPeersHerdrLiveSessionCommand()
+   : ioMode === 'acp' ? buildPeersAcpSnippet({ label: peer ? label : 'ACP-Agent', includeToken: includeTokChecked, origin: snippetOrigin })
+   : buildCliBotAgentSnippet({ cli: pcKind, label: peer ? label : 'Coding-CLI-Bot', includeToken: includeTokChecked, origin: snippetOrigin }));
  } else if (mcpDialogFormat === 'claude') {
   setTextIfChanged($('mcpWhereHint'), t(
    '1. Claude Code를 사용하는 터미널을 열어 주세요.\n2. 아래 명령을 붙여넣고 Enter를 누르세요. 사용자 범위(--scope user)로 한 번만 등록됩니다.\n3. 연결된 봇 목록을 물어보면 완료입니다.',
@@ -12390,6 +12444,17 @@ function renderMcpDialog() {
    b.setAttribute('aria-pressed', String(mcpDialogFormat === 'cli-bot' && b.dataset.pcBot === activePc));
   }
  }
+ const extraPcPills = $('mcpPcBotExtraPills');
+ if (extraPcPills) {
+  const activeExtraPc = mcpPcBotSelection || detectPcCliKind(peer);
+  for (const b of extraPcPills.querySelectorAll('button')) {
+   b.setAttribute('aria-pressed', String(mcpDialogFormat === 'cli-bot' && b.dataset.pcBot === activeExtraPc));
+  }
+ }
+ const ioPills = $('mcpPcIoModePills');
+ if (ioPills) for (const b of ioPills.querySelectorAll('button[data-io-mode]')) {
+  b.setAttribute('aria-pressed', String(mcpDialogFormat === 'cli-bot' && b.dataset.ioMode === (typeof mcpPcIoMode === 'undefined' ? 'headless' : mcpPcIoMode)));
+ }
  if (cliOnlyDetails) for (const b of cliOnlyDetails.querySelectorAll('button')) {
   b.setAttribute('aria-pressed', String(b.dataset.fmt === mcpDialogFormat));
  }
@@ -12421,7 +12486,7 @@ function defaultMcpFormatForPeer(peer) {
   || role === 'openbot-host' || kind === 'openbot' || kind === 'openbot-host'
   || /(^|[^a-z0-9])claude[-_\s]+code($|[^a-z0-9])/.test(roleAlias)
  ) return 'cli-bot';
- for (const key of ['cli', 'openbot', 'openbot-host', 'peers', 'cli_bridge.py', 'codex', 'gemini', 'agy', 'pi', 'opencode']) {
+ for (const key of ['cli', 'headless', 'acp', 'openbot', 'openbot-host', 'peers', 'cli_bridge.py', 'codex', 'gemini', 'agy', 'pi', 'opencode', 'grok']) {
   if (role === key || provider === key || adapter === key || new RegExp('(^|[^a-z0-9])' + key.replace(/[.-]/g, '\\$&') + '($|[^a-z0-9])').test(roleAlias)) return 'cli-bot';
  }
  if (role === 'mcp' || provider === 'mcp' || hay.includes('claude') || hay.includes('cursor')) return 'url';
@@ -12441,8 +12506,11 @@ $('openMcpDialogBtn').addEventListener('click',() => { if (selected) openMcpDial
 for (const b of document.querySelectorAll('#mcpFormatTabs button[data-fmt], #mcpAiAppSubtabs button[data-fmt], #mcpCliOnlyDetails button[data-fmt]')) {
  b.addEventListener('click',() => { mcpDialogFormat = b.dataset.fmt || 'url'; renderMcpDialog(); });
 }
-for (const b of document.querySelectorAll('#mcpPcBotPills button[data-pc-bot]')) {
+for (const b of document.querySelectorAll('#mcpPcBotPills button[data-pc-bot], #mcpPcBotExtraPills button[data-pc-bot]')) {
  b.addEventListener('click',() => { mcpPcBotSelection = b.dataset.pcBot || 'auto'; mcpDialogFormat = 'cli-bot'; renderMcpDialog(); });
+}
+for (const b of document.querySelectorAll('#mcpPcIoModePills button[data-io-mode]')) {
+ b.addEventListener('click',() => { mcpPcIoMode = b.dataset.ioMode || 'headless'; mcpDialogFormat = 'cli-bot'; renderMcpDialog(); });
 }
 $('mcpIncludeToken').addEventListener('change', renderMcpDialog);
 $('mcpCopyUrlBtn').addEventListener('click',() => copyPlainText($('mcpUrlBox').textContent, $('mcpCopyUrlBtn')));
@@ -12954,9 +13022,10 @@ function buildInstallWizardSteps(target, includeTok) {
   const openbotCmd = buildPeersOpenBotSnippet({ label: 'OpenBot-Host', includeToken: includeTok, origin });
   const doctorCmd = buildPeersDoctorCommand();
   const cliChoiceCmd = [
-   '# auto 대신 사용할 CLI를 하나만 골라 --cli 값을 바꾸세요: claude · codex · gemini · agy · pi · opencode',
+   '# auto 대신 사용할 CLI를 하나만 골라 --cli 값을 바꾸세요: claude · codex · gemini · agy · pi · opencode · grok',
    'PEERS_BIN="$(command -v peers || echo "$HOME/.local/bin/peers")" && "$PEERS_BIN" connect --env-file ~/.peers-bridge/hub.env --cli claude --name \'Claude-CLI-Bot\' --setup-mcp',
   ].join('\n');
+  const headlessCmd = buildPeersHeadlessSnippet({ cli: 'auto', label: 'Coding-CLI-Bot', includeToken: includeTok, origin });
   const herdrLiveCmd = buildPeersHerdrLiveSessionCommand();
   const legacyCliCmd = buildLegacyCliBotAgentSnippet({ cli: 'auto', label: 'Coding-CLI-Bot', includeToken: includeTok, origin });
   const legacyEnvLines = hubEnvFileLines(origin, tok);
@@ -12999,8 +13068,8 @@ function buildInstallWizardSteps(target, includeTok) {
    {
     titleKo: '1단계 · OpenBot 또는 코딩 CLI 상시 봇 실행 (권장)',
     titleEn: 'Step 1 · Run OpenBot or a Coding CLI Bot with the peers Binary (Recommended)',
-    descKo: 'Python 설치나 git clone 없이 OpenBot 호스트 또는 Claude Code · Codex · Gemini · agy · Pi · OpenCode를 상시 자동응답 봇으로 실행합니다. hub.env(chmod 600)를 먼저 저장하고 install.sh가 OS/아키텍처에 맞는 단일 peers 바이너리를 안전하게 설치합니다.',
-    descEn: 'Run an OpenBot host or Claude Code, Codex, Gemini, agy, Pi, or OpenCode as an always-on auto-reply agent with no Python setup and no git clone. The snippet writes hub.env (chmod 600) first, then install.sh safely installs the correct single peers binary for the OS/architecture.',
+    descKo: 'Python 설치나 git clone 없이 OpenBot 호스트 또는 Claude Code · Codex · Gemini · agy · Pi · OpenCode · Grok을 상시 자동응답 봇으로 실행합니다. 허더(Herdr) 터미널이 필요 없는 Headless CLI 모드(--headless)도 같은 방식으로 동작합니다. hub.env(chmod 600)를 먼저 저장하고 install.sh가 OS/아키텍처에 맞는 단일 peers 바이너리를 안전하게 설치합니다.',
+    descEn: 'Run an OpenBot host or Claude Code, Codex, Gemini, agy, Pi, OpenCode, or Grok as an always-on auto-reply agent with no Python setup and no git clone. Headless CLI mode (--headless) works the same way and needs no Herdr terminal. The snippet writes hub.env (chmod 600) first, then install.sh safely installs the correct single peers binary for the OS/architecture.',
     cmds: [
      { titleKo: 'OpenBot 호스트 안전한 1-커맨드 설치·연결', titleEn: 'OpenBot host safe 1-command install & connect', cmd: openbotCmd },
      { titleKo: '코딩 CLI 안전한 1-커맨드 설치·실행 (--cli auto --setup-mcp)', titleEn: 'Coding CLI safe 1-command install & launch (--cli auto --setup-mcp)', cmd: cliBotCmd },
@@ -13009,11 +13078,12 @@ function buildInstallWizardSteps(target, includeTok) {
    {
     titleKo: '2단계 · peers doctor 점검 & CLI/Herdr 선택',
     titleEn: 'Step 2 · peers doctor Check & CLI/Herdr Selection',
-    descKo: '--setup-mcp는 선택한 CLI에 peers-bridge MCP 도구도 함께 등록합니다. peers doctor로 CLI 인식과 허브 연결을 점검하고, auto가 다른 CLI를 고르면 --cli를 직접 지정하세요. 기존 live Herdr(hc) 세션은 peers connect --herdr로 연결할 수 있습니다.',
-    descEn: '--setup-mcp also registers peers-bridge MCP tools in the selected CLI. Use peers doctor to verify CLI detection and hub reachability, or set --cli explicitly if auto picks the wrong one. Existing live Herdr(hc) sessions can connect with peers connect --herdr.',
+    descKo: '--setup-mcp는 선택한 CLI에 peers-bridge MCP 도구도 함께 등록합니다. peers doctor로 CLI 인식과 허브 연결을 점검하고, auto가 다른 CLI를 고르면 --cli를 직접 지정하세요. 기존 live Herdr(hc) 세션은 peers connect --herdr로 연결할 수 있습니다. 세 가지 대화 입출력 방식 중에서 고르세요 — Headless CLI(peers connect --headless, 터미널·허더 불필요) · Herdr 실시간 터미널(peers connect --herdr) · ACP 상주 프로세스(peers connect --acp).',
+    descEn: '--setup-mcp also registers peers-bridge MCP tools in the selected CLI. Use peers doctor to verify CLI detection and hub reachability, or set --cli explicitly if auto picks the wrong one. Existing live Herdr(hc) sessions can connect with peers connect --herdr. Choose one of three chat I/O modes — Headless CLI (peers connect --headless, no terminal or Herdr needed), Herdr live terminal (peers connect --herdr), or ACP resident process (peers connect --acp).',
     cmds: [
      { titleKo: '설치 점검 (peers doctor)', titleEn: 'Diagnostics (peers doctor)', cmd: doctorCmd },
-     { titleKo: 'CLI 직접 선택 예시', titleEn: 'Explicit CLI example', cmd: cliChoiceCmd },
+     { titleKo: 'Headless CLI 모드 연결 (peers connect --headless · 허더 불필요)', titleEn: 'Headless CLI mode (peers connect --headless · no Herdr needed)', cmd: headlessCmd },
+     { titleKo: 'CLI 직접 선택 예시 (--cli)', titleEn: 'Explicit CLI example (--cli)', cmd: cliChoiceCmd },
      { titleKo: 'live Herdr(hc) 세션 연결 (peers connect --herdr)', titleEn: 'Connect live Herdr(hc) sessions (peers connect --herdr)', cmd: herdrLiveCmd },
     ],
    },
@@ -14091,6 +14161,7 @@ function applyStaticLang() {
  if ($('mcpFormatTabs')) $('mcpFormatTabs').setAttribute('aria-label', t('봇 연결 유형 선택', 'Select bot connection type'));
  if ($('mcpAiAppSubtabs')) $('mcpAiAppSubtabs').setAttribute('aria-label', t('AI 앱 설정 형식 선택', 'Select AI app config format'));
  if ($('mcpPcBotPills')) $('mcpPcBotPills').setAttribute('aria-label', t('PC·서버 봇 종류 선택', 'Select PC or server bot type'));
+ if ($('mcpPcBotExtraPills')) $('mcpPcBotExtraPills').setAttribute('aria-label', t('추가 CLI 선택: Grok', 'Additional CLI: Grok'));
  const cliOnlyPillsStatic = $('mcpCliOnlyPills') || document.querySelector('#mcpCliOnlyDetails .pills.group');
  if (cliOnlyPillsStatic) cliOnlyPillsStatic.setAttribute('aria-label', t('터미널 MCP 도구 선택', 'Select terminal MCP tool'));
  renderMcpFormatTabLabels();

@@ -260,7 +260,9 @@ irm https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/insta
 ```
 
 ```bash
-peers connect --cli <claude|codex|agy|pi|gemini|opencode|auto> --name <label> --setup-mcp
+peers connect --cli <claude|codex|agy|pi|gemini|opencode|grok|auto> --name <label> --setup-mcp
+peers connect --headless <claude|codex|agy|pi|gemini|opencode|grok|auto> --name <label> --setup-mcp
+peers connect --acp --acp-cmd <path-to-acp-agent> --name <label>
 peers connect --openbot --name <host-label>
 peers connect --hermes --name Hermes
 peers connect --herdr --config ~/.config/peers-bridge/herdr.json
@@ -279,7 +281,17 @@ peers self-update
 
 ### ① Unified `peers` CLI quick reference
 
-Use `peers connect --cli` for always-on coding CLI bots, `peers connect --openbot` for an OpenBot machine bridge, `peers connect --herdr` for existing live Herdr(`hc`) sessions, and `peers connect --grokbot` for a local Grok browser bridge. Use `peers doctor` whenever setup is unclear; it checks hub reachability, auth, CLI detection, executable version, and SHA-256 without printing tokens.
+Use `peers connect --cli` for always-on coding CLI bots, `peers connect --headless` for terminal-free structured CLI I/O, `peers connect --acp` for a resident JSON-RPC agent, `peers connect --openbot` for an OpenBot machine bridge, `peers connect --herdr` for existing live Herdr(`hc`) sessions, and `peers connect --grokbot` for a local Grok browser bridge. Use `peers doctor` whenever setup is unclear; it checks hub reachability, auth, CLI detection, executable version, and SHA-256 without printing tokens.
+
+### CLI chat I/O modes — Headless vs Herdr vs ACP
+
+| Mode | Command | When to use it | What it does |
+| --- | --- | --- | --- |
+| **Headless CLI** | `peers connect --headless <cli>` | You just want to chat with Claude Code, Codex, Gemini, agy, Pi, OpenCode, or **Grok** and do **not** want to keep a terminal or Herdr around. | No terminal/Herdr needed. Runs each turn headlessly, streams structured JSON/stdout progress live, isolates sessions per room, supports `Interrupt` cancellation, and accepts a custom CLI via `--headless-cmd`. |
+| **Herdr Bridge** | `peers connect --herdr` | You already drive long-lived interactive terminals with Herdr (`hc`) and want the hub to attach to them. | Attaches to live Herdr interactive terminal sessions and mirrors their prompts/replies in the hub. |
+| **ACP** | `peers connect --acp` | Your agent exposes an Agent Client Protocol server over stdio. | Launches a persistent JSON-RPC 2.0 stdio subprocess and routes hub messages through the Agent Client Protocol. |
+
+Existing always-on `peers connect --cli <cli> --setup-mcp` bots remain fully supported; the three modes above are about **how** a CLI turn is executed, not about which bot you are.
 
 ### ② Remote MCP (Easiest — Zero Install)
 
