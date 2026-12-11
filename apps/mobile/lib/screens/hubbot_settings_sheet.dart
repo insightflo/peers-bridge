@@ -38,28 +38,150 @@ class HubBotSettingsSheet extends StatefulWidget {
   State<HubBotSettingsSheet> createState() => _HubBotSettingsSheetState();
 }
 
-const _kAuthProviders = <({String id, String label})>[
+/// Built-in subscription / gateway providers used when the hub advertises no
+/// dynamic catalog (older hubs) and as a label fallback for server entries.
+const _kFallbackAuthProviders = <({String id, String label})>[
   (id: 'chatgpt-sub', label: 'ChatGPT 구독'),
   (id: 'claude-sub', label: 'Claude 구독'),
+  (id: 'gemini-sub', label: 'Gemini 구독'),
   (id: 'grok-sub', label: 'Grok 구독'),
+  (id: 'ocx-proxy', label: 'OpenCodex (ocx) 로컬 게이트웨이'),
   (id: 'oauth-bearer', label: 'OAuth 토큰 직접 연결'),
 ];
 
-const _kApiProviders = <String>[
-  'openai',
-  'anthropic',
-  'gemini',
-  'openrouter',
-  'ollama',
+/// Rich fallback API-key catalog mirroring the broker's `ocx`-inspired list.
+/// Used only when the hub does not advertise its own `providers` array.
+const _kFallbackApiProviders = <HubBotProviderSpec>[
+  HubBotProviderSpec(
+    id: 'openai',
+    label: 'OpenAI',
+    authType: 'api_key',
+    baseUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-5.2',
+  ),
+  HubBotProviderSpec(
+    id: 'anthropic',
+    label: 'Anthropic',
+    authType: 'api_key',
+    baseUrl: 'https://api.anthropic.com/v1',
+    defaultModel: 'claude-sonnet-4.6',
+  ),
+  HubBotProviderSpec(
+    id: 'gemini',
+    label: 'Gemini',
+    authType: 'api_key',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    defaultModel: 'gemini-2.5-flash',
+  ),
+  HubBotProviderSpec(
+    id: 'zai',
+    label: 'Z.AI · GLM Coding Plan',
+    authType: 'api_key',
+    baseUrl: 'https://api.z.ai/api/coding/paas/v4',
+    defaultModel: 'glm-5.3',
+  ),
+  HubBotProviderSpec(
+    id: 'zhipu-bigmodel',
+    label: 'Zhipu BigModel',
+    authType: 'api_key',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    defaultModel: 'glm-4.6',
+  ),
+  HubBotProviderSpec(
+    id: 'xai',
+    label: 'xAI Grok',
+    authType: 'api_key',
+    baseUrl: 'https://api.x.ai/v1',
+    defaultModel: 'grok-4',
+  ),
+  HubBotProviderSpec(
+    id: 'deepseek',
+    label: 'DeepSeek',
+    authType: 'api_key',
+    baseUrl: 'https://api.deepseek.com/v1',
+    defaultModel: 'deepseek-chat',
+  ),
+  HubBotProviderSpec(
+    id: 'moonshot',
+    label: 'Moonshot Kimi',
+    authType: 'api_key',
+    baseUrl: 'https://api.moonshot.cn/v1',
+    defaultModel: 'kimi-k2-0905-preview',
+  ),
+  HubBotProviderSpec(
+    id: 'kimi-coding',
+    label: 'Kimi Coding Plan',
+    authType: 'api_key',
+    baseUrl: 'https://api.kimi.com/coding/v1',
+    defaultModel: 'kimi-k2-turbo-preview',
+  ),
+  HubBotProviderSpec(
+    id: 'qwen-cloud',
+    label: 'Qwen Cloud',
+    authType: 'api_key',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    defaultModel: 'qwen3-coder-plus',
+  ),
+  HubBotProviderSpec(
+    id: 'minimax',
+    label: 'MiniMax',
+    authType: 'api_key',
+    baseUrl: 'https://api.minimax.io/v1',
+    defaultModel: 'MiniMax-M2',
+  ),
+  HubBotProviderSpec(
+    id: 'groq',
+    label: 'Groq',
+    authType: 'api_key',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    defaultModel: 'llama-3.3-70b-versatile',
+  ),
+  HubBotProviderSpec(
+    id: 'cerebras',
+    label: 'Cerebras',
+    authType: 'api_key',
+    baseUrl: 'https://api.cerebras.ai/v1',
+    defaultModel: 'llama-3.3-70b',
+  ),
+  HubBotProviderSpec(
+    id: 'openrouter',
+    label: 'OpenRouter',
+    authType: 'api_key',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    defaultModel: 'openai/gpt-4.1-mini',
+  ),
+  HubBotProviderSpec(
+    id: 'ollama',
+    label: 'Ollama / Custom',
+    authType: 'api_key',
+    baseUrl: 'http://127.0.0.1:11434/v1',
+    defaultModel: 'llama3.1',
+    requiresBaseUrl: true,
+  ),
+  HubBotProviderSpec(
+    id: 'anthropic-compat',
+    label: 'Anthropic 호환 (Custom)',
+    authType: 'api_key',
+    baseUrl: 'https://api.anthropic.com/v1',
+    defaultModel: 'claude-sonnet-4.6',
+    requiresBaseUrl: true,
+  ),
 ];
 
-const _kApiProviderLabels = <String, String>{
-  'openai': 'OpenAI',
-  'anthropic': 'Anthropic',
-  'gemini': 'Gemini',
-  'openrouter': 'OpenRouter',
-  'ollama': 'Ollama / Custom',
-};
+const _kOcxProxyDefaultBaseUrl = 'http://127.0.0.1:8080/v1';
+const _kOcxProxyDefaultModel = 'glm-zcode/glm-5.3';
+
+String _normalizeProviderId(String id) {
+  final trimmed = id.trim();
+  return trimmed == 'openai-compat' ? 'ollama' : trimmed;
+}
+
+HubBotProviderSpec? _fallbackApiProvider(String id) {
+  for (final spec in _kFallbackApiProviders) {
+    if (spec.id == id) return spec;
+  }
+  return null;
+}
 
 class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
   static const _pollInterval = Duration(seconds: 2);
@@ -71,6 +193,7 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
   late final TextEditingController _apiKeyCtrl;
   late final TextEditingController _oauthTokenCtrl;
   late final TextEditingController _oauthRefreshUrlCtrl;
+  late final TextEditingController _gatewayTokenCtrl;
   late final TextEditingController _systemPromptCtrl;
   late final TextEditingController _codeCtrl;
   late final TextEditingController _stallThresholdCtrl;
@@ -113,6 +236,7 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
     _apiKeyCtrl = TextEditingController();
     _oauthTokenCtrl = TextEditingController();
     _oauthRefreshUrlCtrl = TextEditingController();
+    _gatewayTokenCtrl = TextEditingController();
     _systemPromptCtrl = TextEditingController();
     _codeCtrl = TextEditingController();
     _stallThresholdCtrl = TextEditingController();
@@ -130,10 +254,91 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
     _apiKeyCtrl.dispose();
     _oauthTokenCtrl.dispose();
     _oauthRefreshUrlCtrl.dispose();
+    _gatewayTokenCtrl.dispose();
     _systemPromptCtrl.dispose();
     _codeCtrl.dispose();
     _stallThresholdCtrl.dispose();
     super.dispose();
+  }
+
+  /// API-key providers for the current render pass.
+  ///
+  /// The server catalog wins whenever it advertises at least one API-key
+  /// provider; otherwise the rich built-in fallback catalog is used so older
+  /// hubs still expose the full OpenCodex-style provider list.
+  List<HubBotProviderSpec> get _apiProviderOptions {
+    final fromServer = <String, HubBotProviderSpec>{};
+    for (final raw in _providers) {
+      final id = _normalizeProviderId(raw.id);
+      if (id.isEmpty || raw.authType != 'api_key') continue;
+      final fallback = _fallbackApiProvider(id);
+      // Keyed by id so legacy aliases that normalize to the same provider (for
+      // example `openai-compat` + `ollama`) can never duplicate a menu value.
+      fromServer[id] = HubBotProviderSpec(
+        id: id,
+        label: raw.label.trim().isNotEmpty
+            ? raw.label.trim()
+            : (fallback?.label ?? id),
+        authType: 'api_key',
+        baseUrl: raw.baseUrl.trim().isNotEmpty
+            ? raw.baseUrl.trim()
+            : (fallback?.baseUrl ?? ''),
+        defaultModel: raw.defaultModel.trim().isNotEmpty
+            ? raw.defaultModel.trim()
+            : (fallback?.defaultModel ?? ''),
+        requiresBaseUrl:
+            raw.requiresBaseUrl || (fallback?.requiresBaseUrl ?? false),
+      );
+    }
+    if (fromServer.isNotEmpty) {
+      return List<HubBotProviderSpec>.unmodifiable(fromServer.values);
+    }
+    return _kFallbackApiProviders;
+  }
+
+  /// Subscription / OAuth / local-gateway providers for the current pass.
+  List<({String id, String label})> get _authProviderOptions {
+    final options = <String, String>{
+      for (final provider in _kFallbackAuthProviders)
+        provider.id: provider.label,
+    };
+    for (final raw in _providers) {
+      final id = _normalizeProviderId(raw.id);
+      if (id.isEmpty || raw.authType == 'api_key') continue;
+      if (raw.authType.trim().isEmpty && _fallbackApiProvider(id) != null) {
+        continue;
+      }
+      final label = raw.label.trim();
+      options[id] = label.isNotEmpty ? label : (options[id] ?? id);
+    }
+    return [
+      for (final entry in options.entries)
+        (id: entry.key, label: entry.value),
+    ];
+  }
+
+  HubBotProviderSpec _apiProviderSpec(String id) {
+    for (final spec in _apiProviderOptions) {
+      if (spec.id == id) return spec;
+    }
+    return _fallbackApiProvider(id) ?? HubBotProviderSpec(id: id);
+  }
+
+  /// Keeps [_apiProvider] inside the exactly-rendered dropdown items so
+  /// [DropdownButtonFormField] never asserts on a missing value.
+  String _safeApiProvider(List<HubBotProviderSpec> options) {
+    if (options.isEmpty) return 'openai';
+    if (options.any((spec) => spec.id == _apiProvider)) return _apiProvider;
+    return options.first.id;
+  }
+
+  void _applyOcxProxyDefaults({bool force = false}) {
+    if (force || _baseUrlCtrl.text.trim().isEmpty) {
+      _baseUrlCtrl.text = _kOcxProxyDefaultBaseUrl;
+    }
+    if (force || _modelCtrl.text.trim().isEmpty) {
+      _modelCtrl.text = _kOcxProxyDefaultModel;
+    }
   }
 
   void _applyConfig(HubBotConfig cfg) {
@@ -142,19 +347,24 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
     _confirmBeforeAction = cfg.confirmBeforeAction;
     _autoWelcome = cfg.autoWelcome;
     _proactiveWatchdog = cfg.proactiveWatchdog;
-    _apiProvider = _kApiProviders.contains(cfg.provider)
-        ? cfg.provider
-        : 'openai';
-    if (_kAuthProviders.any((p) => p.id == cfg.provider)) {
-      _authProvider = cfg.provider;
+    final providerId = _normalizeProviderId(cfg.provider);
+    final apiOptions = _apiProviderOptions;
+    _apiProvider = apiOptions.any((p) => p.id == providerId)
+        ? providerId
+        : (apiOptions.isEmpty ? 'openai' : apiOptions.first.id);
+    final authOptions = _authProviderOptions;
+    if (authOptions.any((p) => p.id == providerId)) {
+      _authProvider = providerId;
     }
     if (_userEditedFields) return;
     _stallThresholdCtrl.text = '${cfg.stallThresholdMinutes}';
     _baseUrlCtrl.text = cfg.baseUrl;
     _modelCtrl.text = cfg.model;
+    if (providerId == 'ocx-proxy') _applyOcxProxyDefaults();
     _systemPromptCtrl.text = cfg.systemPrompt;
     _apiKeyCtrl.clear();
     _oauthTokenCtrl.clear();
+    _gatewayTokenCtrl.clear();
     _oauthRefreshUrlCtrl.text = cfg.oauthRefreshUrl;
   }
 
@@ -222,7 +432,7 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
       final flow = await _controller.startHubBotAuth(provider);
       if (!mounted) return;
       setState(() => _flow = flow);
-      final label = _kAuthProviders
+      final label = _authProviderOptions
           .firstWhere(
             (p) => p.id == provider,
             orElse: () => (id: provider, label: provider),
@@ -400,6 +610,18 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
           'oauth_refresh_url': _oauthRefreshUrlCtrl.text.trim(),
         });
         final token = _oauthTokenCtrl.text.trim();
+        if (token.isNotEmpty) body['oauth_token'] = token;
+      }
+      if (_tab == 'subscription' && _authProvider == 'ocx-proxy') {
+        _applyOcxProxyDefaults();
+        body.addAll({
+          'mode': 'autonomous',
+          'provider': 'ocx-proxy',
+          'auth_type': 'subscription',
+          'model': _modelCtrl.text.trim(),
+          'base_url': _baseUrlCtrl.text.trim(),
+        });
+        final token = _gatewayTokenCtrl.text.trim();
         if (token.isNotEmpty) body['oauth_token'] = token;
       }
       final cfg = await _controller.saveHubBotConfig(body);
@@ -700,8 +922,8 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
       children: [
         Text(
           s.t(
-            'ChatGPT·Claude·Grok 구독을 그대로 연결하거나 OAuth 토큰을 직접 넣을 수 있습니다.',
-            'Reuse your ChatGPT, Claude or Grok subscription, or connect an OAuth token directly.',
+            'ChatGPT·Claude·Gemini·Grok 구독을 그대로 연결하거나 OAuth 토큰, 로컬 OpenCodex 게이트웨이를 직접 연결할 수 있습니다.',
+            'Reuse a ChatGPT, Claude, Gemini or Grok subscription, or connect an OAuth token or a local OpenCodex gateway.',
           ),
           style: TextStyle(
             fontSize: 12,
@@ -714,7 +936,7 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final provider in _kAuthProviders)
+            for (final provider in _authProviderOptions)
               ChoiceChip(
                 key: ValueKey('hubbot-auth-provider-${provider.id}'),
                 visualDensity: VisualDensity.standard,
@@ -724,10 +946,18 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
                 onSelected: _busy
                     ? null
                     : (_) {
-                        // Direct OAuth-bearer tokens are entered in the form
-                        // below instead of starting a device-code flow.
-                        if (provider.id == 'oauth-bearer') {
-                          setState(() => _authProvider = provider.id);
+                        // Direct OAuth-bearer tokens and the local OpenCodex
+                        // gateway are configured inline instead of starting a
+                        // device-code flow.
+                        if (provider.id == 'oauth-bearer' ||
+                            provider.id == 'ocx-proxy') {
+                          setState(() {
+                            final wasSelected = _authProvider == provider.id;
+                            _authProvider = provider.id;
+                            if (provider.id == 'ocx-proxy') {
+                              _applyOcxProxyDefaults(force: !wasSelected);
+                            }
+                          });
                           return;
                         }
                         _startAuth(provider.id);
@@ -735,6 +965,91 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
               ),
           ],
         ),
+        if (_authProvider == 'ocx-proxy') ...[
+          const SizedBox(height: 12),
+          Container(
+            key: const ValueKey('hubbot-ocx-proxy-form'),
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: cs.onSurface.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: cs.onSurface.withValues(alpha: 0.12),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  s.t(
+                    '로컬 OpenCodex 게이트웨이 주소와 모델을 지정합니다. 구독 인증은 게이트웨이가 대신 처리합니다.',
+                    'Point HubBot at your local OpenCodex gateway; it handles subscription auth.',
+                  ),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.35,
+                    color: cs.onSurface.withValues(alpha: 0.72),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const ValueKey('hubbot-ocx-proxy-base-url-field'),
+                  controller: _baseUrlCtrl,
+                  enabled: !_busy,
+                  keyboardType: TextInputType.url,
+                  scrollPadding: const EdgeInsets.only(bottom: 72),
+                  onChanged: (_) => _userEditedFields = true,
+                  decoration: InputDecoration(
+                    labelText: s.t('게이트웨이 Base URL', 'Gateway base URL'),
+                    hintText: _kOcxProxyDefaultBaseUrl,
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const ValueKey('hubbot-ocx-proxy-model-field'),
+                  controller: _modelCtrl,
+                  enabled: !_busy,
+                  scrollPadding: const EdgeInsets.only(bottom: 72),
+                  onChanged: (_) => _userEditedFields = true,
+                  decoration: InputDecoration(
+                    labelText: s.t('모델', 'Model'),
+                    hintText: _kOcxProxyDefaultModel,
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const ValueKey('hubbot-ocx-proxy-token-field'),
+                  controller: _gatewayTokenCtrl,
+                  enabled: !_busy,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  scrollPadding: const EdgeInsets.only(bottom: 72),
+                  onChanged: (_) => _userEditedFields = true,
+                  decoration: InputDecoration(
+                    labelText: s.t('Bearer 토큰 (선택)', 'Bearer token (optional)'),
+                    hintText: 'ocx-...',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  s.t(
+                    '토큰을 비워 저장하면 게이트웨이의 기존 인증을 그대로 사용합니다.',
+                    'Leave the token empty to reuse the gateway\'s existing auth.',
+                  ),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: cs.onSurface.withValues(alpha: 0.62),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         if (_authProvider == 'oauth-bearer') ...[
           const SizedBox(height: 12),
           Container(
@@ -1083,18 +1398,8 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
   }
 
   Widget _buildApiKeyTab(AppStrings s, ColorScheme cs, bool isDark) {
-    final providerSpecs = _providers
-        .where((p) => _kApiProviders.contains(p.id))
-        .toList(growable: false);
-    final labels = <String, String>{
-      for (final id in _kApiProviders)
-        id: providerSpecs
-            .firstWhere(
-              (p) => p.id == id,
-              orElse: () => HubBotProviderSpec(id: id, label: _kApiProviderLabels[id]!),
-            )
-            .displayLabel,
-    };
+    final providerSpecs = _apiProviderOptions;
+    final selectedProvider = _safeApiProvider(providerSpecs);
     return Column(
       key: const ValueKey('hubbot-pane-api-key'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1113,18 +1418,18 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
         const SizedBox(height: 10),
         DropdownButtonFormField<String>(
           key: const ValueKey('hubbot-api-provider-dropdown'),
-          initialValue: _apiProvider,
+          initialValue: selectedProvider,
           isExpanded: true,
           decoration: InputDecoration(
             labelText: s.t('제공자', 'Provider'),
             isDense: true,
           ),
           items: [
-            for (final id in _kApiProviders)
+            for (final spec in providerSpecs)
               DropdownMenuItem<String>(
-                value: id,
+                value: spec.id,
                 child: Text(
-                  labels[id] ?? id,
+                  spec.displayLabel,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -1133,15 +1438,13 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
               ? null
               : (value) {
                   if (value == null) return;
+                  // Ignore stale selections from a catalog that just changed.
+                  if (!providerSpecs.any((spec) => spec.id == value)) return;
                   setState(() {
                     _apiProvider = value;
-                    if (_modelCtrl.text.trim().isEmpty) {
-                      final spec = _providers.firstWhere(
-                        (p) => p.id == value,
-                        orElse: () => HubBotProviderSpec(id: value),
-                      );
-                      _modelCtrl.text = spec.defaultModel;
-                    }
+                    final spec = _apiProviderSpec(value);
+                    _baseUrlCtrl.text = spec.baseUrl;
+                    _modelCtrl.text = spec.defaultModel;
                   });
                 },
         ),
