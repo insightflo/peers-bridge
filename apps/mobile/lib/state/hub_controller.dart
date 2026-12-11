@@ -1442,7 +1442,12 @@ class HubController extends ChangeNotifier {
     return count;
   }
 
-  Future<void> init() async {
+  /// Loads local state and optionally connects to the active hub.
+  ///
+  /// With [waitForConnect] set to `false`, the initial hub snapshot fetch runs
+  /// in the background so the first frame can render immediately. The default
+  /// (`true`) preserves the original blocking behavior for existing callers.
+  Future<void> init({bool waitForConnect = true}) async {
     if (_initialized) return;
     final prefs = await SharedPreferences.getInstance();
     final rawHubs = prefs.getString(_kHubsKey);
@@ -1500,12 +1505,36 @@ class HubController extends ChangeNotifier {
     notifyListeners();
 
     if (activeHub != null) {
-      await _loadReadWatermarks(activeHub!.id);
-      await connectActiveHub();
+      if (waitForConnect) {
+        await _loadReadWatermarks(activeHub!.id);
+        await connectActiveHub();
+      } else {
+        unawaited(_bootstrapActiveHub());
+      }
     } else {
       unawaited(checkForUpdates());
       unawaited(refreshVoiceConfig());
       unawaited(refreshTelephonyConfig());
+    }
+  }
+
+  /// Background counterpart of the blocking init path: loads read watermarks
+  /// and connects to the active hub without holding up the first frame.
+  ///
+  /// Every await is followed by a [_disposed] guard so a controller disposed
+  /// while a snapshot fetch is still pending never touches listeners.
+  Future<void> _bootstrapActiveHub() async {
+    final hub = activeHub;
+    if (hub == null || _disposed) return;
+    try {
+      await _loadReadWatermarks(hub.id);
+      if (_disposed) return;
+      await connectActiveHub();
+      if (_disposed) return;
+    } catch (_) {
+      // Connection failures are surfaced through controller state; never throw
+      // out of a fire-and-forget bootstrap.
+      if (_disposed) return;
     }
   }
 
