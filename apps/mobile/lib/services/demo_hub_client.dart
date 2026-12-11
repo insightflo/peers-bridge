@@ -109,6 +109,11 @@ class DemoHubApiClient extends HubApiClient {
   late HubBotInfo _hubBotInfo;
   late HubBotConfig _hubBotConfig;
   HubBotAuthFlow? _hubBotFlow;
+  late HubBotBriefing _hubBotBriefing;
+  final List<HubBotMemory> _hubBotMemories = <HubBotMemory>[];
+  final List<HubBotMission> _hubBotMissions = <HubBotMission>[];
+  int _nextMemoryId = 1;
+  int _nextMissionId = 1;
   String? _telephonySecret;
   int _telephonySecretSeq = 0;
   int _telephonyTestSeq = 0;
@@ -171,6 +176,11 @@ class DemoHubApiClient extends HubApiClient {
       configured: true,
       activity: 'idle',
       avatarId: 'spark',
+      proactiveWatchdog: true,
+      stallThresholdMinutes: 15,
+      needsYouCount: 1,
+      activeMemoriesCount: 1,
+      runningMissionsCount: 0,
       lastMessage: HubBotLastMessage(
         id: 0,
         fromId: 'hubbot',
@@ -189,6 +199,8 @@ class DemoHubApiClient extends HubApiClient {
       model: 'gpt-5.2',
       confirmBeforeAction: true,
       autoWelcome: true,
+      proactiveWatchdog: true,
+      stallThresholdMinutes: 15,
       systemPrompt: _t(
         '간결하고 친절하게 한국어로 안내합니다.',
         'Be concise, friendly and helpful.',
@@ -257,6 +269,63 @@ class DemoHubApiClient extends HubApiClient {
     );
 
     final now = _nowIso();
+
+    _hubBotBriefing = HubBotBriefing(
+      generatedAt: now,
+      summary: _t(
+        '결제 승인 1건이 대기 중이고, 모든 봇이 정상입니다.',
+        '1 approval is waiting and every bot looks healthy.',
+      ),
+      needsYouCount: 1,
+      pendingApprovals: [
+        _t('결제 승인: 이번 달 호스팅 비용', 'Approval: this month hosting cost'),
+      ],
+      stallThresholdMinutes: 15,
+    );
+    _hubBotMemories.add(
+      HubBotMemory(
+        id: _nextMemoryId++,
+        title: _t('승인 기준', 'Approval policy'),
+        content: _t(
+          '10만원 이상 결제는 반드시 사람이 승인한다.',
+          'Any payment over 100k KRW needs human approval.',
+        ),
+        active: true,
+        scope: 'shared',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    _hubBotMissions.add(
+      HubBotMission(
+        id: _nextMissionId++,
+        goal: _t('이번 주 봇 알림 정리', 'Tidy up bot alerts this week'),
+        status: 'planned',
+        summary: _t(
+          '쌓인 알림을 분류하고 오래된 알림을 정리합니다.',
+          'Classify alerts and prune the stale ones.',
+        ),
+        steps: [
+          HubBotMissionStep(
+            index: 0,
+            title: _t('알림 수집', 'Collect alerts'),
+            status: 'done',
+          ),
+          HubBotMissionStep(
+            index: 1,
+            title: _t('중요도 분류', 'Classify by importance'),
+            status: 'pending',
+          ),
+          HubBotMissionStep(
+            index: 2,
+            title: _t('정리 결과 보고', 'Report the cleanup'),
+            status: 'pending',
+          ),
+        ],
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
 
     _peers.addAll([
       PeerInfo(
@@ -825,6 +894,11 @@ class DemoHubApiClient extends HubApiClient {
           'auto_welcome': snap.hubbot!.autoWelcome,
           'avatar_id': snap.hubbot!.avatarId,
           'avatar_color': snap.hubbot!.avatarColor,
+          'proactive_watchdog': snap.hubbot!.proactiveWatchdog,
+          'stall_threshold_minutes': snap.hubbot!.stallThresholdMinutes,
+          'needs_you_count': snap.hubbot!.needsYouCount,
+          'active_memories_count': snap.hubbot!.activeMemoriesCount,
+          'running_missions_count': snap.hubbot!.runningMissionsCount,
           if (snap.hubbot!.lastMessage != null)
             'last_message': <String, dynamic>{
               'id': snap.hubbot!.lastMessage!.id,
@@ -1506,6 +1580,12 @@ class DemoHubApiClient extends HubApiClient {
       autoWelcome: body['auto_welcome'] == null
           ? _hubBotConfig.autoWelcome
           : body['auto_welcome'] == true,
+      proactiveWatchdog: body['proactive_watchdog'] == null
+          ? _hubBotConfig.proactiveWatchdog
+          : body['proactive_watchdog'] == true,
+      stallThresholdMinutes:
+          (body['stall_threshold_minutes'] as num?)?.toInt() ??
+          _hubBotConfig.stallThresholdMinutes,
       systemPrompt:
           (body['system_prompt'] ?? _hubBotConfig.systemPrompt).toString(),
       providers: _hubBotConfig.providers,
@@ -1536,6 +1616,11 @@ class DemoHubApiClient extends HubApiClient {
       avatarColor: _hubBotInfo.avatarColor,
       pendingAction: _hubBotInfo.pendingAction,
       lastMessage: _hubBotInfo.lastMessage,
+      proactiveWatchdog: _hubBotConfig.proactiveWatchdog,
+      stallThresholdMinutes: _hubBotConfig.stallThresholdMinutes,
+      needsYouCount: _hubBotInfo.needsYouCount,
+      activeMemoriesCount: _hubBotMemories.length,
+      runningMissionsCount: _hubBotMissions.where((m) => m.isRunning).length,
     );
     _emitSnapshot();
     return _hubBotConfig;
@@ -1561,6 +1646,9 @@ class DemoHubApiClient extends HubApiClient {
       mode: 'builtin_stage1',
       avatarId: _hubBotInfo.avatarId,
       lastMessage: _hubBotInfo.lastMessage,
+      needsYouCount: _hubBotInfo.needsYouCount,
+      activeMemoriesCount: _hubBotMemories.length,
+      runningMissionsCount: _hubBotMissions.where((m) => m.isRunning).length,
     );
     _hubBotFlow = null;
     _emitSnapshot();
@@ -1660,6 +1748,211 @@ class DemoHubApiClient extends HubApiClient {
     _messages.add(msg);
     _emitEvent(_buildMessageEvent(msg));
     return {'ok': true, 'seeded': true, 'id': msg.id};
+  }
+
+  @override
+  Future<HubBotBriefing> fetchHubBotBriefing() async => _hubBotBriefing;
+
+  @override
+  Future<HubBotBriefing> triggerHubBotWatchdogScan({
+    bool postToChat = true,
+    bool force = true,
+  }) async {
+    _hubBotBriefing = HubBotBriefing(
+      generatedAt: _nowIso(),
+      summary: _t(
+        '점검 완료: 대기 중인 승인 1건, 멈춘 작업 없음.',
+        'Scan complete: 1 pending approval, no stalled tasks.',
+      ),
+      needsYouCount: 1,
+      pendingApprovals: _hubBotBriefing.pendingApprovals,
+      proactiveWatchdog: _hubBotConfig.proactiveWatchdog,
+      stallThresholdMinutes: _hubBotConfig.stallThresholdMinutes,
+      postedToChat: postToChat,
+    );
+    _hubBotInfo = _hubBotInfoWith(
+      needsYouCount: _hubBotBriefing.needsYouCount,
+    );
+    _emitSnapshot();
+    return _hubBotBriefing;
+  }
+
+  @override
+  Future<List<HubBotMemory>> fetchHubBotMemories() async =>
+      List<HubBotMemory>.unmodifiable(_hubBotMemories);
+
+  @override
+  Future<HubBotMemory> createHubBotMemory({
+    required String title,
+    required String content,
+    String scope = '',
+  }) async {
+    final now = _nowIso();
+    final memory = HubBotMemory(
+      id: _nextMemoryId++,
+      title: title.trim(),
+      content: content.trim(),
+      active: true,
+      scope: scope.trim().isEmpty ? 'shared' : scope.trim(),
+      createdAt: now,
+      updatedAt: now,
+    );
+    _hubBotMemories.add(memory);
+    _hubBotInfo = _hubBotInfoWith(activeMemoriesCount: _hubBotMemories.length);
+    _emitSnapshot();
+    return memory;
+  }
+
+  @override
+  Future<HubBotMemory> updateHubBotMemory(
+    int id, {
+    String? title,
+    String? content,
+    bool? active,
+    String? scope,
+  }) async {
+    final index = _hubBotMemories.indexWhere((m) => m.id == id);
+    if (index < 0) {
+      throw HubApiException(_t('규칙을 찾을 수 없습니다.', 'Rule not found.'));
+    }
+    final updated = HubBotMemory(
+      id: id,
+      title: title ?? _hubBotMemories[index].title,
+      content: content ?? _hubBotMemories[index].content,
+      active: active ?? _hubBotMemories[index].active,
+      scope: scope ?? _hubBotMemories[index].scope,
+      createdAt: _hubBotMemories[index].createdAt,
+      updatedAt: _nowIso(),
+    );
+    _hubBotMemories[index] = updated;
+    _emitSnapshot();
+    return updated;
+  }
+
+  @override
+  Future<void> deleteHubBotMemory(int id) async {
+    _hubBotMemories.removeWhere((m) => m.id == id);
+    _hubBotInfo = _hubBotInfoWith(activeMemoriesCount: _hubBotMemories.length);
+    _emitSnapshot();
+  }
+
+  @override
+  Future<List<HubBotMission>> fetchHubBotMissions() async =>
+      List<HubBotMission>.unmodifiable(_hubBotMissions);
+
+  @override
+  Future<HubBotMission> createHubBotMission(String goal) async {
+    final now = _nowIso();
+    final mission = HubBotMission(
+      id: _nextMissionId++,
+      goal: goal.trim(),
+      status: 'planned',
+      summary: _t(
+        '허브봇이 단계별 계획을 세웠습니다.',
+        'HubBot drafted a step-by-step plan.',
+      ),
+      steps: [
+        HubBotMissionStep(
+          index: 0,
+          title: _t('현재 상태 확인', 'Check current state'),
+        ),
+        HubBotMissionStep(
+          index: 1,
+          title: _t('작업 실행', 'Run the work'),
+        ),
+        HubBotMissionStep(
+          index: 2,
+          title: _t('결과 보고', 'Report the result'),
+        ),
+      ],
+      createdAt: now,
+      updatedAt: now,
+    );
+    _hubBotMissions.insert(0, mission);
+    _emitSnapshot();
+    return mission;
+  }
+
+  @override
+  Future<HubBotMission> launchHubBotMission(int id) async {
+    return _setMissionStatus(id, 'running');
+  }
+
+  @override
+  Future<HubBotMission> cancelHubBotMission(int id) async {
+    return _setMissionStatus(id, 'cancelled');
+  }
+
+  HubBotMission _setMissionStatus(int id, String status) {
+    final index = _hubBotMissions.indexWhere((m) => m.id == id);
+    if (index < 0) {
+      throw HubApiException(_t('미션을 찾을 수 없습니다.', 'Mission not found.'));
+    }
+    final current = _hubBotMissions[index];
+    _hubBotMissions[index] = HubBotMission(
+      id: current.id,
+      goal: current.goal,
+      status: status,
+      summary: current.summary,
+      steps: status == 'running'
+          ? [
+              for (final step in current.steps)
+                step.isDone
+                    ? step
+                    : HubBotMissionStep(
+                        index: step.index,
+                        title: step.title,
+                        status: step.isActive ? 'running' : 'pending',
+                        detail: step.detail,
+                      ),
+            ]
+          : current.steps,
+      createdAt: current.createdAt,
+      updatedAt: _nowIso(),
+    );
+    _hubBotInfo = _hubBotInfoWith(
+      runningMissionsCount: _hubBotMissions.where((m) => m.isRunning).length,
+    );
+    _emitSnapshot();
+    return _hubBotMissions[index];
+  }
+
+  HubBotInfo _hubBotInfoWith({
+    int? needsYouCount,
+    int? activeMemoriesCount,
+    int? runningMissionsCount,
+  }) {
+    return HubBotInfo(
+      id: _hubBotInfo.id,
+      name: _hubBotInfo.name,
+      displayName: _hubBotInfo.displayName,
+      kind: _hubBotInfo.kind,
+      isBuiltin: _hubBotInfo.isBuiltin,
+      status: _hubBotInfo.status,
+      online: _hubBotInfo.online,
+      roomId: _hubBotInfo.roomId,
+      activity: _hubBotInfo.activity,
+      activityDetail: _hubBotInfo.activityDetail,
+      summary: _hubBotInfo.summary,
+      mode: _hubBotInfo.mode,
+      provider: _hubBotInfo.provider,
+      authType: _hubBotInfo.authType,
+      model: _hubBotInfo.model,
+      configured: _hubBotInfo.configured,
+      confirmBeforeAction: _hubBotInfo.confirmBeforeAction,
+      autoWelcome: _hubBotInfo.autoWelcome,
+      avatarId: _hubBotInfo.avatarId,
+      avatarColor: _hubBotInfo.avatarColor,
+      pendingAction: _hubBotInfo.pendingAction,
+      lastMessage: _hubBotInfo.lastMessage,
+      proactiveWatchdog: _hubBotConfig.proactiveWatchdog,
+      stallThresholdMinutes: _hubBotConfig.stallThresholdMinutes,
+      needsYouCount: needsYouCount ?? _hubBotInfo.needsYouCount,
+      activeMemoriesCount:
+          activeMemoriesCount ?? _hubBotInfo.activeMemoriesCount,
+      runningMissionsCount:
+          runningMissionsCount ?? _hubBotInfo.runningMissionsCount,
+    );
   }
 
   void _scheduleBotReply({

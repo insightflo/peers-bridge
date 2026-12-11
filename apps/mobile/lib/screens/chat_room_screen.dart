@@ -30,6 +30,7 @@ import '../widgets/rich_message_body.dart';
 import '../widgets/typing_dots.dart';
 import '../widgets/voice_settings_sheet.dart';
 import 'board_tab.dart';
+import 'hubbot_ops_sheet.dart';
 import 'hubbot_settings_sheet.dart';
 import 'voice_call_screen.dart';
 
@@ -6010,6 +6011,109 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
   }
 
+  Widget _buildHubBotNeedsYouBanner(
+    BuildContext context, {
+    required AppStrings s,
+    required bool isDark,
+    required int count,
+  }) {
+    final bgColor = isDark ? const Color(0xFF2B2111) : const Color(0xFFFFFBEB);
+    final accentFg = isDark ? AppColors.amber : const Color(0xFF92400E);
+    final detailFg = isDark ? AppColors.darkText : const Color(0xFF78350F);
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      child: Container(
+        key: const ValueKey('chat-hubbot-needs-you-banner'),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: bgColor,
+          border: Border(
+            bottom: BorderSide(
+              color: accentFg.withValues(alpha: 0.36),
+              width: 0.9,
+            ),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Icon(
+                    Icons.notifications_active_rounded,
+                    size: 16,
+                    color: accentFg,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    s.t(
+                      '확인 필요 $count건 — 승인·멈춤 작업이 기다리고 있습니다.',
+                      '$count need you — approvals or stalled tasks are waiting.',
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.3,
+                      fontWeight: FontWeight.w600,
+                      color: detailFg,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Wrap(
+              spacing: 4,
+              runSpacing: 2,
+              children: [
+                TextButton.icon(
+                  key: const ValueKey('chat-hubbot-scan-btn'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: accentFg,
+                    minimumSize: const Size(48, 48),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () => showHubBotOpsSheet(
+                    context,
+                    widget.controller,
+                  ),
+                  icon: const Icon(Icons.radar_rounded, size: 16),
+                  label: Text(s.t('지금 점검', 'Scan now')),
+                ),
+                TextButton.icon(
+                  key: const ValueKey('chat-hubbot-ops-shortcut-btn'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: accentFg,
+                    minimumSize: const Size(48, 48),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: () => showHubBotOpsSheet(
+                    context,
+                    widget.controller,
+                  ),
+                  icon: const Icon(Icons.rule_folder_outlined, size: 16),
+                  label: Text(s.t('규칙·미션', 'Rules & missions')),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildDegradedBanner(
     BuildContext context, {
     required AppStrings s,
@@ -7211,6 +7315,25 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         actions: [
           if (isHubBot)
             IconButton(
+              key: const ValueKey('chat-hubbot-ops-btn'),
+              visualDensity: isNarrow
+                  ? VisualDensity.compact
+                  : VisualDensity.standard,
+              constraints: compactActionConstraints ??
+                  const BoxConstraints(minWidth: 48, minHeight: 48),
+              padding: isNarrow ? const EdgeInsets.all(6) : null,
+              tooltip: s.t(
+                '운영 허브 (브리핑·규칙·미션)',
+                'Ops hub (briefing, rules, missions)',
+              ),
+              icon: const Icon(Icons.dashboard_customize_rounded, size: 20),
+              onPressed: () => showHubBotOpsSheet(
+                context,
+                widget.controller,
+              ),
+            ),
+          if (isHubBot)
+            IconButton(
               key: const ValueKey('chat-hubbot-settings-btn'),
               visualDensity: isNarrow
                   ? VisualDensity.compact
@@ -7816,6 +7939,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               s: s,
               isDark: isDark,
               peer: directPeer,
+            ),
+          if (isHubBot && (hubbot?.needsYouCount ?? 0) > 0)
+            _buildHubBotNeedsYouBanner(
+              context,
+              s: s,
+              isDark: isDark,
+              count: hubbot!.needsYouCount,
             ),
           if (_zenMode)
             _buildZenIndicatorBar(context, s: s, isDark: isDark),

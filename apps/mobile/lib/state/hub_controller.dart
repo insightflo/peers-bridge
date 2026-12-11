@@ -350,6 +350,15 @@ class HubController extends ChangeNotifier {
   HubBotConfig _hubBotConfig = const HubBotConfig.empty();
   HubBotConfig get hubBotConfig => _hubBotConfig;
 
+  HubBotBriefing _hubBotBriefing = const HubBotBriefing.empty();
+  HubBotBriefing get hubBotBriefing => _hubBotBriefing;
+
+  List<HubBotMemory> _hubBotMemories = const <HubBotMemory>[];
+  List<HubBotMemory> get hubBotMemories => _hubBotMemories;
+
+  List<HubBotMission> _hubBotMissions = const <HubBotMission>[];
+  List<HubBotMission> get hubBotMissions => _hubBotMissions;
+
   HubBotAuthFlow? _hubBotAuthFlow;
   HubBotAuthFlow? get hubBotAuthFlow => _hubBotAuthFlow;
 
@@ -2275,6 +2284,166 @@ class HubController extends ChangeNotifier {
     return c.testHubBotConnection();
   }
 
+  /// Fetches the proactive watchdog briefing.
+  ///
+  /// Older hubs without `/hubbot/briefing` return an empty briefing from the
+  /// client, so this never tears down the HubBot room.
+  Future<HubBotBriefing> fetchHubBotBriefing() async {
+    final c = _client;
+    if (c == null) return _hubBotBriefing;
+    final epoch = _connectionEpoch;
+    final briefing = await c.fetchHubBotBriefing();
+    if (epoch != _connectionEpoch) return briefing;
+    _hubBotBriefing = briefing;
+    notifyListeners();
+    return briefing;
+  }
+
+  /// Runs the watchdog scan and refreshes the briefing + snapshot counters.
+  Future<HubBotBriefing> triggerHubBotWatchdogScan({
+    bool postToChat = true,
+    bool force = true,
+  }) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final epoch = _connectionEpoch;
+    final briefing = await c.triggerHubBotWatchdogScan(
+      postToChat: postToChat,
+      force: force,
+    );
+    if (epoch != _connectionEpoch) return briefing;
+    _hubBotBriefing = briefing;
+    notifyListeners();
+    await refreshSnapshot();
+    return briefing;
+  }
+
+  Future<List<HubBotMemory>> fetchHubBotMemories() async {
+    final c = _client;
+    if (c == null) return _hubBotMemories;
+    final epoch = _connectionEpoch;
+    final memories = await c.fetchHubBotMemories();
+    if (epoch != _connectionEpoch) return memories;
+    _hubBotMemories = memories;
+    notifyListeners();
+    return memories;
+  }
+
+  Future<HubBotMemory> createHubBotMemory({
+    required String title,
+    required String content,
+    String scope = '',
+  }) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final memory = await c.createHubBotMemory(
+      title: title,
+      content: content,
+      scope: scope,
+    );
+    _hubBotMemories = List<HubBotMemory>.unmodifiable([
+      ..._hubBotMemories,
+      memory,
+    ]);
+    notifyListeners();
+    return memory;
+  }
+
+  Future<HubBotMemory> updateHubBotMemory(
+    int id, {
+    String? title,
+    String? content,
+    bool? active,
+    String? scope,
+  }) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final memory = await c.updateHubBotMemory(
+      id,
+      title: title,
+      content: content,
+      active: active,
+      scope: scope,
+    );
+    _hubBotMemories = List<HubBotMemory>.unmodifiable([
+      for (final m in _hubBotMemories)
+        if (m.id == id) memory else m,
+    ]);
+    notifyListeners();
+    return memory;
+  }
+
+  Future<void> deleteHubBotMemory(int id) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    await c.deleteHubBotMemory(id);
+    _hubBotMemories = List<HubBotMemory>.unmodifiable(
+      _hubBotMemories.where((m) => m.id != id),
+    );
+    notifyListeners();
+  }
+
+  Future<List<HubBotMission>> fetchHubBotMissions() async {
+    final c = _client;
+    if (c == null) return _hubBotMissions;
+    final epoch = _connectionEpoch;
+    final missions = await c.fetchHubBotMissions();
+    if (epoch != _connectionEpoch) return missions;
+    _hubBotMissions = missions;
+    notifyListeners();
+    return missions;
+  }
+
+  Future<HubBotMission> createHubBotMission(String goal) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final mission = await c.createHubBotMission(goal);
+    _hubBotMissions = List<HubBotMission>.unmodifiable([
+      mission,
+      ..._hubBotMissions,
+    ]);
+    notifyListeners();
+    return mission;
+  }
+
+  Future<HubBotMission> launchHubBotMission(int id) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final mission = await c.launchHubBotMission(id);
+    _replaceMission(mission);
+    return mission;
+  }
+
+  Future<HubBotMission> cancelHubBotMission(int id) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final mission = await c.cancelHubBotMission(id);
+    _replaceMission(mission);
+    return mission;
+  }
+
+  void _replaceMission(HubBotMission mission) {
+    _hubBotMissions = List<HubBotMission>.unmodifiable([
+      for (final m in _hubBotMissions)
+        if (m.id == mission.id) mission else m,
+    ]);
+    notifyListeners();
+  }
+
   Future<HubBotAuthFlow> startHubBotAuth(String provider) async {
     final c = _client;
     if (c == null) {
@@ -3021,6 +3190,9 @@ class HubController extends ChangeNotifier {
     _telephonyConfig = const TelephonyConfig.empty();
     _hubbot = null;
     _hubBotConfig = const HubBotConfig.empty();
+    _hubBotBriefing = const HubBotBriefing.empty();
+    _hubBotMemories = const <HubBotMemory>[];
+    _hubBotMissions = const <HubBotMission>[];
     _hubBotAuthFlow = null;
     _hubBotWelcomeRequested = false;
     _approvals = const [];

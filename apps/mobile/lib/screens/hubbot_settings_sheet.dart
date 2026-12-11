@@ -73,10 +73,12 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
   late final TextEditingController _oauthRefreshUrlCtrl;
   late final TextEditingController _systemPromptCtrl;
   late final TextEditingController _codeCtrl;
+  late final TextEditingController _stallThresholdCtrl;
 
   String _apiProvider = 'openai';
   bool _confirmBeforeAction = true;
   bool _autoWelcome = true;
+  bool _proactiveWatchdog = true;
 
   bool _saving = false;
   bool _testing = false;
@@ -109,6 +111,7 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
     _oauthRefreshUrlCtrl = TextEditingController();
     _systemPromptCtrl = TextEditingController();
     _codeCtrl = TextEditingController();
+    _stallThresholdCtrl = TextEditingController();
     _applyConfig(_controller.hubBotConfig);
     _flow = _controller.hubBotAuthFlow;
     unawaited(_refreshConfig());
@@ -125,6 +128,7 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
     _oauthRefreshUrlCtrl.dispose();
     _systemPromptCtrl.dispose();
     _codeCtrl.dispose();
+    _stallThresholdCtrl.dispose();
     super.dispose();
   }
 
@@ -133,6 +137,8 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
     _cliStatus = cfg.cliStatus;
     _confirmBeforeAction = cfg.confirmBeforeAction;
     _autoWelcome = cfg.autoWelcome;
+    _proactiveWatchdog = cfg.proactiveWatchdog;
+    _stallThresholdCtrl.text = '${cfg.stallThresholdMinutes}';
     _apiProvider = _kApiProviders.contains(cfg.provider)
         ? cfg.provider
         : 'openai';
@@ -341,6 +347,12 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
     }
   }
 
+  int _stallThresholdMinutes() {
+    final parsed = int.tryParse(_stallThresholdCtrl.text.trim());
+    if (parsed == null) return 15;
+    return parsed.clamp(1, 1440);
+  }
+
   Future<void> _save() async {
     final s = AppStrings.of(context, _controller);
     setState(() {
@@ -351,6 +363,8 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
       final body = <String, dynamic>{
         'confirm_before_action': _confirmBeforeAction,
         'auto_welcome': _autoWelcome,
+        'proactive_watchdog': _proactiveWatchdog,
+        'stall_threshold_minutes': _stallThresholdMinutes(),
         'system_prompt_extra': _systemPromptCtrl.text.trim(),
       };
       if (_tab == 'api_key') {
@@ -1158,6 +1172,41 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
           onChanged: _busy
               ? null
               : (value) => setState(() => _autoWelcome = value),
+        ),
+        const SizedBox(height: 8),
+        SwitchListTile(
+          key: const ValueKey('hubbot-proactive-watchdog-switch'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(
+            s.t('능동 멈춤·장애 감지', 'Proactive stall & failure watchdog'),
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          ),
+          subtitle: Text(
+            s.t(
+              '작업이 멈추거나 봇이 저하되면 허브봇이 먼저 점검합니다.',
+              'HubBot checks in when tasks stall or bots degrade.',
+            ),
+            style: const TextStyle(fontSize: 11.5),
+          ),
+          value: _proactiveWatchdog,
+          onChanged: _busy
+              ? null
+              : (value) => setState(() => _proactiveWatchdog = value),
+        ),
+        TextField(
+          key: const ValueKey('hubbot-stall-threshold-field'),
+          controller: _stallThresholdCtrl,
+          enabled: !_busy,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            labelText: s.t('멈춤 감지 기준 (분)', 'Stall threshold (minutes)'),
+            hintText: '15',
+            helperText: s.t(
+              '이 시간 동안 움직임이 없으면 멈춤으로 봅니다.',
+              'Flag a task as stalled after this much inactivity.',
+            ),
+            isDense: true,
+          ),
         ),
         const SizedBox(height: 8),
         TextField(
