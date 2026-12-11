@@ -359,6 +359,21 @@ class HubController extends ChangeNotifier {
   List<HubBotMission> _hubBotMissions = const <HubBotMission>[];
   List<HubBotMission> get hubBotMissions => _hubBotMissions;
 
+  List<HubBotSkill> _hubBotSkills = const <HubBotSkill>[];
+
+  /// Built-in 5-skill operating pack; empty on older hubs.
+  List<HubBotSkill> get hubBotSkills => _hubBotSkills;
+
+  List<HubBotEvolution> _hubBotEvolutions = const <HubBotEvolution>[];
+
+  /// RRSI self-improvement proposals; empty on older hubs.
+  List<HubBotEvolution> get hubBotEvolutions => _hubBotEvolutions;
+
+  HubBotDreamResult? _lastHubBotDream;
+
+  /// Latest Dreaming consolidation result for this session.
+  HubBotDreamResult? get lastHubBotDream => _lastHubBotDream;
+
   HubBotAuthFlow? _hubBotAuthFlow;
   HubBotAuthFlow? get hubBotAuthFlow => _hubBotAuthFlow;
 
@@ -2473,6 +2488,104 @@ class HubController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Loads the built-in skill pack.
+  ///
+  /// Older hubs without `/hubbot/skills` return an empty list, so this never
+  /// surfaces an error SnackBar when the settings sheet opens.
+  Future<List<HubBotSkill>> loadHubBotSkills() async {
+    final c = _client;
+    if (c == null) return _hubBotSkills;
+    final epoch = _connectionEpoch;
+    try {
+      final skills = await c.fetchHubBotSkills();
+      if (epoch != _connectionEpoch) return skills;
+      _hubBotSkills = skills;
+      notifyListeners();
+      return skills;
+    } catch (_) {
+      return _hubBotSkills;
+    }
+  }
+
+  /// Enables/disables one built-in skill, optimistically then persisted.
+  Future<List<HubBotSkill>> toggleHubBotSkill(String id, bool enabled) async {
+    _hubBotSkills = List<HubBotSkill>.unmodifiable([
+      for (final skill in _hubBotSkills)
+        if (skill.id == id) skill.copyWith(enabled: enabled) else skill,
+    ]);
+    notifyListeners();
+    final c = _client;
+    if (c == null || id.trim().isEmpty) return _hubBotSkills;
+    final epoch = _connectionEpoch;
+    try {
+      final skills = await c.updateHubBotSkills([
+        for (final skill in _hubBotSkills)
+          if (skill.enabled) skill.id,
+      ]);
+      if (epoch != _connectionEpoch) return skills;
+      // An empty payload means the hub does not implement the route; keep the
+      // optimistic local state instead of wiping the list.
+      if (skills.isNotEmpty) {
+        _hubBotSkills = skills;
+        notifyListeners();
+      }
+    } catch (_) {
+      // Keep the optimistic state; the next load reconciles with the hub.
+    }
+    return _hubBotSkills;
+  }
+
+  /// Runs a Dreaming consolidation.
+  ///
+  /// `dry_run` is always sent explicitly so real consolidation never degrades
+  /// to a preview when the flag would otherwise be omitted.
+  Future<HubBotDreamResult?> runHubBotDream({bool dryRun = false}) async {
+    final c = _client;
+    if (c == null) return _lastHubBotDream;
+    final epoch = _connectionEpoch;
+    final result = await c.runHubBotDream(dryRun: dryRun);
+    if (result == null) return null;
+    if (epoch != _connectionEpoch) return result;
+    _lastHubBotDream = result;
+    notifyListeners();
+    return result;
+  }
+
+  /// Loads RRSI proposals; empty and silent on older hubs.
+  Future<List<HubBotEvolution>> loadHubBotEvolutions() async {
+    final c = _client;
+    if (c == null) return _hubBotEvolutions;
+    final epoch = _connectionEpoch;
+    try {
+      final evolutions = await c.fetchHubBotEvolutions();
+      if (epoch != _connectionEpoch) return evolutions;
+      _hubBotEvolutions = evolutions;
+      notifyListeners();
+      return evolutions;
+    } catch (_) {
+      return _hubBotEvolutions;
+    }
+  }
+
+  /// Accepts/rejects/prunes one RRSI proposal.
+  Future<HubBotEvolution?> decideHubBotEvolution(
+    int id,
+    String decision,
+  ) async {
+    final c = _client;
+    if (c == null) return null;
+    final epoch = _connectionEpoch;
+    final updated = await c.decideHubBotEvolution(id, decision);
+    if (updated == null) return null;
+    if (epoch != _connectionEpoch) return updated;
+    _hubBotEvolutions = List<HubBotEvolution>.unmodifiable([
+      for (final e in _hubBotEvolutions)
+        if (e.id == updated.id) updated else e,
+    ]);
+    notifyListeners();
+    return updated;
+  }
+
   Future<HubBotAuthFlow> startHubBotAuth(String provider) async {
     final c = _client;
     if (c == null) {
@@ -3222,6 +3335,9 @@ class HubController extends ChangeNotifier {
     _hubBotBriefing = const HubBotBriefing.empty();
     _hubBotMemories = const <HubBotMemory>[];
     _hubBotMissions = const <HubBotMission>[];
+    _hubBotSkills = const <HubBotSkill>[];
+    _hubBotEvolutions = const <HubBotEvolution>[];
+    _lastHubBotDream = null;
     _hubBotAuthFlow = null;
     _hubBotWelcomeRequested = false;
     _approvals = const [];

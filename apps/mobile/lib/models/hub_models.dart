@@ -1616,6 +1616,9 @@ class HubBotInfo {
     this.needsYouCount = 0,
     this.activeMemoriesCount = 0,
     this.runningMissionsCount = 0,
+    this.enabledSkills = const <String>[],
+    this.lastDreamAt,
+    this.pendingEvolutionsCount = 0,
   });
 
   final String id;
@@ -1656,6 +1659,17 @@ class HubBotInfo {
 
   /// Number of missions the hub is currently running.
   final int runningMissionsCount;
+
+  /// Built-in operating-pack skill ids the hub currently enables.
+  ///
+  /// Older hubs omit this field; an empty list hides the skill section.
+  final List<String> enabledSkills;
+
+  /// Epoch millis (or ISO-8601 string) of the last Dreaming consolidation.
+  final int? lastDreamAt;
+
+  /// RRSI self-improvement proposals awaiting an operator decision.
+  final int pendingEvolutionsCount;
 
   bool get needsYou => needsYouCount > 0;
 
@@ -1705,7 +1719,228 @@ class HubBotInfo {
       needsYouCount: _intOr(json['needs_you_count'], 0),
       activeMemoriesCount: _intOr(json['active_memories_count'], 0),
       runningMissionsCount: _intOr(json['running_missions_count'], 0),
+      enabledSkills: _stringList(json['enabled_skills']),
+      lastDreamAt: _epochOrNull(json['last_dream_at']),
+      pendingEvolutionsCount: _intOr(json['pending_evolutions_count'], 0),
     );
+  }
+}
+
+/// One entry of the built-in HubBot 5-skill operating pack.
+///
+/// Served by `GET /hubbot/skills`; older hubs omit the route entirely and the
+/// mobile UI simply hides the skill section.
+class HubBotSkill {
+  const HubBotSkill({
+    this.id = '',
+    this.name = '',
+    this.category = '',
+    this.license = '',
+    this.sourceUrl = '',
+    this.summary = '',
+    this.enabled = false,
+  });
+
+  final String id;
+  final String name;
+  final String category;
+  final String license;
+  final String sourceUrl;
+  final String summary;
+  final bool enabled;
+
+  String get label {
+    final value = name.trim();
+    if (value.isNotEmpty) return value;
+    return id.trim().isNotEmpty ? id.trim() : 'skill';
+  }
+
+  HubBotSkill copyWith({bool? enabled}) => HubBotSkill(
+    id: id,
+    name: name,
+    category: category,
+    license: license,
+    sourceUrl: sourceUrl,
+    summary: summary,
+    enabled: enabled ?? this.enabled,
+  );
+
+  factory HubBotSkill.fromJson(Map<String, dynamic> json) {
+    return HubBotSkill(
+      id: _stringOrNull(json['id']) ?? '',
+      name: _stringOrNull(json['name']) ?? '',
+      category: _stringOrNull(json['category']) ?? '',
+      license: _stringOrNull(json['license']) ?? '',
+      sourceUrl:
+          _stringOrNull(json['source_url']) ??
+          _stringOrNull(json['sourceUrl']) ??
+          '',
+      summary: _stringOrNull(json['summary']) ?? '',
+      enabled: json['enabled'] == true,
+    );
+  }
+
+  /// Parses `{ skills: [...] }`, applying the optional `enabled_skills`
+  /// allow-list when the hub sends it.
+  static List<HubBotSkill> parseAll(
+    dynamic raw, {
+    Iterable<String>? enabledSkills,
+  }) {
+    final out = <HubBotSkill>[];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is! Map) continue;
+        final skill = HubBotSkill.fromJson(
+          Map<String, dynamic>.from(item),
+        );
+        if (skill.id.isEmpty) continue;
+        out.add(skill);
+      }
+    }
+    final enabled = enabledSkills?.where((s) => s.trim().isNotEmpty).toSet();
+    if (enabled == null) return out;
+    return [
+      for (final skill in out) skill.copyWith(enabled: enabled.contains(skill.id)),
+    ];
+  }
+}
+
+/// Result of one Dreaming consolidation run (`POST /hubbot/dream`).
+class HubBotDreamResult {
+  const HubBotDreamResult({
+    this.runId = 0,
+    this.dryRun = false,
+    this.scannedMessages = 0,
+    this.scannedTasks = 0,
+    this.scannedApprovals = 0,
+    this.scannedMemories = 0,
+    this.duplicatesFound = 0,
+    this.mergedCount = 0,
+    this.contradictionsFound = 0,
+    this.staleRules = 0,
+    this.patternsExtracted = 0,
+    this.summary = '',
+    this.lastDreamAt,
+  });
+
+  final int runId;
+  final bool dryRun;
+  final int scannedMessages;
+  final int scannedTasks;
+  final int scannedApprovals;
+  final int scannedMemories;
+  final int duplicatesFound;
+  final int mergedCount;
+  final int contradictionsFound;
+  final int staleRules;
+  final int patternsExtracted;
+  final String summary;
+  final int? lastDreamAt;
+
+  /// Compact operator line: scanned / duplicates / contradictions.
+  String get statsLabel {
+    final scanned =
+        scannedMessages + scannedTasks + scannedApprovals + scannedMemories;
+    return '스캔 $scanned · 중복 $duplicatesFound · 모순 $contradictionsFound';
+  }
+
+  bool get isEmpty =>
+      summary.trim().isEmpty &&
+      runId == 0 &&
+      scannedMessages == 0 &&
+      scannedTasks == 0 &&
+      scannedApprovals == 0 &&
+      scannedMemories == 0;
+
+  factory HubBotDreamResult.fromJson(Map<String, dynamic> json) {
+    return HubBotDreamResult(
+      runId: _intOr(json['run_id'] ?? json['id'], 0),
+      dryRun: json['dry_run'] == true,
+      scannedMessages: _intOr(json['scanned_messages'], 0),
+      scannedTasks: _intOr(json['scanned_tasks'], 0),
+      scannedApprovals: _intOr(json['scanned_approvals'], 0),
+      scannedMemories: _intOr(json['scanned_memories'], 0),
+      duplicatesFound: _intOr(json['duplicates_found'], 0),
+      mergedCount: _intOr(json['merged_count'], 0),
+      contradictionsFound: _intOr(json['contradictions_found'], 0),
+      staleRules: _intOr(json['stale_rules'], 0),
+      patternsExtracted: _intOr(json['patterns_extracted'], 0),
+      summary: _stringOrNull(json['summary']) ?? '',
+      lastDreamAt: _epochOrNull(json['last_dream_at'] ?? json['created_at']),
+    );
+  }
+}
+
+/// One RRSI self-improvement proposal (`GET /hubbot/evolutions`).
+class HubBotEvolution {
+  const HubBotEvolution({
+    this.id = 0,
+    this.component = '',
+    this.hypothesis = '',
+    this.hypothesisHash = '',
+    this.diffSummary = '',
+    this.evidence = '',
+    this.scoreBefore = 0,
+    this.scoreAfter = 0,
+    this.status = 'proposed',
+    this.criticNote = '',
+    this.targetMemoryId,
+    this.createdAt = '',
+    this.decidedAt = '',
+  });
+
+  final int id;
+  final String component;
+  final String hypothesis;
+  final String hypothesisHash;
+  final String diffSummary;
+  final String evidence;
+  final num scoreBefore;
+  final num scoreAfter;
+  final String status;
+  final String criticNote;
+  final int? targetMemoryId;
+  final String createdAt;
+  final String decidedAt;
+
+  String get normalizedStatus => status.trim().toLowerCase();
+
+  bool get isProposed => normalizedStatus.isEmpty || normalizedStatus == 'proposed';
+
+  String get label => hypothesis.trim().isNotEmpty
+      ? hypothesis.trim()
+      : (diffSummary.trim().isNotEmpty ? diffSummary.trim() : '제안 #$id');
+
+  factory HubBotEvolution.fromJson(Map<String, dynamic> json) {
+    final rawTarget = json['target_memory_id'];
+    return HubBotEvolution(
+      id: _intOr(json['id'], 0),
+      component: _stringOrNull(json['component']) ?? '',
+      hypothesis: _stringOrNull(json['hypothesis']) ?? '',
+      hypothesisHash: _stringOrNull(json['hypothesis_hash']) ?? '',
+      diffSummary: _stringOrNull(json['diff_summary']) ?? '',
+      evidence: _stringOrNull(json['evidence']) ?? '',
+      scoreBefore: (json['score_before'] as num?) ?? 0,
+      scoreAfter: (json['score_after'] as num?) ?? 0,
+      status: _stringOrNull(json['status']) ?? 'proposed',
+      criticNote: _stringOrNull(json['critic_note']) ?? '',
+      targetMemoryId: rawTarget == null
+          ? null
+          : _intOr(rawTarget, 0),
+      createdAt: _stringOrNull(json['created_at']) ?? '',
+      decidedAt: _stringOrNull(json['decided_at']) ?? '',
+    );
+  }
+
+  static List<HubBotEvolution> parseAll(dynamic raw) {
+    final out = <HubBotEvolution>[];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is! Map) continue;
+        out.add(HubBotEvolution.fromJson(Map<String, dynamic>.from(item)));
+      }
+    }
+    return out;
   }
 }
 
@@ -3232,6 +3467,44 @@ String? _stringOrNull(dynamic value) {
   if (value == null) return null;
   final s = value.toString().trim();
   return s.isEmpty ? null : s;
+}
+
+/// Defensive string-list parsing for optional string arrays.
+List<String> _stringList(dynamic value) {
+  if (value is List) {
+    final out = <String>[];
+    for (final item in value) {
+      if (item == null) continue;
+      final s = item.toString().trim();
+      if (s.isNotEmpty) out.add(s);
+    }
+    return List<String>.unmodifiable(out);
+  }
+  if (value is String) {
+    final parts = value
+        .split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    return List<String>.unmodifiable(parts);
+  }
+  return const <String>[];
+}
+
+/// Epoch-millis parsing that also accepts ISO-8601 timestamps.
+int? _epochOrNull(dynamic value) {
+  if (value == null) return null;
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return null;
+    final asInt = int.tryParse(trimmed);
+    if (asInt != null) return asInt;
+    final parsed = DateTime.tryParse(trimmed);
+    if (parsed != null) return parsed.millisecondsSinceEpoch;
+  }
+  return null;
 }
 
 /// Defensive int parsing that never throws on garbage hub payloads.

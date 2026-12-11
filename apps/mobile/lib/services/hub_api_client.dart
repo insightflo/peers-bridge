@@ -1036,6 +1036,132 @@ class HubApiClient {
     );
   }
 
+  /// `true` when an optional HubBot route is simply absent on an older hub.
+  ///
+  /// [HubApiClient._requestHubBot] rethrows after its `/api` fallback, so every
+  /// optional read below swallows 404/405/501 instead of surfacing a SnackBar.
+  static bool _isMissingRoute(HubApiException e) =>
+      e.statusCode == 404 || e.statusCode == 405 || e.statusCode == 501;
+
+  /// Lists the built-in 5-skill operating pack (`GET /hubbot/skills`).
+  ///
+  /// Older hubs without the route return an empty list so the settings sheet
+  /// simply hides the section.
+  Future<List<HubBotSkill>> fetchHubBotSkills() async {
+    try {
+      final data = await _requestHubBot('GET', '/hubbot/skills');
+      return HubBotSkill.parseAll(
+        data['skills'] ?? data['items'],
+        enabledSkills: _stringListOrNull(data['enabled_skills']),
+      );
+    } on HubApiException catch (e) {
+      if (_isMissingRoute(e)) return const <HubBotSkill>[];
+      rethrow;
+    }
+  }
+
+  /// Enables/disables built-in skills (`PUT /hubbot/skills`).
+  ///
+  /// Returns the refreshed skill list; an older hub that lacks the route
+  /// degrades to an empty list instead of throwing.
+  Future<List<HubBotSkill>> updateHubBotSkills(
+    List<String> enabledSkills,
+  ) async {
+    final clean = <String>[
+      for (final id in enabledSkills)
+        if (id.trim().isNotEmpty) id.trim(),
+    ];
+    try {
+      final data = await _requestHubBot(
+        'PUT',
+        '/hubbot/skills',
+        body: {'enabled_skills': clean},
+      );
+      return HubBotSkill.parseAll(
+        data['skills'] ?? data['items'],
+        enabledSkills: _stringListOrNull(data['enabled_skills']) ?? clean,
+      );
+    } on HubApiException catch (e) {
+      if (_isMissingRoute(e)) return const <HubBotSkill>[];
+      rethrow;
+    }
+  }
+
+  /// Runs a Dreaming consolidation (`POST /hubbot/dream`).
+  ///
+  /// `dry_run` is always sent explicitly: the broker treats a missing flag as
+  /// a dry run, so a real consolidation needs `dry_run: false`.
+  Future<HubBotDreamResult?> runHubBotDream({bool dryRun = false}) async {
+    try {
+      final data = await _requestHubBot(
+        'POST',
+        '/hubbot/dream',
+        body: {'dry_run': dryRun},
+        timeout: const Duration(seconds: 45),
+      );
+      return HubBotDreamResult.fromJson(
+        _firstMapPayload(data, const ['dream', 'result']),
+      );
+    } on HubApiException catch (e) {
+      if (_isMissingRoute(e)) return null;
+      rethrow;
+    }
+  }
+
+  /// Lists RRSI self-improvement proposals (`GET /hubbot/evolutions`).
+  Future<List<HubBotEvolution>> fetchHubBotEvolutions({int limit = 30}) async {
+    try {
+      final data = await _requestHubBot(
+        'GET',
+        '/hubbot/evolutions',
+        query: {'limit': '$limit'},
+      );
+      return HubBotEvolution.parseAll(
+        data['evolutions'] ?? data['items'],
+      );
+    } on HubApiException catch (e) {
+      if (_isMissingRoute(e)) return const <HubBotEvolution>[];
+      rethrow;
+    }
+  }
+
+  /// Accepts/rejects/prunes one proposal (`POST /hubbot/evolutions/:id/decide`).
+  Future<HubBotEvolution?> decideHubBotEvolution(
+    int id,
+    String decision, {
+    String? note,
+  }) async {
+    final cleanDecision = decision.trim().toLowerCase();
+    try {
+      final data = await _requestHubBot(
+        'POST',
+        '/hubbot/evolutions/$id/decide',
+        body: {
+          'decision': cleanDecision,
+          if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+        },
+      );
+      final map = _firstMapPayload(data, const ['evolution', 'item']);
+      if (map.isEmpty) return null;
+      return HubBotEvolution.fromJson(map);
+    } on HubApiException catch (e) {
+      if (_isMissingRoute(e)) return null;
+      rethrow;
+    }
+  }
+
+  static List<String>? _stringListOrNull(dynamic raw) {
+    if (raw is List) {
+      final out = <String>[
+        for (final item in raw)
+          if (item != null && item.toString().trim().isNotEmpty)
+            item.toString().trim(),
+      ];
+      return out;
+    }
+    return null;
+  }
+
   Map<String, dynamic> _decodeJsonBody(Uint8List bytes) {
     final text = utf8.decode(bytes, allowMalformed: true);
     if (text.trim().isEmpty) return const {};

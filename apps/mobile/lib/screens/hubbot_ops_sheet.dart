@@ -43,6 +43,8 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
   bool _scanning = false;
   bool _memoryBusy = false;
   bool _missionBusy = false;
+  bool _dreaming = false;
+  int? _evolutionBusy;
   final Set<int> _missionRowBusy = <int>{};
 
   String? _feedback;
@@ -50,7 +52,8 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
 
   HubController get _controller => widget.controller;
 
-  bool get _busy => _scanning || _memoryBusy || _missionBusy;
+  bool get _busy =>
+      _scanning || _memoryBusy || _missionBusy || _dreaming;
 
   @override
   void initState() {
@@ -75,12 +78,69 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
         _controller.fetchHubBotBriefing(),
         _controller.fetchHubBotMemories(),
         _controller.fetchHubBotMissions(),
+        _controller.loadHubBotEvolutions(),
       ]);
     } catch (_) {
       // Older hubs / transient failures degrade to whatever is cached.
     }
     if (!mounted) return;
     setState(() => _loading = false);
+  }
+
+  Future<void> _runDream() async {
+    if (_dreaming) return;
+    final s = AppStrings.of(context, _controller);
+    setState(() {
+      _dreaming = true;
+      _feedback = null;
+    });
+    try {
+      final result = await _controller.runHubBotDream();
+      if (!mounted) return;
+      setState(() {});
+      _setFeedback(
+        result == null
+            ? s.t(
+                '이 허브는 기억 통합을 지원하지 않습니다.',
+                'This hub does not support memory consolidation.',
+              )
+            : s.t('기억 통합을 실행했습니다.', 'Memory consolidation finished.'),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _setFeedback(e.toString(), isError: true);
+    } finally {
+      if (mounted) setState(() => _dreaming = false);
+    }
+  }
+
+  Future<void> _decideEvolution(
+    HubBotEvolution evolution,
+    String decision,
+  ) async {
+    if (_evolutionBusy != null) return;
+    final s = AppStrings.of(context, _controller);
+    setState(() {
+      _evolutionBusy = evolution.id;
+      _feedback = null;
+    });
+    try {
+      await _controller.decideHubBotEvolution(evolution.id, decision);
+      if (!mounted) return;
+      setState(() {});
+      _setFeedback(
+        switch (decision) {
+          'accept' => s.t('제안을 승인했습니다.', 'Proposal accepted.'),
+          'reject' => s.t('제안을 거절했습니다.', 'Proposal rejected.'),
+          _ => s.t('제안을 정리했습니다.', 'Proposal pruned.'),
+        },
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _setFeedback(e.toString(), isError: true);
+    } finally {
+      if (mounted) setState(() => _evolutionBusy = null);
+    }
   }
 
   void _setFeedback(String message, {bool isError = false}) {
@@ -642,6 +702,8 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
       key: const ValueKey('hubbot-ops-pane-memories'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _buildDreamCard(s, cs, isDark),
+        const SizedBox(height: 10),
         TextField(
           key: const ValueKey('hubbot-ops-memory-title'),
           controller: _memoryTitleCtrl,
@@ -795,7 +857,309 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
               ],
             ),
           ),
+        if (_controller.hubBotEvolutions.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          _buildEvolutionsSection(s, cs, isDark),
+        ],
       ],
+    );
+  }
+
+  Widget _buildDreamCard(AppStrings s, ColorScheme cs, bool isDark) {
+    final dream = _controller.lastHubBotDream;
+    final accent = isDark ? AppColors.violet : AppColors.violetLightText;
+    final scanned = dream == null
+        ? 0
+        : dream.scannedMessages +
+              dream.scannedTasks +
+              dream.scannedApprovals +
+              dream.scannedMemories;
+    return Container(
+      key: const ValueKey('hubbot-dream-card'),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: isDark ? 0.12 : 0.07),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: accent.withValues(alpha: 0.30)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.auto_awesome_rounded, size: 16, color: accent),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  s.t('기억 통합 (Dreaming)', 'Memory consolidation (Dreaming)'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            dream != null && dream.summary.trim().isNotEmpty
+                ? dream.summary.trim()
+                : s.t(
+                    '최근 메시지·업무·승인·기억을 스캔해 중복과 모순을 정리합니다.',
+                    'Scans messages, tasks, approvals and memories to tidy duplicates and contradictions.',
+                  ),
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.35,
+              color: cs.onSurface.withValues(alpha: 0.75),
+            ),
+          ),
+          if (dream != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              s.t(
+                '스캔 $scanned · 중복 ${dream.duplicatesFound} · 모순 ${dream.contradictionsFound}',
+                'scanned $scanned · duplicates ${dream.duplicatesFound} · contradictions ${dream.contradictionsFound}',
+              ),
+              key: const ValueKey('hubbot-dream-summary'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: cs.onSurface.withValues(alpha: 0.66),
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            key: const ValueKey('hubbot-dream-run-btn'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              tapTargetSize: MaterialTapTargetSize.padded,
+            ),
+            onPressed: _busy ? null : _runDream,
+            icon: _dreaming
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.play_arrow_rounded, size: 18),
+            label: Text(s.t('지금 기억 통합', 'Consolidate now')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEvolutionsSection(
+    AppStrings s,
+    ColorScheme cs,
+    bool isDark,
+  ) {
+    final evolutions = _controller.hubBotEvolutions;
+    return Column(
+      key: const ValueKey('hubbot-evolutions-section'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(
+              Icons.psychology_alt_rounded,
+              size: 15,
+              color: isDark
+                  ? AppColors.primaryText
+                  : AppColors.chatUnreadLight,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                s.t('RRSI 자기개선 제안', 'RRSI self-improvement'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          s.t(
+            '하네스 자기개선 로그입니다. 승인된 제안만 반영됩니다.',
+            'Harness self-improvement log. Only accepted proposals apply.',
+          ),
+          style: TextStyle(
+            fontSize: 11,
+            color: cs.onSurface.withValues(alpha: 0.62),
+          ),
+        ),
+        const SizedBox(height: 8),
+        for (final evolution in evolutions)
+          _buildEvolutionCard(s, cs, isDark, evolution),
+      ],
+    );
+  }
+
+  Widget _buildEvolutionCard(
+    AppStrings s,
+    ColorScheme cs,
+    bool isDark,
+    HubBotEvolution evolution,
+  ) {
+    final busy = _evolutionBusy == evolution.id;
+    final statusColor = switch (evolution.normalizedStatus) {
+      'accepted' => AppColors.emerald,
+      'rejected' => AppColors.rose,
+      'pruned' => AppColors.amber,
+      _ => AppColors.violet,
+    };
+    final statusLabel = switch (evolution.normalizedStatus) {
+      'accepted' => s.t('승인됨', 'Accepted'),
+      'rejected' => s.t('거절됨', 'Rejected'),
+      'pruned' => s.t('정리됨', 'Pruned'),
+      _ => s.t('제안됨', 'Proposed'),
+    };
+    return Container(
+      key: ValueKey('hubbot-evo-card-${evolution.id}'),
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkCard : cs.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: cs.onSurface.withValues(alpha: 0.08),
+          width: 0.8,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _opsStatusPill(statusLabel, statusColor),
+              if (evolution.component.trim().isNotEmpty)
+                _opsStatusPill(
+                  evolution.component.trim(),
+                  AppColors.chatUnreadLight,
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            evolution.label,
+            maxLines: 4,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 12.5,
+              height: 1.35,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          if (evolution.diffSummary.trim().isNotEmpty &&
+              evolution.diffSummary.trim() != evolution.label) ...[
+            const SizedBox(height: 3),
+            Text(
+              evolution.diffSummary.trim(),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.35,
+                color: cs.onSurface.withValues(alpha: 0.72),
+              ),
+            ),
+          ],
+          if (evolution.criticNote.trim().isNotEmpty) ...[
+            const SizedBox(height: 3),
+            Text(
+              '${s.t('비평', 'Critic')}: ${evolution.criticNote.trim()}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                color: cs.onSurface.withValues(alpha: 0.62),
+              ),
+            ),
+          ],
+          if (evolution.isProposed) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                FilledButton(
+                  key: ValueKey('hubbot-evo-accept-${evolution.id}'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(48, 44),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                  ),
+                  onPressed: busy
+                      ? null
+                      : () => _decideEvolution(evolution, 'accept'),
+                  child: Text(s.t('승인', 'Accept')),
+                ),
+                OutlinedButton(
+                  key: ValueKey('hubbot-evo-reject-${evolution.id}'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 44),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                  ),
+                  onPressed: busy
+                      ? null
+                      : () => _decideEvolution(evolution, 'reject'),
+                  child: Text(s.t('거절', 'Reject')),
+                ),
+                OutlinedButton(
+                  key: ValueKey('hubbot-evo-prune-${evolution.id}'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 44),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                  ),
+                  onPressed: busy
+                      ? null
+                      : () => _decideEvolution(evolution, 'prune'),
+                  child: Text(s.t('정리', 'Prune')),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _opsStatusPill(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.36)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
+      ),
     );
   }
 
