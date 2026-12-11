@@ -881,6 +881,161 @@ class HubApiClient {
     return _requestHubBot('POST', '/hubbot/welcome');
   }
 
+  Map<String, dynamic> _firstMapPayload(
+    Map<String, dynamic> data,
+    List<String> keys,
+  ) {
+    for (final key in keys) {
+      final raw = data[key];
+      if (raw is Map) return Map<String, dynamic>.from(raw);
+    }
+    return data;
+  }
+
+  /// Proactive watchdog briefing (`GET /hubbot/briefing`).
+  ///
+  /// Older hubs that do not implement the route fail closed into an empty
+  /// briefing so no mobile surface breaks.
+  Future<HubBotBriefing> fetchHubBotBriefing() async {
+    try {
+      final data = await _requestHubBot('GET', '/hubbot/briefing');
+      return HubBotBriefing.fromJson(
+        _firstMapPayload(data, const ['briefing']),
+      );
+    } on HubApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 405) {
+        return const HubBotBriefing.empty();
+      }
+      rethrow;
+    }
+  }
+
+  /// Runs the proactive watchdog scan (`POST /hubbot/watchdog/scan`).
+  Future<HubBotBriefing> triggerHubBotWatchdogScan({
+    bool postToChat = true,
+    bool force = true,
+  }) async {
+    final data = await _requestHubBot(
+      'POST',
+      '/hubbot/watchdog/scan',
+      body: {'post_to_chat': postToChat, 'force': force},
+    );
+    return HubBotBriefing.fromJson(_firstMapPayload(data, const ['briefing']));
+  }
+
+  /// Lists shared decision-memory rules (`GET /hubbot/memories`).
+  Future<List<HubBotMemory>> fetchHubBotMemories() async {
+    try {
+      final data = await _requestHubBot('GET', '/hubbot/memories');
+      return HubBotMemory.parseAll(
+        data['memories'] ?? data['items'] ?? data['rules'],
+      );
+    } on HubApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 405) {
+        return const <HubBotMemory>[];
+      }
+      rethrow;
+    }
+  }
+
+  /// Creates a shared decision-memory rule (`POST /hubbot/memories`).
+  Future<HubBotMemory> createHubBotMemory({
+    required String title,
+    required String content,
+    String scope = '',
+  }) async {
+    final data = await _requestHubBot(
+      'POST',
+      '/hubbot/memories',
+      body: {
+        'title': title.trim(),
+        'content': content.trim(),
+        if (scope.trim().isNotEmpty) 'scope': scope.trim(),
+      },
+    );
+    return HubBotMemory.fromJson(
+      _firstMapPayload(data, const ['memory', 'rule', 'item']),
+    );
+  }
+
+  /// Updates one shared rule (`PATCH /hubbot/memories/:id`).
+  Future<HubBotMemory> updateHubBotMemory(
+    int id, {
+    String? title,
+    String? content,
+    bool? active,
+    String? scope,
+  }) async {
+    final data = await _requestHubBot(
+      'PATCH',
+      '/hubbot/memories/$id',
+      body: {
+        if (title != null) 'title': title.trim(),
+        if (content != null) 'content': content.trim(),
+        if (scope != null && scope.trim().isNotEmpty) 'scope': scope.trim(),
+        'active': ?active,
+      },
+    );
+    return HubBotMemory.fromJson(
+      _firstMapPayload(data, const ['memory', 'rule', 'item']),
+    );
+  }
+
+  /// Deletes one shared rule (`DELETE /hubbot/memories/:id`).
+  Future<void> deleteHubBotMemory(int id) async {
+    await _requestHubBot('DELETE', '/hubbot/memories/$id');
+  }
+
+  /// Lists HubBot missions (`GET /hubbot/missions`).
+  Future<List<HubBotMission>> fetchHubBotMissions() async {
+    try {
+      final data = await _requestHubBot('GET', '/hubbot/missions');
+      return HubBotMission.parseAll(
+        data['missions'] ?? data['items'] ?? data['plans'],
+      );
+    } on HubApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 405) {
+        return const <HubBotMission>[];
+      }
+      rethrow;
+    }
+  }
+
+  /// Plans one mission from a natural-language goal
+  /// (`POST /hubbot/missions`).
+  Future<HubBotMission> createHubBotMission(String goal) async {
+    final data = await _requestHubBot(
+      'POST',
+      '/hubbot/missions',
+      body: {'goal': goal.trim()},
+    );
+    return HubBotMission.fromJson(
+      _firstMapPayload(data, const ['mission', 'plan', 'item']),
+    );
+  }
+
+  /// Launches a planned mission (`POST /hubbot/missions/:id/launch`).
+  Future<HubBotMission> launchHubBotMission(int id) async {
+    final data = await _requestHubBot(
+      'POST',
+      '/hubbot/missions/$id/launch',
+    );
+    return HubBotMission.fromJson(
+      _firstMapPayload(data, const ['mission', 'plan', 'item']),
+    );
+  }
+
+  /// Cancels a mission (`POST /hubbot/missions/:id/cancel`).
+  Future<HubBotMission> cancelHubBotMission(int id) async {
+    final data = await _requestHubBot(
+      'POST',
+      '/hubbot/missions/$id/cancel',
+    );
+    return HubBotMission.fromJson(
+      _firstMapPayload(data, const ['mission', 'plan', 'item']),
+    );
+  }
+
   Map<String, dynamic> _decodeJsonBody(Uint8List bytes) {
     final text = utf8.decode(bytes, allowMalformed: true);
     if (text.trim().isEmpty) return const {};

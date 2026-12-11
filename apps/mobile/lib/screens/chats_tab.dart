@@ -1886,21 +1886,21 @@ class _ChatsTabState extends State<ChatsTab> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Flexible(
-                          child: Text(
-                            s.t('허브봇', 'HubBot'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15,
-                              letterSpacing: -0.2,
-                            ),
+                        Text(
+                          s.t('허브봇', 'HubBot'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                            letterSpacing: -0.2,
                           ),
                         ),
-                        const SizedBox(width: 6),
                         Container(
                           key: const ValueKey('chats-hubbot-mode-badge'),
                           padding: const EdgeInsets.symmetric(
@@ -1922,6 +1922,33 @@ class _ChatsTabState extends State<ChatsTab> {
                             ),
                           ),
                         ),
+                        if (hubbot.needsYouCount > 0)
+                          Container(
+                            key: const ValueKey('chats-hubbot-needs-you-pill'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.amber.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              s.t(
+                                '확인 ${hubbot.needsYouCount}',
+                                'Check ${hubbot.needsYouCount}',
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: isDark
+                                    ? AppColors.amber
+                                    : const Color(0xFF8A5A00),
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 3),

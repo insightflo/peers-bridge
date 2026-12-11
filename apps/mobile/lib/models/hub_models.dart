@@ -1611,6 +1611,11 @@ class HubBotInfo {
     this.avatarColor = '',
     this.pendingAction,
     this.lastMessage,
+    this.proactiveWatchdog = true,
+    this.stallThresholdMinutes = 15,
+    this.needsYouCount = 0,
+    this.activeMemoriesCount = 0,
+    this.runningMissionsCount = 0,
   });
 
   final String id;
@@ -1635,6 +1640,24 @@ class HubBotInfo {
   final String avatarColor;
   final HubBotPendingAction? pendingAction;
   final HubBotLastMessage? lastMessage;
+
+  /// Proactive stall/failure watchdog toggle. Older hubs omit it; the
+  /// broker-enabled default (`true`) keeps the mobile UI optimistic.
+  final bool proactiveWatchdog;
+
+  /// Minutes of inactivity before the watchdog flags a stalled task.
+  final int stallThresholdMinutes;
+
+  /// Number of items asking the operator for a decision right now.
+  final int needsYouCount;
+
+  /// Number of shared decision-memory rules the hub currently holds.
+  final int activeMemoriesCount;
+
+  /// Number of missions the hub is currently running.
+  final int runningMissionsCount;
+
+  bool get needsYou => needsYouCount > 0;
 
   String get label {
     final value = displayName.trim().isNotEmpty ? displayName.trim() : name;
@@ -1677,6 +1700,11 @@ class HubBotInfo {
       lastMessage: rawLast is Map<String, dynamic>
           ? HubBotLastMessage.fromJson(rawLast)
           : null,
+      proactiveWatchdog: json['proactive_watchdog'] != false,
+      stallThresholdMinutes: _intOr(json['stall_threshold_minutes'], 15),
+      needsYouCount: _intOr(json['needs_you_count'], 0),
+      activeMemoriesCount: _intOr(json['active_memories_count'], 0),
+      runningMissionsCount: _intOr(json['running_missions_count'], 0),
     );
   }
 }
@@ -1919,6 +1947,8 @@ class HubBotConfig {
     this.cliStatus = const [],
     this.authFlow,
     this.updatedAt = '',
+    this.proactiveWatchdog = true,
+    this.stallThresholdMinutes = 15,
   });
 
   const HubBotConfig.empty() : this();
@@ -1942,6 +1972,14 @@ class HubBotConfig {
   final List<HubBotCliStatus> cliStatus;
   final HubBotAuthFlow? authFlow;
   final String updatedAt;
+
+  /// Proactive stall/failure watchdog (`proactive_watchdog`). Older hubs omit
+  /// it and default to enabled.
+  final bool proactiveWatchdog;
+
+  /// Inactivity minutes before the watchdog flags a stalled task
+  /// (`stall_threshold_minutes`). Older hubs omit it and default to `15`.
+  final int stallThresholdMinutes;
 
   bool get isAutonomous => mode.trim().toLowerCase() == 'autonomous';
 
@@ -2021,6 +2059,12 @@ class HubBotConfig {
           ? HubBotAuthFlow.fromJson(Map<String, dynamic>.from(rawFlow))
           : null,
       updatedAt: _stringOrNull(raw['updated_at']) ?? '',
+      proactiveWatchdog: raw['proactive_watchdog'] != false &&
+          json['proactive_watchdog'] != false,
+      stallThresholdMinutes: _intOr(
+        raw['stall_threshold_minutes'] ?? json['stall_threshold_minutes'],
+        15,
+      ),
     );
   }
 }
@@ -2058,6 +2102,327 @@ class HubBotTestResult {
           (raw['latency'] as num?)?.toInt() ??
           0,
     );
+  }
+}
+
+/// One operator-facing item inside a [HubBotBriefing].
+///
+/// Kept as a plain string so older/newer hubs can send either a string or an
+/// object with `summary`, `title`, `label` or `detail`.
+String _briefingItemLabel(dynamic raw) {
+  if (raw == null) return '';
+  if (raw is Map) {
+    return _stringOrNull(raw['summary']) ??
+        _stringOrNull(raw['title']) ??
+        _stringOrNull(raw['label']) ??
+        _stringOrNull(raw['detail']) ??
+        '';
+  }
+  return _stringOrNull(raw) ?? '';
+}
+
+List<String> _briefingItems(dynamic raw) {
+  final out = <String>[];
+  if (raw is List) {
+    for (final item in raw) {
+      final label = _briefingItemLabel(item);
+      if (label.isNotEmpty) out.add(label);
+    }
+  } else {
+    final label = _briefingItemLabel(raw);
+    if (label.isNotEmpty) out.add(label);
+  }
+  return List<String>.unmodifiable(out);
+}
+
+/// Proactive watchdog briefing (`GET /hubbot/briefing`).
+///
+/// Older hubs that do not implement the endpoint surface as an empty, safe
+/// briefing instead of an error.
+class HubBotBriefing {
+  const HubBotBriefing({
+    this.generatedAt = '',
+    this.summary = '',
+    this.needsYouCount = 0,
+    this.pendingApprovals = const [],
+    this.stalledTasks = const [],
+    this.degradedBots = const [],
+    this.idleBots = const [],
+    this.proactiveWatchdog = true,
+    this.stallThresholdMinutes = 15,
+    this.postedToChat = false,
+  });
+
+  const HubBotBriefing.empty() : this();
+
+  final String generatedAt;
+  final String summary;
+  final int needsYouCount;
+  final List<String> pendingApprovals;
+  final List<String> stalledTasks;
+  final List<String> degradedBots;
+  final List<String> idleBots;
+  final bool proactiveWatchdog;
+  final int stallThresholdMinutes;
+  final bool postedToChat;
+
+  bool get needsYou => needsYouCount > 0;
+
+  bool get isEmpty =>
+      summary.trim().isEmpty &&
+      needsYouCount == 0 &&
+      pendingApprovals.isEmpty &&
+      stalledTasks.isEmpty &&
+      degradedBots.isEmpty &&
+      idleBots.isEmpty;
+
+  factory HubBotBriefing.fromJson(Map<String, dynamic> json) {
+    final raw = json['briefing'] is Map
+        ? Map<String, dynamic>.from(json['briefing'] as Map)
+        : json;
+    final pending = _briefingItems(raw['pending_approvals']);
+    final stalled = _briefingItems(raw['stalled_tasks']);
+    final degraded = _briefingItems(raw['degraded_bots']);
+    final idle = _briefingItems(raw['idle_bots']);
+    final declared = _intOr(raw['needs_you_count'], -1);
+    final derived = pending.length + stalled.length + degraded.length;
+    return HubBotBriefing(
+      generatedAt: _stringOrNull(raw['generated_at']) ?? '',
+      summary: _stringOrNull(raw['summary']) ?? '',
+      needsYouCount: declared >= 0 ? declared : derived,
+      pendingApprovals: pending,
+      stalledTasks: stalled,
+      degradedBots: degraded,
+      idleBots: idle,
+      proactiveWatchdog: raw['proactive_watchdog'] != false,
+      stallThresholdMinutes: _intOr(raw['stall_threshold_minutes'], 15),
+      postedToChat: raw['posted_to_chat'] == true,
+    );
+  }
+}
+
+/// One shared decision-memory rule (`/hubbot/memories`).
+class HubBotMemory {
+  const HubBotMemory({
+    this.id = 0,
+    this.title = '',
+    this.content = '',
+    this.active = true,
+    this.scope = '',
+    this.createdAt = '',
+    this.updatedAt = '',
+  });
+
+  final int id;
+  final String title;
+  final String content;
+  final bool active;
+  final String scope;
+  final String createdAt;
+  final String updatedAt;
+
+  String get label => title.trim().isNotEmpty
+      ? title.trim()
+      : (content.trim().isNotEmpty ? content.trim() : '규칙 #$id');
+
+  HubBotMemory copyWith({String? title, String? content, bool? active}) {
+    return HubBotMemory(
+      id: id,
+      title: title ?? this.title,
+      content: content ?? this.content,
+      active: active ?? this.active,
+      scope: scope,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+    );
+  }
+
+  factory HubBotMemory.fromJson(Map<String, dynamic> json) {
+    return HubBotMemory(
+      id: _intOr(json['id'], 0),
+      title: _stringOrNull(json['title']) ?? '',
+      content:
+          _stringOrNull(json['content']) ??
+          _stringOrNull(json['rule']) ??
+          _stringOrNull(json['text']) ??
+          '',
+      active: json['active'] != false,
+      scope: _stringOrNull(json['scope']) ?? '',
+      createdAt: _stringOrNull(json['created_at']) ?? '',
+      updatedAt: _stringOrNull(json['updated_at']) ?? '',
+    );
+  }
+
+  static List<HubBotMemory> parseAll(dynamic raw) {
+    final out = <HubBotMemory>[];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          out.add(HubBotMemory.fromJson(Map<String, dynamic>.from(item)));
+        }
+      }
+    }
+    return List<HubBotMemory>.unmodifiable(out);
+  }
+}
+
+/// One step inside a [HubBotMission] plan.
+class HubBotMissionStep {
+  const HubBotMissionStep({
+    this.index = 0,
+    this.title = '',
+    this.status = 'pending',
+    this.detail = '',
+  });
+
+  final int index;
+  final String title;
+  final String status;
+  final String detail;
+
+  bool get isDone {
+    final s = status.trim().toLowerCase();
+    return s == 'done' || s == 'completed' || s == 'complete' || s == 'ok';
+  }
+
+  bool get isActive {
+    final s = status.trim().toLowerCase();
+    return s == 'running' || s == 'active' || s == 'in_progress';
+  }
+
+  String get label => title.trim().isNotEmpty
+      ? title.trim()
+      : (detail.trim().isNotEmpty ? detail.trim() : '단계 ${index + 1}');
+
+  factory HubBotMissionStep.fromJson(Map<String, dynamic> json, int fallback) {
+    return HubBotMissionStep(
+      index: _intOr(json['index'] ?? json['step'] ?? json['order'], fallback),
+      title:
+          _stringOrNull(json['title']) ??
+          _stringOrNull(json['goal']) ??
+          _stringOrNull(json['label']) ??
+          '',
+      status: _stringOrNull(json['status']) ?? 'pending',
+      detail: _stringOrNull(json['detail']) ?? '',
+    );
+  }
+
+  static List<HubBotMissionStep> parseAll(dynamic raw) {
+    final out = <HubBotMissionStep>[];
+    if (raw is List) {
+      for (var i = 0; i < raw.length; i++) {
+        final item = raw[i];
+        if (item is Map) {
+          out.add(
+            HubBotMissionStep.fromJson(Map<String, dynamic>.from(item), i),
+          );
+        } else if (item is String && item.trim().isNotEmpty) {
+          out.add(HubBotMissionStep(index: i, title: item.trim()));
+        }
+      }
+    }
+    return List<HubBotMissionStep>.unmodifiable(out);
+  }
+}
+
+/// One multi-step mission the HubBot plans and runs (`/hubbot/missions`).
+class HubBotMission {
+  const HubBotMission({
+    this.id = 0,
+    this.goal = '',
+    this.status = 'planned',
+    this.summary = '',
+    this.steps = const [],
+    this.createdAt = '',
+    this.updatedAt = '',
+  });
+
+  final int id;
+  final String goal;
+  final String status;
+  final String summary;
+  final List<HubBotMissionStep> steps;
+  final String createdAt;
+  final String updatedAt;
+
+  String get label => goal.trim().isNotEmpty
+      ? goal.trim()
+      : (summary.trim().isNotEmpty ? summary.trim() : '미션 #$id');
+
+  String get normalizedStatus => status.trim().toLowerCase();
+
+  bool get isRunning =>
+      normalizedStatus == 'running' || normalizedStatus == 'in_progress';
+
+  bool get isDone =>
+      normalizedStatus == 'done' ||
+      normalizedStatus == 'completed' ||
+      normalizedStatus == 'complete';
+
+  bool get isCancelled =>
+      normalizedStatus == 'cancelled' ||
+      normalizedStatus == 'canceled' ||
+      normalizedStatus == 'failed';
+
+  bool get canLaunch => !isRunning && !isDone && !isCancelled;
+
+  bool get canCancel => !isDone && !isCancelled;
+
+  int get completedSteps => steps.where((s) => s.isDone).length;
+
+  double get progress =>
+      steps.isEmpty ? (isDone ? 1 : 0) : completedSteps / steps.length;
+
+  String get statusLabel {
+    switch (normalizedStatus) {
+      case 'running':
+      case 'in_progress':
+        return '진행 중';
+      case 'done':
+      case 'completed':
+      case 'complete':
+        return '완료';
+      case 'cancelled':
+      case 'canceled':
+        return '취소됨';
+      case 'failed':
+        return '실패';
+      case 'planned':
+      case 'pending':
+      case 'queued':
+        return '계획됨';
+      default:
+        return status.trim().isEmpty ? '계획됨' : status.trim();
+    }
+  }
+
+  factory HubBotMission.fromJson(Map<String, dynamic> json) {
+    return HubBotMission(
+      id: _intOr(json['id'], 0),
+      goal:
+          _stringOrNull(json['goal']) ??
+          _stringOrNull(json['title']) ??
+          '',
+      status: _stringOrNull(json['status']) ?? 'planned',
+      summary: _stringOrNull(json['summary']) ?? '',
+      steps: HubBotMissionStep.parseAll(
+        json['steps'] ?? json['plan'] ?? json['items'],
+      ),
+      createdAt: _stringOrNull(json['created_at']) ?? '',
+      updatedAt: _stringOrNull(json['updated_at']) ?? '',
+    );
+  }
+
+  static List<HubBotMission> parseAll(dynamic raw) {
+    final out = <HubBotMission>[];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          out.add(HubBotMission.fromJson(Map<String, dynamic>.from(item)));
+        }
+      }
+    }
+    return List<HubBotMission>.unmodifiable(out);
   }
 }
 
@@ -2867,4 +3232,17 @@ String? _stringOrNull(dynamic value) {
   if (value == null) return null;
   final s = value.toString().trim();
   return s.isEmpty ? null : s;
+}
+
+/// Defensive int parsing that never throws on garbage hub payloads.
+int _intOr(dynamic value, int fallback) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) {
+    final parsed = int.tryParse(value.trim());
+    if (parsed != null) return parsed;
+    final asNum = num.tryParse(value.trim());
+    if (asNum != null) return asNum.toInt();
+  }
+  return fallback;
 }
