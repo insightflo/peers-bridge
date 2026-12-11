@@ -730,7 +730,7 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
             final isCompact = constraints.maxHeight < 360;
             final body = switch (_tab) {
               'api_key' => _buildApiKeyTab(s, cs, isDark),
-              'options' => _buildOptionsTab(s, cs),
+              'options' => _buildOptionsTab(context, s, cs),
               _ => _buildSubscriptionTab(s, cs, isDark),
             };
             final footer = <Widget>[
@@ -1533,8 +1533,13 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
     );
   }
 
-  Widget _buildOptionsTab(AppStrings s, ColorScheme cs) {
+  Widget _buildOptionsTab(
+    BuildContext context,
+    AppStrings s,
+    ColorScheme cs,
+  ) {
     final skills = _controller.hubBotSkills;
+    final defaultGuidelines = _controller.hubBotConfig.defaultGuidelines;
     return Column(
       key: const ValueKey('hubbot-pane-options'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1683,6 +1688,10 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
           ),
         ),
         const SizedBox(height: 8),
+        if (defaultGuidelines.isNotEmpty) ...[
+          _buildDefaultGuidelinesCard(defaultGuidelines, s, cs, context),
+          const SizedBox(height: 10),
+        ],
         TextField(
           key: const ValueKey('hubbot-system-prompt-field'),
           controller: _systemPromptCtrl,
@@ -1713,6 +1722,124 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
           ),
         ),
       ],
+    );
+  }
+
+  /// Compact, collapsible card listing the hub's public default guidelines.
+  ///
+  /// Shown only when `GET /hubbot/config` advertises `default_guidelines` so
+  /// older hubs keep the options tab unchanged.
+  Widget _buildDefaultGuidelinesCard(
+    List<HubBotDefaultGuideline> guidelines,
+    AppStrings s,
+    ColorScheme cs,
+    BuildContext context,
+  ) {
+    return Container(
+      key: const ValueKey('hubbot-default-guidelines-card'),
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: cs.onSurface.withValues(alpha: 0.10),
+          width: 0.8,
+        ),
+      ),
+      child: Theme(
+        data: Theme.of(context).copyWith(
+          dividerColor: Colors.transparent,
+        ),
+        child: ExpansionTile(
+          key: const ValueKey('hubbot-default-guidelines-tile'),
+          tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          visualDensity: VisualDensity.compact,
+          shape: const Border(),
+          collapsedShape: const Border(),
+          title: Text(
+            s.t(
+              '기본 탑재 운영 지침 (공용 · ${guidelines.length}개)',
+              'Built-in guidelines (shared · ${guidelines.length})',
+            ),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              height: 1.25,
+            ),
+          ),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              s.t(
+                '허브가 기본으로 따르는 공용 규칙입니다.',
+                'Shared rules the hub follows by default.',
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.3,
+                color: cs.onSurface.withValues(alpha: 0.62),
+              ),
+            ),
+          ),
+          children: [
+            for (final guideline in guidelines)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      guideline.label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        height: 1.3,
+                      ),
+                    ),
+                    if (guideline.rule.trim().isNotEmpty &&
+                        guideline.rule.trim() != guideline.label) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        guideline.rule.trim(),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.35,
+                          color: cs.onSurface.withValues(alpha: 0.72),
+                        ),
+                      ),
+                    ],
+                    if (guideline.category.trim().isNotEmpty ||
+                        guideline.tags.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          if (guideline.category.trim().isNotEmpty)
+                            _statusChip(
+                              guideline.category.trim(),
+                              AppColors.emerald,
+                            ),
+                          for (final tag in guideline.tags.take(3))
+                            _statusChip(tag, AppColors.violet),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 

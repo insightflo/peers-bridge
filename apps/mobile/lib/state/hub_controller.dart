@@ -535,6 +535,7 @@ class HubController extends ChangeNotifier {
 
   StreamSubscription<SseEvent>? _sseSub;
   Timer? _reconnectTimer;
+  Timer? _hubBotOptimisticResetTimer;
   int _reconnectAttempt = 0;
   int get reconnectAttempt => _reconnectAttempt;
   int _connectionEpoch = 0;
@@ -2468,6 +2469,23 @@ class HubController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Seeds the hub's public portable default guidelines into shared rules.
+  ///
+  /// Returns `null` on older hubs that predate the route (404/405/501).
+  Future<HubBotSeedGuidelinesResult?> seedHubBotDefaultGuidelines() async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final result = await c.seedHubBotDefaultGuidelines();
+    if (result == null) return null;
+    if (result.memories.isNotEmpty) {
+      _hubBotMemories = result.memories;
+      notifyListeners();
+    }
+    return result;
+  }
+
   Future<List<HubBotMission>> fetchHubBotMissions() async {
     final c = _client;
     if (c == null) return _hubBotMissions;
@@ -4060,15 +4078,56 @@ class HubController extends ChangeNotifier {
 
     if (roomId.startsWith('direct:')) {
       final targetId = roomId.substring(7);
-      await c.sendMessage(
-        fromId: senderId,
-        toId: targetId,
-        text: trimmed,
-        roomId: roomId,
-        replyToId: replyToId,
-        createTask: createTask,
-        attachments: attachmentIds,
-      );
+      final isHubBotTarget =
+          targetId == 'hubbot' ||
+          roomId == 'direct:hubbot' ||
+          roomId == _hubbot?.roomId;
+      final priorHubBot = isHubBotTarget ? _hubbot : null;
+      if (isHubBotTarget && _hubbot != null) {
+        // Zero-latency optimistic working state: the CEO sees "작업 중" the
+        // instant the message is sent, before the HTTP request returns. The
+        // next SSE snapshot replaces it naturally; a throw restores it below.
+        final optimisticAt = DateTime.now().millisecondsSinceEpoch;
+        _hubbot = _hubbot!.copyWith(
+          activity: 'working',
+          activityDetail: strings.t(
+            '요청을 분석하고 있어요…',
+            'Analyzing your request…',
+          ),
+          activityUpdatedAt: optimisticAt,
+        );
+        notifyListeners();
+        _hubBotOptimisticResetTimer?.cancel();
+        _hubBotOptimisticResetTimer = Timer(const Duration(seconds: 8), () {
+          final current = _hubbot;
+          if (current == null ||
+              !current.isWorking ||
+              current.activityUpdatedAt != optimisticAt) {
+            return;
+          }
+          _hubbot = priorHubBot;
+          notifyListeners();
+        });
+      }
+      try {
+        await c.sendMessage(
+          fromId: senderId,
+          toId: targetId,
+          text: trimmed,
+          roomId: roomId,
+          replyToId: replyToId,
+          createTask: createTask,
+          attachments: attachmentIds,
+        );
+      } catch (_) {
+        _hubBotOptimisticResetTimer?.cancel();
+        _hubBotOptimisticResetTimer = null;
+        if (priorHubBot != null) {
+          _hubbot = priorHubBot;
+          notifyListeners();
+        }
+        rethrow;
+      }
     } else if (roomId == 'all') {
       final targets = resolveMentionTargets(
         roomId: 'all',
@@ -5123,6 +5182,7 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
       _playStoreUpdateService.dispose();
     }
     _reconnectTimer?.cancel();
+    _hubBotOptimisticResetTimer?.cancel();
     _sseSub?.cancel();
     _client?.close();
     super.dispose();

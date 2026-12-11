@@ -7332,14 +7332,25 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               visualDensity: isNarrow
                   ? VisualDensity.compact
                   : VisualDensity.standard,
-              constraints: compactActionConstraints ??
-                  const BoxConstraints(minWidth: 48, minHeight: 48),
-              padding: isNarrow ? const EdgeInsets.all(6) : null,
+              constraints: isNarrow
+                  ? const BoxConstraints(minWidth: 28, minHeight: 36)
+                  : const BoxConstraints(minWidth: 48, minHeight: 48),
+              style: isNarrow
+                  ? IconButton.styleFrom(
+                      minimumSize: const Size(28, 36),
+                      padding: const EdgeInsets.all(2),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    )
+                  : null,
+              padding: isNarrow ? const EdgeInsets.all(2) : null,
               tooltip: s.t(
                 '운영 허브 (브리핑·규칙·미션)',
                 'Ops hub (briefing, rules, missions)',
               ),
-              icon: const Icon(Icons.dashboard_customize_rounded, size: 20),
+              icon: Icon(
+                Icons.dashboard_customize_rounded,
+                size: isNarrow ? 18 : 20,
+              ),
               onPressed: () => showHubBotOpsSheet(
                 context,
                 widget.controller,
@@ -7351,11 +7362,19 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               visualDensity: isNarrow
                   ? VisualDensity.compact
                   : VisualDensity.standard,
-              constraints: compactActionConstraints ??
-                  const BoxConstraints(minWidth: 48, minHeight: 48),
-              padding: isNarrow ? const EdgeInsets.all(6) : null,
+              constraints: isNarrow
+                  ? const BoxConstraints(minWidth: 28, minHeight: 36)
+                  : const BoxConstraints(minWidth: 48, minHeight: 48),
+              style: isNarrow
+                  ? IconButton.styleFrom(
+                      minimumSize: const Size(28, 36),
+                      padding: const EdgeInsets.all(2),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    )
+                  : null,
+              padding: isNarrow ? const EdgeInsets.all(2) : null,
               tooltip: s.t('허브봇 AI 두뇌 설정', 'HubBot AI brain settings'),
-              icon: const Icon(Icons.tune_rounded, size: 20),
+              icon: Icon(Icons.tune_rounded, size: isNarrow ? 18 : 20),
               onPressed: () => showHubBotSettingsSheet(
                 context,
                 widget.controller,
@@ -7440,20 +7459,44 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
               onPressed: () => _toggleNotifyMute(s, directPeer),
             ),
-          if (directPeer != null)
+          if (directPeer != null ||
+              (isHubBot && hubbot != null && hubbot.isAutonomous))
             IconButton(
-              key: const ValueKey('chat-voice-call-btn'),
+              key: ValueKey(
+                isHubBot ? 'hubbot-voice-call-btn' : 'chat-voice-call-btn',
+              ),
               visualDensity: isNarrow ? VisualDensity.compact : null,
-              constraints: compactActionConstraints,
-              padding: isNarrow ? const EdgeInsets.all(6) : null,
-              tooltip: s.t('음성 통화', 'Voice Call'),
-              icon: const KubaiDuoIcon(KubaiIconName.phone, size: 20),
+              constraints: isHubBot && isNarrow
+                  ? const BoxConstraints(minWidth: 28, minHeight: 36)
+                  : compactActionConstraints,
+              style: isHubBot && isNarrow
+                  ? IconButton.styleFrom(
+                      minimumSize: const Size(28, 36),
+                      padding: const EdgeInsets.all(2),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    )
+                  : null,
+              padding: isNarrow
+                  ? EdgeInsets.all(isHubBot ? 2 : 6)
+                  : null,
+              tooltip: isHubBot
+                  ? s.t(
+                      '허브봇 음성 통화 (AI 자율)',
+                      'HubBot voice call (AI autonomous)',
+                    )
+                  : s.t('음성 통화', 'Voice Call'),
+              icon: KubaiDuoIcon(
+                KubaiIconName.phone,
+                size: isHubBot && isNarrow ? 18 : 20,
+              ),
               onPressed: () {
+                final peer = directPeer ?? hubbot?.toVirtualPeerInfo();
+                if (peer == null) return;
                 Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => VoiceCallScreen(
                       controller: widget.controller,
-                      peer: directPeer,
+                      peer: peer,
                       roomId: widget.roomId,
                       voiceService: widget.voiceService,
                     ),

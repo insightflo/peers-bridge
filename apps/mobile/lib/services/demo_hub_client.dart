@@ -15,6 +15,63 @@ const String kDemoHubUrl = 'demo://peers-bridge';
 /// Non-secret placeholder token used exclusively inside the local Demo Mode.
 const String kDemoHubToken = 'demo-mode-token';
 
+/// Six public, portable default operating guidelines shipped with Demo Mode.
+///
+/// Distribution-safe by design: no hostnames, operator names, or private
+/// workspace details. Real hubs serve the same shape from
+/// `GET /hubbot/config` as additive `default_guidelines`.
+const List<HubBotDefaultGuideline> kDemoHubBotDefaultGuidelines =
+    <HubBotDefaultGuideline>[
+      HubBotDefaultGuideline(
+        id: 'confirm-irreversible',
+        category: 'safety',
+        title: '되돌릴 수 없는 실행은 먼저 확인',
+        rule: '배포·결제·삭제처럼 되돌리기 어려운 작업은 실행 전에 사람의 '
+            '확인을 받고, 확인된 범위 안에서만 진행합니다.',
+        tags: <String>['safety', 'approval'],
+      ),
+      HubBotDefaultGuideline(
+        id: 'evidence-before-claim',
+        category: 'quality',
+        title: '근거 없는 단정 금지',
+        rule: '확인되지 않은 내용은 추측으로 단정하지 않고, 확인된 근거와 '
+            '불확실한 부분을 나누어 안내합니다.',
+        tags: <String>['quality', 'evidence'],
+      ),
+      HubBotDefaultGuideline(
+        id: 'concise-korean',
+        category: 'communication',
+        title: '간결한 안내',
+        rule: '한 문장에는 핵심 하나만 담고, 단계가 여러 개일 때만 목록으로 '
+            '나누어 짧게 설명합니다.',
+        tags: <String>['communication', 'clarity'],
+      ),
+      HubBotDefaultGuideline(
+        id: 'least-privilege',
+        category: 'security',
+        title: '최소 권한 원칙',
+        rule: '업무에 필요한 최소 범위의 권한만 요청하고, 비밀값·토큰은 '
+            '화면이나 대화에 그대로 노출하지 않습니다.',
+        tags: <String>['security', 'privacy'],
+      ),
+      HubBotDefaultGuideline(
+        id: 'small-steps-verify',
+        category: 'reliability',
+        title: '작게 실행하고 바로 검증',
+        rule: '한 번에 하나씩 작게 실행하고 결과를 확인한 뒤 다음 단계로 '
+            '진행하며, 실패하면 원인을 먼저 확인합니다.',
+        tags: <String>['reliability', 'verification'],
+      ),
+      HubBotDefaultGuideline(
+        id: 'state-limits',
+        category: 'trust',
+        title: '모르면 솔직하게 알림',
+        rule: '지원하지 않는 기능이나 사람의 확인이 필요한 부분은 가능한 대안과 '
+            '함께 분명하게 알립니다.',
+        tags: <String>['trust', 'transparency'],
+      ),
+    ];
+
 /// Returns `true` when [profile] refers to the local Demo Mode hub.
 bool isDemoHub(HubProfile? profile) =>
     profile != null && (profile.id == kDemoHubId || profile.url == kDemoHubUrl);
@@ -220,6 +277,11 @@ class DemoHubApiClient extends HubApiClient {
       systemPrompt: _t(
         '간결하고 친절하게 한국어로 안내합니다.',
         'Be concise, friendly and helpful.',
+      ),
+      defaultGuidelines: kDemoHubBotDefaultGuidelines,
+      defaultSystemPrompt: _t(
+        '공용 기본 운영 지침을 항상 따르고, 확실하지 않은 내용은 확인된 근거와 함께 안내합니다.',
+        'Always follow the shared default operating guidelines and ground uncertain claims in verified evidence.',
       ),
       providers: const [
         HubBotProviderSpec(
@@ -1804,6 +1866,8 @@ class DemoHubApiClient extends HubApiClient {
           _hubBotConfig.stallThresholdMinutes,
       systemPrompt:
           (body['system_prompt'] ?? _hubBotConfig.systemPrompt).toString(),
+      defaultGuidelines: _hubBotConfig.defaultGuidelines,
+      defaultSystemPrompt: _hubBotConfig.defaultSystemPrompt,
       providers: _hubBotConfig.providers,
       cliStatus: _hubBotConfig.cliStatus,
       authFlow: _hubBotFlow,
@@ -2101,6 +2165,46 @@ class DemoHubApiClient extends HubApiClient {
     _hubBotMemories.removeWhere((m) => m.id == id);
     _hubBotInfo = _hubBotInfoWith(activeMemoriesCount: _hubBotMemories.length);
     _emitSnapshot();
+  }
+
+  @override
+  Future<HubBotSeedGuidelinesResult?> seedHubBotDefaultGuidelines() async {
+    final existingIds = <String>{
+      for (final memory in _hubBotMemories) memory.title.trim().toLowerCase(),
+    };
+    final now = _nowIso();
+    final created = <HubBotMemory>[];
+    var skipped = 0;
+    for (final guideline in kDemoHubBotDefaultGuidelines) {
+      final key = guideline.title.trim().toLowerCase();
+      if (existingIds.contains(key)) {
+        skipped++;
+        continue;
+      }
+      final memory = HubBotMemory(
+        id: _nextMemoryId++,
+        title: guideline.title.trim(),
+        content: guideline.rule.trim(),
+        active: true,
+        scope: 'shared',
+        createdAt: now,
+        updatedAt: now,
+      );
+      _hubBotMemories.add(memory);
+      existingIds.add(key);
+      created.add(memory);
+    }
+    if (created.isNotEmpty) {
+      _hubBotInfo = _hubBotInfoWith(
+        activeMemoriesCount: _hubBotMemories.length,
+      );
+      _emitSnapshot();
+    }
+    return HubBotSeedGuidelinesResult(
+      createdCount: created.length,
+      skipped: skipped,
+      memories: List<HubBotMemory>.unmodifiable(_hubBotMemories),
+    );
   }
 
   @override
@@ -2833,6 +2937,35 @@ class DemoHubApiClient extends HubApiClient {
     String? roomId,
     String? language,
   }) async {
+    final normalizedPeerId = peerId.trim();
+    if (normalizedPeerId == 'hubbot') {
+      // The built-in HubBot only accepts AI-mode voice calls.
+      if (!_hubBotInfo.isAutonomous) {
+        throw HubApiException(
+          _t(
+            '허브봇 음성 통화는 AI 자율 모드에서만 사용할 수 있습니다.',
+            'HubBot voice calls are available in AI autonomous mode only.',
+          ),
+          statusCode: 409,
+        );
+      }
+      return VoiceCallToken(
+        mode: 'turn',
+        livekitEnabled: false,
+        workerOnline: false,
+        ttsEnabled: false,
+        peerId: 'hubbot',
+        peerLabel: _hubBotInfo.label,
+        humanId: 'me',
+        chatRoomId: 'direct:hubbot',
+        voiceId: '',
+        voiceLabel: '',
+        voiceProvider: 'device',
+        language: (language != null && language.trim().isNotEmpty)
+            ? language.trim()
+            : (korean ? 'ko' : 'en'),
+      );
+    }
     final peer = _peerById(peerId);
     return VoiceCallToken(
       mode: 'turn',
@@ -2844,8 +2977,7 @@ class DemoHubApiClient extends HubApiClient {
       humanId: 'me',
       chatRoomId: (roomId != null && roomId.trim().isNotEmpty)
           ? roomId.trim()
-          : 'direct:$peerId',
-      voiceId: peer?.effectiveVoiceId ?? '',
+          : 'direct:$peerId',      voiceId: peer?.effectiveVoiceId ?? '',
       voiceLabel: peer?.effectiveVoiceLabel ?? '',
       voiceProvider: 'device',
       language: (language != null && language.trim().isNotEmpty)
