@@ -1,0 +1,1038 @@
+package connect
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/insightflo/peers-bridge/internal/config"
+	"github.com/insightflo/peers-bridge/internal/hub"
+)
+
+type funcTestHandler struct {
+	handleFn    func(context.Context, []hub.Message) error
+	interruptFn func(string)
+}
+
+func (f *funcTestHandler) HandleMessages(ctx context.Context, msgs []hub.Message) error {
+	if f.handleFn != nil {
+		return f.handleFn(ctx, msgs)
+	}
+	return nil
+}
+
+func (f *funcTestHandler) Interrupt(reason string) {
+	if f.interruptFn != nil {
+		f.interruptFn(reason)
+	}
+}
+
+type asyncMockBroker struct {
+	server *httptest.Server
+
+	mu            sync.Mutex
+	sentMessages  []map[string]any
+	splitRequests []hub.SplitTaskFromRoomRequest
+	taskUpdates   []map[string]any
+	splitFailCode int
+	splitTaskID   int64
+}
+
+func newAsyncMockBroker(t *testing.T) *asyncMockBroker {
+	t.Helper()
+	b := &asyncMockBroker{splitTaskID: 42}
+	b.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		bodyBytes, _ := io.ReadAll(r.Body)
+		switch r.URL.Path {
+		case "/send-message":
+			var m map[string]any
+			_ = json.Unmarshal(bodyBytes, &m)
+			b.mu.Lock()
+			b.sentMessages = append(b.sentMessages, m)
+			b.mu.Unlock()
+			fmt.Fprint(w, `{"ok":true,"id":9001}`)
+		case "/tasks/split-from-room", "/api/tasks/split-from-room":
+			var req hub.SplitTaskFromRoomRequest
+			_ = json.Unmarshal(bodyBytes, &req)
+			b.mu.Lock()
+			b.splitRequests = append(b.splitRequests, req)
+			failCode := b.splitFailCode
+			tid := b.splitTaskID
+			b.mu.Unlock()
+			if failCode > 0 {
+				w.WriteHeader(failCode)
+				fmt.Fprintf(w, `{"error":"split failed %d"}`, failCode)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(hub.SplitTaskFromRoomResult{
+				OK:           true,
+				Task:         hub.Task{ID: tid, Title: req.Title, RoomID: fmt.Sprintf("task:%d", tid)},
+				Room:         hub.ChatRoomSummary{ID: fmt.Sprintf("task:%d", tid), Name: req.Title},
+				SourceRoomID: req.SourceRoomID,
+			})
+		case "/update-task":
+			var m map[string]any
+			_ = json.Unmarshal(bodyBytes, &m)
+			b.mu.Lock()
+			b.taskUpdates = append(b.taskUpdates, m)
+			b.mu.Unlock()
+			fmt.Fprint(w, `{"ok":true}`)
+		case "/activity":
+			fmt.Fprint(w, `{"ok":true}`)
+		default:
+			fmt.Fprint(w, `{"ok":true}`)
+		}
+	}))
+	t.Cleanup(b.server.Close)
+	return b
+}
+
+func (b *asyncMockBroker) newHubClient(t *testing.T, peerID string) *hub.Client {
+	t.Helper()
+	hc := hub.New(config.Config{
+		BrokerURL:  b.server.URL,
+		BrokerAuth: "tok",
+		Name:       "bot-test",
+		StateDir:   t.TempDir(),
+	})
+	if peerID != "" {
+		if err := hc.SavePeerID(peerID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return hc
+}
+
+func (b *asyncMockBroker) sentSnapshot() []map[string]any {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]map[string]any, len(b.sentMessages))
+	copy(out, b.sentMessages)
+	return out
+}
+
+func (b *asyncMockBroker) splitSnapshot() []hub.SplitTaskFromRoomRequest {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]hub.SplitTaskFromRoomRequest, len(b.splitRequests))
+	copy(out, b.splitRequests)
+	return out
+}
+
+func (b *asyncMockBroker) updateSnapshot() []map[string]any {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]map[string]any, len(b.taskUpdates))
+	copy(out, b.taskUpdates)
+	return out
+}
+
+func TestAsyncDispatcherFastTurnNoAck(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	hc := broker.newHubClient(t, "bot-1")
+	sender := &fakeActivitySender{}
+	act := NewActivityStreamer(ActivityStreamerConfig{Sender: sender, Interval: time.Hour})
+
+	var handled int32
+	inner := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			atomic.AddInt32(&handled, int32(len(msgs)))
+			return nil
+		},
+	}
+
+	disp := NewAsyncDispatcher(inner, AsyncReceptionConfig{
+		Enabled:       true,
+		AckDelay:      200 * time.Millisecond,
+		AutoSplitTask: true,
+		Hub:           hc,
+		Activity:      act,
+	})
+
+	err := disp.HandleMessages(context.Background(), []hub.Message{{
+		ID:       10,
+		FromID:   "human-1",
+		FromRole: "human",
+		RoomID:   "direct:bot-1",
+		Text:     "quick ping",
+	}})
+	if err != nil {
+		t.Fatalf("HandleMessages returned error: %v", err)
+	}
+	disp.Wait()
+
+	if atomic.LoadInt32(&handled) != 1 {
+		t.Fatalf("handled=%d want 1", handled)
+	}
+	if sent := broker.sentSnapshot(); len(sent) != 0 {
+		t.Fatalf("fast turn must emit 0 ack messages, got %+v", sent)
+	}
+	if splits := broker.splitSnapshot(); len(splits) != 0 {
+		t.Fatalf("fast turn must emit 0 split calls, got %+v", splits)
+	}
+	calls := sender.snapshot()
+	if len(calls) < 2 || calls[0].state != "working" || calls[len(calls)-1].state != "idle" {
+		t.Fatalf("unexpected activity sequence: %+v", calls)
+	}
+	for _, c := range calls {
+		if c.state == "waiting" {
+			t.Fatalf("forbidden waiting state: %+v", c)
+		}
+	}
+}
+
+func TestAsyncDispatcherSlowTurnInstantAckAndLiveWorking(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	hc := broker.newHubClient(t, "bot-1")
+	clk := &fakeClock{now: time.Date(2026, 12, 11, 15, 0, 0, 0, time.UTC)}
+	sender := &fakeActivitySender{}
+	act := NewActivityStreamer(ActivityStreamerConfig{
+		Sender:   sender,
+		Interval: 25 * time.Second,
+		Clock:    clk.Now,
+	})
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	inner := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			close(started)
+			<-release
+			return nil
+		},
+	}
+
+	disp := NewAsyncDispatcher(inner, AsyncReceptionConfig{
+		Enabled:       true,
+		AckDelay:      35 * time.Millisecond,
+		AutoSplitTask: false,
+		Hub:           hc,
+		Activity:      act,
+	})
+
+	t0 := time.Now()
+	err := disp.HandleMessages(context.Background(), []hub.Message{{
+		ID:       20,
+		FromID:   "human-1",
+		FromRole: "human",
+		RoomID:   "direct:bot-1",
+		Text:     "deep analysis request",
+	}})
+	if err != nil {
+		t.Fatalf("HandleMessages error: %v", err)
+	}
+	if elapsed := time.Since(t0); elapsed > 100*time.Millisecond {
+		t.Fatalf("HandleMessages blocked for %v; expected immediate return", elapsed)
+	}
+
+	<-started
+	// Wait for slow ack to be sent while turn is still running.
+	deadline := time.Now().Add(2 * time.Second)
+	for len(broker.sentSnapshot()) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for slow-turn instant ack")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// Simulate elapsed time tick while working.
+	clk.Advance(30 * time.Second)
+	act.tick(context.Background())
+
+	close(release)
+	disp.Wait()
+
+	sent := broker.sentSnapshot()
+	if len(sent) != 1 {
+		t.Fatalf("expected exactly 1 instant ack, got %d: %+v", len(sent), sent)
+	}
+	ackText := fmt.Sprint(sent[0]["text"])
+	if !strings.Contains(ackText, "접수했습니다") {
+		t.Fatalf("unexpected ack text: %q", ackText)
+	}
+	if sent[0]["room_id"] != "direct:bot-1" || sent[0]["to_id"] != "human-1" || sent[0]["from_id"] != "bot-1" {
+		t.Fatalf("unexpected ack routing: %+v", sent[0])
+	}
+
+	calls := sender.snapshot()
+	foundElapsed := false
+	idleCount := 0
+	for _, c := range calls {
+		if c.state == "waiting" {
+			t.Fatalf("forbidden waiting state: %+v", c)
+		}
+		if c.state == "working" && strings.Contains(c.detail, "(30초)") {
+			foundElapsed = true
+		}
+		if c.state == "idle" {
+			idleCount++
+		}
+	}
+	if !foundElapsed {
+		t.Fatalf("expected working activity detail with elapsed time (30초), got %+v", calls)
+	}
+	if idleCount != 1 || calls[len(calls)-1].state != "idle" {
+		t.Fatalf("expected single final idle transition, got %+v", calls)
+	}
+}
+
+func TestAsyncDispatcherParallelAcrossRoomsAndStrictFIFOWithinRoom(t *testing.T) {
+	// 1. Barrier proof: two different rooms MUST run concurrently in parallel.
+	var enteredA, enteredB atomic.Bool
+	bothEntered := make(chan struct{})
+	var closeOnce sync.Once
+
+	// 2. Strict FIFO proof within roomC: m1 must finish before m2 starts, m2 before m3.
+	var fifoMu sync.Mutex
+	var fifoEvents []string
+	var activeInRoomC int32
+
+	inner := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			m := msgs[0]
+			switch m.RoomID {
+			case "direct:roomA":
+				enteredA.Store(true)
+				if enteredB.Load() {
+					closeOnce.Do(func() { close(bothEntered) })
+				}
+				select {
+				case <-bothEntered:
+				case <-time.After(3 * time.Second):
+					return errors.New("roomA timed out waiting for parallel roomB")
+				}
+			case "direct:roomB":
+				enteredB.Store(true)
+				if enteredA.Load() {
+					closeOnce.Do(func() { close(bothEntered) })
+				}
+				select {
+				case <-bothEntered:
+				case <-time.After(3 * time.Second):
+					return errors.New("roomB timed out waiting for parallel roomA")
+				}
+			case "direct:roomC":
+				if cur := atomic.AddInt32(&activeInRoomC, 1); cur != 1 {
+					return fmt.Errorf("roomC ran concurrently! active=%d", cur)
+				}
+				fifoMu.Lock()
+				fifoEvents = append(fifoEvents, "start:"+m.Text)
+				fifoMu.Unlock()
+				time.Sleep(15 * time.Millisecond)
+				fifoMu.Lock()
+				fifoEvents = append(fifoEvents, "end:"+m.Text)
+				fifoMu.Unlock()
+				atomic.AddInt32(&activeInRoomC, -1)
+			}
+			return nil
+		},
+	}
+
+	var errMu sync.Mutex
+	var turnErrs []error
+	disp := NewAsyncDispatcher(inner, AsyncReceptionConfig{
+		Enabled:            true,
+		AckDelay:           time.Hour,
+		MaxConcurrentRooms: 6,
+		OnComplete: func(m hub.Message, err error) {
+			if err != nil {
+				errMu.Lock()
+				turnErrs = append(turnErrs, err)
+				errMu.Unlock()
+			}
+		},
+	})
+
+	msgs := []hub.Message{
+		{ID: 1, FromID: "human-1", FromRole: "human", RoomID: "direct:roomA", Text: "a"},
+		{ID: 2, FromID: "human-1", FromRole: "human", RoomID: "direct:roomB", Text: "b"},
+		{ID: 3, FromID: "human-1", FromRole: "human", RoomID: "direct:roomC", Text: "c1"},
+		{ID: 4, FromID: "human-1", FromRole: "human", RoomID: "direct:roomC", Text: "c2"},
+		{ID: 5, FromID: "human-1", FromRole: "human", RoomID: "direct:roomC", Text: "c3"},
+	}
+	if err := disp.HandleMessages(context.Background(), msgs); err != nil {
+		t.Fatalf("HandleMessages failed: %v", err)
+	}
+	disp.Wait()
+
+	errMu.Lock()
+	if len(turnErrs) > 0 {
+		t.Fatalf("unexpected turn errors: %v", turnErrs)
+	}
+	errMu.Unlock()
+
+	select {
+	case <-bothEntered:
+	default:
+		t.Fatal("roomA and roomB did not execute concurrently")
+	}
+
+	wantFIFO := []string{"start:c1", "end:c1", "start:c2", "end:c2", "start:c3", "end:c3"}
+	fifoMu.Lock()
+	gotFIFO := append([]string(nil), fifoEvents...)
+	fifoMu.Unlock()
+	if strings.Join(gotFIFO, ",") != strings.Join(wantFIFO, ",") {
+		t.Fatalf("roomC FIFO violation: got %v, want %v", gotFIFO, wantFIFO)
+	}
+
+	// 3. Verify MaxConcurrentRooms bound (cap = 2 across 5 distinct rooms).
+	var curActive, maxObserved int32
+	boundedInner := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			n := atomic.AddInt32(&curActive, 1)
+			for {
+				prev := atomic.LoadInt32(&maxObserved)
+				if n <= prev || atomic.CompareAndSwapInt32(&maxObserved, prev, n) {
+					break
+				}
+			}
+			time.Sleep(25 * time.Millisecond)
+			atomic.AddInt32(&curActive, -1)
+			return nil
+		},
+	}
+	bounded := NewAsyncDispatcher(boundedInner, AsyncReceptionConfig{
+		Enabled:            true,
+		AckDelay:           time.Hour,
+		MaxConcurrentRooms: 2,
+	})
+	for i := 1; i <= 5; i++ {
+		_ = bounded.HandleMessages(context.Background(), []hub.Message{{
+			ID:     int64(100 + i),
+			FromID: "human-1",
+			RoomID: fmt.Sprintf("direct:cap-%d", i),
+			Text:   "work",
+		}})
+	}
+	bounded.Wait()
+	if got := atomic.LoadInt32(&maxObserved); got > 2 {
+		t.Fatalf("MaxConcurrentRooms=2 exceeded: observed peak=%d", got)
+	}
+}
+
+func TestAsyncDispatcherAutoSplitTaskAndLoopGuards(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	broker.splitTaskID = 77
+	hc := broker.newHubClient(t, "bot-main")
+	clk := &fakeClock{now: time.Date(2026, 12, 11, 16, 0, 0, 0, time.UTC)}
+	sender := &fakeActivitySender{}
+	act := NewActivityStreamer(ActivityStreamerConfig{
+		Sender:   sender,
+		Interval: 25 * time.Second,
+		Clock:    clk.Now,
+	})
+
+	gate := make(chan struct{})
+	inner := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			<-gate
+			return nil
+		},
+	}
+
+	disp := NewAsyncDispatcher(inner, AsyncReceptionConfig{
+		Enabled:       true,
+		AckDelay:      30 * time.Millisecond,
+		AutoSplitTask: true,
+		Hub:           hc,
+		Activity:      act,
+	})
+
+	// 1. Slow human direct: turn -> MUST split with NotifyBots=false & SkipRequesterTrigger=true.
+	if err := disp.HandleMessages(context.Background(), []hub.Message{{
+		ID:       501,
+		FromID:   "human-ceo",
+		FromRole: "human",
+		FromKind: "human",
+		RoomID:   "direct:bot-main",
+		Text:     "분기 보고서 분석 및 코드 리팩터링 진행해줘",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for len(broker.sentSnapshot()) < 1 {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for auto-split ack")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// Verify ActivityStreamer phase updated to task #77.
+	clk.Advance(10 * time.Second)
+	act.tick(context.Background())
+
+	close(gate)
+	disp.Wait()
+
+	splits := broker.splitSnapshot()
+	if len(splits) != 1 {
+		t.Fatalf("expected 1 split request, got %d: %+v", len(splits), splits)
+	}
+	req := splits[0]
+	if req.SourceRoomID != "direct:bot-main" || req.AnchorMessageID != 501 || req.ContextMode != "from_message" || req.FromID != "bot-main" {
+		t.Fatalf("unexpected split request metadata: %+v", req)
+	}
+	if req.NotifyBots == nil || *req.NotifyBots != false {
+		t.Fatalf("NotifyBots MUST be explicitly false to prevent self-trigger loops: %+v", req.NotifyBots)
+	}
+	if !req.SkipRequesterTrigger {
+		t.Fatalf("SkipRequesterTrigger MUST be true to prevent self-trigger loops")
+	}
+	if req.PostSourceNotice == nil || *req.PostSourceNotice != true {
+		t.Fatalf("PostSourceNotice MUST be true: %+v", req.PostSourceNotice)
+	}
+	if len(req.Assignees) != 1 || req.Assignees[0] != "bot-main" {
+		t.Fatalf("unexpected assignees: %+v", req.Assignees)
+	}
+
+	sent := broker.sentSnapshot()
+	if len(sent) != 1 {
+		t.Fatalf("expected 1 source ack after split, got %d: %+v", len(sent), sent)
+	}
+	if txt := fmt.Sprint(sent[0]["text"]); !strings.Contains(txt, "업무 #77") {
+		t.Fatalf("expected source ack to reference 업무 #77, got %q", txt)
+	}
+
+	updates := broker.updateSnapshot()
+	if len(updates) != 1 || updates[0]["status"] != "done" || int64(updates[0]["id"].(float64)) != 77 {
+		t.Fatalf("expected UpdateTask(77, done) on completion, got %+v", updates)
+	}
+
+	foundTaskPhase := false
+	for _, c := range sender.snapshot() {
+		if c.state == "working" && strings.Contains(c.detail, "업무 #77 처리 중") {
+			foundTaskPhase = true
+		}
+	}
+	if !foundTaskPhase {
+		t.Fatalf("expected ActivityStreamer phase update for 업무 #77, got %+v", sender.snapshot())
+	}
+
+	// 2. Loop guards: NEVER split peer:*, task:*, or bot senders (FromKind="openbot").
+	broker2 := newAsyncMockBroker(t)
+	hc2 := broker2.newHubClient(t, "bot-main")
+	gate2 := make(chan struct{})
+	inner2 := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			<-gate2
+			return nil
+		},
+	}
+	disp2 := NewAsyncDispatcher(inner2, AsyncReceptionConfig{
+		Enabled:       true,
+		AckDelay:      25 * time.Millisecond,
+		AutoSplitTask: true,
+		Hub:           hc2,
+	})
+
+	_ = disp2.HandleMessages(context.Background(), []hub.Message{
+		{ID: 601, FromID: "bot-other", FromKind: "openbot", FromRole: "openbot", RoomID: "peer:bot-other:bot-main", Text: "bot dm"},
+		{ID: 602, FromID: "bot-other", FromKind: "openbot", FromRole: "openbot", RoomID: "direct:bot-main", Text: "bot sender in direct"},
+		{ID: 603, FromID: "human-ceo", FromKind: "human", FromRole: "human", RoomID: "task:99", Text: "already in task room"},
+	})
+	time.Sleep(90 * time.Millisecond)
+	close(gate2)
+	disp2.Wait()
+
+	if splits2 := broker2.splitSnapshot(); len(splits2) != 0 {
+		t.Fatalf("loop guard violated: expected 0 split calls for peer:/bot/task:, got %+v", splits2)
+	}
+	// task:99 human message should still receive exactly 1 plain instant ack (no split),
+	// while bot/peer messages receive 0 acks.
+	sent2 := broker2.sentSnapshot()
+	if len(sent2) != 1 || sent2[0]["room_id"] != "task:99" {
+		t.Fatalf("expected exactly 1 plain ack for task:99 and 0 for bot/peer messages, got %+v", sent2)
+	}
+}
+
+func TestAsyncDispatcherAutoSplitFailureFallsBackToPlainAck(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	broker.splitFailCode = http.StatusInternalServerError
+	hc := broker.newHubClient(t, "bot-1")
+	sender := &fakeActivitySender{}
+	act := NewActivityStreamer(ActivityStreamerConfig{Sender: sender, Interval: time.Hour})
+
+	gate := make(chan struct{})
+	inner := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			<-gate
+			return nil
+		},
+	}
+
+	disp := NewAsyncDispatcher(inner, AsyncReceptionConfig{
+		Enabled:       true,
+		AckDelay:      30 * time.Millisecond,
+		AutoSplitTask: true,
+		Hub:           hc,
+		Activity:      act,
+	})
+
+	if err := disp.HandleMessages(context.Background(), []hub.Message{{
+		ID:       701,
+		FromID:   "human-1",
+		FromRole: "human",
+		FromKind: "human",
+		RoomID:   "direct:bot-1",
+		Text:     "heavy request when split endpoint returns 500",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for len(broker.sentSnapshot()) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("split failure dropped the instant ack instead of falling back!")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	close(gate)
+	disp.Wait()
+
+	// Split must have been attempted once.
+	if splits := broker.splitSnapshot(); len(splits) != 1 {
+		t.Fatalf("expected 1 split attempt, got %d", len(splits))
+	}
+	// Fallback must emit EXACTLY 1 plain instant ack (no dropped ack, no double ack!).
+	sent := broker.sentSnapshot()
+	if len(sent) != 1 {
+		t.Fatalf("expected exactly 1 fallback ack (no double ack!), got %d: %+v", len(sent), sent)
+	}
+	ackText := fmt.Sprint(sent[0]["text"])
+	if !strings.Contains(ackText, "접수했습니다") || strings.Contains(ackText, "업무 #") {
+		t.Fatalf("expected plain fallback ack without task #, got %q", ackText)
+	}
+	// No UpdateTask call since split failed.
+	if updates := broker.updateSnapshot(); len(updates) != 0 {
+		t.Fatalf("unexpected UpdateTask after failed split: %+v", updates)
+	}
+	// Activity cleanly transitions working -> idle.
+	calls := sender.snapshot()
+	if len(calls) < 2 || calls[0].state != "working" || calls[len(calls)-1].state != "idle" {
+		t.Fatalf("unexpected activity calls after split failure fallback: %+v", calls)
+	}
+}
+
+func TestCoreMiddlewareRoomContextAndActivityComposition(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	hc := broker.newHubClient(t, "cli-bot")
+	sender := &fakeActivitySender{}
+	act := NewActivityStreamer(ActivityStreamerConfig{Sender: sender, Interval: time.Hour})
+	tracker := NewRoomContextTracker()
+
+	var mu sync.Mutex
+	var received []string
+	var failNext atomic.Bool
+
+	inner := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			mu.Lock()
+			received = append(received, msgs[0].Text)
+			mu.Unlock()
+			if failNext.Load() {
+				return errors.New("simulated failure")
+			}
+			return nil
+		},
+	}
+
+	wrapped := WrapHandlerWithCommonCore(inner, CoreMiddlewareConfig{
+		Hub:              hc,
+		Tracker:          tracker,
+		Activity:         act,
+		InjectRoomHeader: true,
+		DefaultPhase:     "응답 생성 중",
+	})
+
+	// 1. First turn in direct:cli-bot -> injects room header, no switch banner, commits.
+	if err := wrapped.HandleMessages(context.Background(), []hub.Message{{
+		ID: 1, FromID: "human", RoomID: "direct:cli-bot", Text: "hello",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(received[0], "[Room: direct:cli-bot (1:1 DM)]") || strings.Contains(received[0], "[ROOM SWITCH:") {
+		t.Fatalf("unexpected turn 1 text:\n%s", received[0])
+	}
+
+	// 2. Failed turn in grp:team -> sees switch banner, does NOT commit grp:team!
+	failNext.Store(true)
+	if err := wrapped.HandleMessages(context.Background(), []hub.Message{{
+		ID: 2, FromID: "human", RoomID: "grp:team", Text: "failing turn",
+	}}); err == nil {
+		t.Fatal("expected simulated error")
+	}
+	failNext.Store(false)
+	if !strings.Contains(received[1], "[ROOM SWITCH: 이전 방(direct:cli-bot) → 현재 방(grp:team · Group Chat)") {
+		t.Fatalf("turn 2 missing switch banner:\n%s", received[1])
+	}
+	if got := tracker.LastRoom("cli-bot"); got != "direct:cli-bot" {
+		t.Fatalf("failed turn must not commit room: LastRoom=%q", got)
+	}
+
+	// 3. Turn back in direct:cli-bot -> must NOT fabricate a switch from grp:team.
+	if err := wrapped.HandleMessages(context.Background(), []hub.Message{{
+		ID: 3, FromID: "human", RoomID: "direct:cli-bot", Text: "still in direct",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(received[2], "[ROOM SWITCH:") {
+		t.Fatalf("turn 3 fabricated false switch banner:\n%s", received[2])
+	}
+
+	// 4. Successful switch to grp:team -> sees switch banner and commits grp:team.
+	if err := wrapped.HandleMessages(context.Background(), []hub.Message{{
+		ID: 4, FromID: "human", RoomID: "grp:team", Text: "now ok",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(received[3], "[ROOM SWITCH: 이전 방(direct:cli-bot) → 현재 방(grp:team · Group Chat)") {
+		t.Fatalf("turn 4 missing switch banner:\n%s", received[3])
+	}
+	if got := tracker.LastRoom("cli-bot"); got != "grp:team" {
+		t.Fatalf("expected committed room grp:team, got %q", got)
+	}
+
+	calls := sender.snapshot()
+	if len(calls) == 0 || calls[len(calls)-1].state != "idle" {
+		t.Fatalf("expected ActivityStreamer to finish idle, got %+v", calls)
+	}
+}
+
+type fakeHerdrActivityRunner struct {
+	mu     sync.Mutex
+	screen string
+}
+
+func (r *fakeHerdrActivityRunner) Find(ctx context.Context, ref string) (HcTerminal, error) {
+	return HcTerminal{Address: "t1", Name: ref, State: "live", Status: "idle", Agent: "agy"}, nil
+}
+
+func (r *fakeHerdrActivityRunner) Read(ctx context.Context, terminal string, lines int) (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.screen, nil
+}
+
+func (r *fakeHerdrActivityRunner) Send(ctx context.Context, terminal, prompt string) error {
+	return nil
+}
+
+type fakeHerdrBgTranscript struct {
+	mu    sync.Mutex
+	polls int
+	state HerdrTranscriptState
+}
+
+func (tr *fakeHerdrBgTranscript) SnapshotCursor(cliHint, cwd, conversationID string) any {
+	return map[string]string{"path": "/tmp/fake-herdr.pb", "cli": "agy"}
+}
+
+func (tr *fakeHerdrBgTranscript) Poll(cursor any, promptMarker string) HerdrTranscriptState {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	tr.polls++
+	return tr.state
+}
+
+func (tr *fakeHerdrBgTranscript) AdvanceCursor(cursor any, st HerdrTranscriptState) any {
+	return cursor
+}
+
+func TestHerdrAgentBgWatchHoldsActivityWorkingAndReleasesOnClearWatch(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	hc := broker.newHubClient(t, "herdr-1")
+	clk := &fakeClock{now: time.Date(2026, 12, 11, 17, 0, 0, 0, time.UTC)}
+	sender := &fakeActivitySender{}
+	act := NewActivityStreamer(ActivityStreamerConfig{
+		Sender:   sender,
+		Interval: 25 * time.Second,
+		Clock:    clk.Now,
+	})
+
+	tx := &fakeHerdrBgTranscript{
+		state: HerdrTranscriptState{
+			Found:          true,
+			FinalReply:     "초기 응답 완료 — 백그라운드 워커 실행 중",
+			FinalEventID:   "evt-1",
+			Provider:       "agy",
+			NextCursorPath: "/tmp/fake-herdr.pb",
+			NextCursor:     map[string]string{"path": "/tmp/fake-herdr.pb", "cli": "agy"},
+		},
+	}
+
+	ag := &HerdrAgent{
+		Hub:               hc,
+		Runner:            &fakeHerdrActivityRunner{screen: "ready>"},
+		Terminal:          "t1",
+		Alias:             "HerdrBot",
+		CLI:               "agy",
+		ReplyWait:         2 * time.Second,
+		ReplyPollInterval: 5 * time.Millisecond,
+		Transcripts:       tx,
+		ScreenActivityFn:  func(string) bool { return false },
+		Activity:          act,
+	}
+
+	if err := ag.HandleMessages(context.Background(), []hub.Message{{
+		ID:       801,
+		FromID:   "human-ceo",
+		FromRole: "human",
+		FromKind: "human",
+		RoomID:   "direct:herdr-1",
+		Text:     "백그라운드 워커 돌려줘",
+	}}); err != nil {
+		t.Fatalf("HerdrAgent.HandleMessages failed: %v", err)
+	}
+
+	if !ag.HasBackgroundWatch() {
+		t.Fatal("expected bgWatch to be armed after initial transcript reply")
+	}
+
+	// After dispatchLiveHC returned, peer MUST STILL be working (ZERO idle emitted!).
+	for _, c := range sender.snapshot() {
+		if c.state == "idle" {
+			t.Fatalf("HerdrAgent dropped to idle while bgWatch is armed: %+v", sender.snapshot())
+		}
+		if c.state == "waiting" {
+			t.Fatalf("forbidden waiting state: %+v", c)
+		}
+	}
+
+	// Periodic ActivityStreamer tick during bgWatch must show working + elapsed duration.
+	clk.Advance(25 * time.Second)
+	act.tick(context.Background())
+
+	callsDuringBg := sender.snapshot()
+	foundBgWorking := false
+	for _, c := range callsDuringBg {
+		if c.state == "working" && strings.Contains(c.detail, "백그라운드 후속 작업 진행 중") && strings.Contains(c.detail, "(25초)") {
+			foundBgWorking = true
+		}
+		if c.state == "idle" {
+			t.Fatalf("unexpected idle while bgWatch active: %+v", callsDuringBg)
+		}
+	}
+	if !foundBgWorking {
+		t.Fatalf("expected working detail with elapsed time during bgWatch, got %+v", callsDuringBg)
+	}
+
+	// Trigger clearWatch("local_user_input") via PollBackgroundFollowup -> must release to idle!
+	tx.mu.Lock()
+	tx.state = HerdrTranscriptState{
+		Found:          true,
+		LocalUserInput: true,
+		Provider:       "agy",
+		NextCursorPath: "/tmp/fake-herdr.pb",
+	}
+	tx.mu.Unlock()
+
+	ag.PollBackgroundFollowup(context.Background())
+	if ag.HasBackgroundWatch() {
+		t.Fatal("expected bgWatch to be cleared on local_user_input")
+	}
+
+	finalCalls := sender.snapshot()
+	idleCount := 0
+	for _, c := range finalCalls {
+		if c.state == "idle" {
+			idleCount++
+		}
+	}
+	if idleCount != 1 || finalCalls[len(finalCalls)-1].state != "idle" {
+		t.Fatalf("expected exactly 1 final idle transition after clearWatch, got %+v", finalCalls)
+	}
+}
+
+func TestOpenBotAgentNeverEmitsWaitingActivityAndDelegatesRoomHelpers(t *testing.T) {
+	if got := classifyRoomKind("task:5"); got != "Task Topic Room" {
+		t.Fatalf("classifyRoomKind(task:5) = %q", got)
+	}
+	if got := formatRoomSwitchNotice("direct:a", "grp:b", false); !strings.Contains(got, "[ROOM SWITCH: 이전 방(direct:a) → 현재 방(grp:b · Group Chat)") {
+		t.Fatalf("unexpected formatRoomSwitchNotice: %q", got)
+	}
+
+	var mu sync.Mutex
+	var activities []recordedActivity
+	brokerTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/activity" {
+			b, _ := io.ReadAll(r.Body)
+			var body map[string]any
+			_ = json.Unmarshal(b, &body)
+			mu.Lock()
+			activities = append(activities, recordedActivity{
+				peerID: fmt.Sprint(body["id"]),
+				state:  fmt.Sprint(body["activity"]),
+				detail: fmt.Sprint(body["activity_detail"]),
+			})
+			mu.Unlock()
+		}
+		fmt.Fprint(w, `{"ok":true}`)
+	}))
+	defer brokerTS.Close()
+
+	openbotTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/agents":
+			fmt.Fprint(w, `[{"id":"agent-a","name":"Alpha"}]`)
+		case r.URL.Path == "/v1/agents/agent-a/messages":
+			fmt.Fprint(w, `{"deliveries":[{"id":"del-1","recipientAgentId":"agent-a"}]}`)
+		case r.URL.Path == "/v1/agents/agent-a/deliveries/del-1":
+			fmt.Fprint(w, `{"status":"completed"}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer openbotTS.Close()
+
+	hc := hub.New(config.Config{BrokerURL: brokerTS.URL, BrokerAuth: "tok", Name: "Alpha", StateDir: t.TempDir()})
+	if err := hc.SavePeerID("ob-1"); err != nil {
+		t.Fatal(err)
+	}
+	ob := NewOpenBotClient("", "", t.TempDir(), "api")
+	ob.APIURL = openbotTS.URL
+	ag := &OpenBotAgent{Hub: hc, Client: ob, AgentRef: "agent-a", Alias: "Alpha", DeliveryTimeout: time.Second}
+
+	if err := ag.HandleMessages(context.Background(), []hub.Message{{
+		ID: 901, FromID: "human-1", FromRole: "human", RoomID: "direct:ob-1", Text: "hi",
+	}}); err != nil {
+		t.Fatalf("OpenBotAgent.HandleMessages failed: %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	foundWaitDetail := false
+	for _, a := range activities {
+		if a.state == "waiting" {
+			t.Fatalf("OpenBotAgent must NEVER emit waiting activity: %+v", activities)
+		}
+		if a.state == "working" && a.detail == "응답 대기 중" {
+			foundWaitDetail = true
+		}
+	}
+	if !foundWaitDetail {
+		t.Fatalf("expected OpenBotAgent to emit working with '응답 대기 중', got %+v", activities)
+	}
+}
+
+func TestAsyncDispatcherInterruptCancelsActiveTurns(t *testing.T) {
+	started := make(chan struct{})
+	var ctxCancelled atomic.Bool
+	var innerInterrupted atomic.Bool
+
+	inner := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			close(started)
+			<-ctx.Done()
+			ctxCancelled.Store(true)
+			return ctx.Err()
+		},
+		interruptFn: func(reason string) {
+			if reason == "user_stop" {
+				innerInterrupted.Store(true)
+			}
+		},
+	}
+
+	disp := NewAsyncDispatcher(inner, AsyncReceptionConfig{
+		Enabled:  true,
+		AckDelay: time.Hour,
+	})
+
+	if err := disp.HandleMessages(context.Background(), []hub.Message{{
+		ID: 1001, FromID: "human-1", FromRole: "human", RoomID: "direct:r1", Text: "long work",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	<-started
+	disp.Interrupt("user_stop")
+	disp.Wait()
+
+	if !ctxCancelled.Load() {
+		t.Fatal("Interrupt did not cancel active worker context")
+	}
+	if !innerInterrupted.Load() {
+		t.Fatal("Interrupt did not forward reason to inner handler")
+	}
+}
+
+func TestAsyncDispatcherAutoSplitGroupRoomBroadcastToIDFallback(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	broker.splitTaskID = 88
+	hc := broker.newHubClient(t, "bot-grp")
+
+	gate := make(chan struct{})
+	inner := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			<-gate
+			return nil
+		},
+	}
+
+	disp := NewAsyncDispatcher(inner, AsyncReceptionConfig{
+		Enabled:       true,
+		AckDelay:      25 * time.Millisecond,
+		AutoSplitTask: true,
+		Hub:           hc,
+	})
+
+	// 1. Slow human message in grp: room with ToID="all" must split using Hub.PeerID(), NOT "all".
+	// 2. Empty RoomID must NOT auto-split (falls back to plain ack).
+	if err := disp.HandleMessages(context.Background(), []hub.Message{
+		{
+			ID:       1101,
+			FromID:   "human-ceo",
+			FromRole: "human",
+			FromKind: "human",
+			ToID:     "all",
+			RoomID:   "grp:team-alpha",
+			Text:     "팀 전체 배포 자동화 작업 진행해줘",
+		},
+		{
+			ID:       1102,
+			FromID:   "human-ceo",
+			FromRole: "human",
+			FromKind: "human",
+			ToID:     "bot-grp",
+			RoomID:   "",
+			Text:     "방 ID 없는 일반 메시지",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for len(broker.sentSnapshot()) < 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for 2 acks, got %d", len(broker.sentSnapshot()))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	close(gate)
+	disp.Wait()
+
+	splits := broker.splitSnapshot()
+	if len(splits) != 1 {
+		t.Fatalf("expected exactly 1 split (grp:team-alpha only, not empty RoomID), got %d: %+v", len(splits), splits)
+	}
+	req := splits[0]
+	if req.SourceRoomID != "grp:team-alpha" || req.FromID != "bot-grp" {
+		t.Fatalf("expected grp:team-alpha with FromID=bot-grp (not 'all'), got %+v", req)
+	}
+	if len(req.Assignees) != 1 || req.Assignees[0] != "bot-grp" {
+		t.Fatalf("expected Assignees=[bot-grp], got %+v", req.Assignees)
+	}
+	if req.NotifyBots == nil || *req.NotifyBots != false || !req.SkipRequesterTrigger {
+		t.Fatalf("loop guard flags missing on grp split: %+v", req)
+	}
+}

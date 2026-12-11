@@ -627,6 +627,7 @@ type HerdrAgent struct {
 	ReplyRefiner        func(before, after, promptMarker string) string
 	ScreenActivityFn    func(string) bool
 	LiveStatusFn        func(string) string
+	Activity            *ActivityStreamer
 	Logger              func(string)
 
 	dispatchMu         sync.Mutex
@@ -740,6 +741,46 @@ func (a *HerdrAgent) logBgWatchCleared(reason string) {
 	a.log(fmt.Sprintf("[herdr-bgwatch] cleared alias=%s reason=%s", a.effectiveAlias(), reason))
 }
 
+func (a *HerdrAgent) activityPeerID() string {
+	if a == nil || a.Hub == nil {
+		return ""
+	}
+	return strings.TrimSpace(a.Hub.PeerID())
+}
+
+func (a *HerdrAgent) holdBgWatchActivity(ctx context.Context, phase string, until time.Time) {
+	if a == nil || a.Activity == nil {
+		return
+	}
+	peerID := a.activityPeerID()
+	if peerID == "" {
+		return
+	}
+	if strings.TrimSpace(phase) == "" {
+		phase = "백그라운드 후속 작업 진행 중"
+	}
+	if !until.IsZero() {
+		rem := time.Until(until)
+		if rem <= 0 {
+			until = a.Activity.now()
+		} else {
+			until = a.Activity.now().Add(rem)
+		}
+	}
+	a.Activity.HoldBackground(ctx, peerID, phase, until)
+}
+
+func (a *HerdrAgent) releaseBgWatchActivity(ctx context.Context) {
+	if a == nil || a.Activity == nil {
+		return
+	}
+	peerID := a.activityPeerID()
+	if peerID == "" {
+		return
+	}
+	a.Activity.ReleaseBackground(ctx, peerID)
+}
+
 func (a *HerdrAgent) refreshBgWatchExpiryLocked(w *herdrBgWatch, now time.Time) {
 	if w == nil {
 		return
@@ -799,6 +840,7 @@ func (a *HerdrAgent) Interrupt(reason string) {
 	a.mu.Unlock()
 	if hadWatch {
 		a.logBgWatchCleared("interrupted")
+		a.releaseBgWatchActivity(context.Background())
 	}
 
 	for _, it := range cleared {
@@ -936,6 +978,7 @@ func (a *HerdrAgent) PollBackgroundFollowup(ctx context.Context) bool {
 	a.mu.Unlock()
 	if clearReason != "" {
 		a.logBgWatchCleared(clearReason)
+		a.releaseBgWatchActivity(ctx)
 		return false
 	}
 
@@ -967,6 +1010,7 @@ func (a *HerdrAgent) PollBackgroundFollowup(ctx context.Context) bool {
 		a.mu.Unlock()
 		if cleared {
 			a.logBgWatchCleared(reason)
+			a.releaseBgWatchActivity(ctx)
 		}
 	}
 
@@ -994,11 +1038,16 @@ func (a *HerdrAgent) PollBackgroundFollowup(ctx context.Context) bool {
 	}
 
 	if st.IsWorking {
+		var refreshedUntil time.Time
 		a.mu.Lock()
 		if a.bgWatch == w {
 			a.refreshBgWatchExpiryLocked(w, time.Now())
+			refreshedUntil = w.expiresAt
 		}
 		a.mu.Unlock()
+		if !refreshedUntil.IsZero() {
+			a.holdBgWatchActivity(ctx, st.LiveStatus, refreshedUntil)
+		}
 		if st.LiveStatus != "" {
 			a.safeSetActivity(ctx, "working", st.LiveStatus, false)
 		}
@@ -1044,6 +1093,7 @@ func (a *HerdrAgent) PollBackgroundFollowup(ctx context.Context) bool {
 	if err == nil {
 		a.rememberReply(reply)
 		exhausted := false
+		var refreshedUntil time.Time
 		a.mu.Lock()
 		if a.bgWatch == w {
 			w.cursor = nextCur
@@ -1057,13 +1107,22 @@ func (a *HerdrAgent) PollBackgroundFollowup(ctx context.Context) bool {
 				exhausted = true
 			} else {
 				a.refreshBgWatchExpiryLocked(w, time.Now())
+				refreshedUntil = w.expiresAt
 			}
 		}
 		a.mu.Unlock()
 		if exhausted {
 			a.logBgWatchCleared("max_relays")
+			a.releaseBgWatchActivity(ctx)
+			a.safeSetActivity(ctx, "idle", "", false)
+		} else if !refreshedUntil.IsZero() {
+			a.holdBgWatchActivity(ctx, "백그라운드 후속 작업 진행 중", refreshedUntil)
+			if a.Activity == nil {
+				a.safeSetActivity(ctx, "idle", "", false)
+			}
+		} else {
+			a.safeSetActivity(ctx, "idle", "", false)
 		}
-		a.safeSetActivity(ctx, "idle", "", false)
 		return true
 	}
 
@@ -1100,6 +1159,14 @@ func (a *HerdrAgent) PollBackgroundFollowup(ctx context.Context) bool {
 func (a *HerdrAgent) safeSetActivity(ctx context.Context, state, detail string, force bool) {
 	if a.Hub == nil || a.Hub.PeerID() == "" {
 		return
+	}
+	if a.Activity != nil {
+		if state == "idle" && a.HasBackgroundWatch() {
+			return
+		}
+		if state == "working" && strings.TrimSpace(detail) != "" {
+			a.Activity.Update(a.activityPeerID(), detail)
+		}
 	}
 	a.mu.Lock()
 	if !force && a.lastActivityState == state && a.lastActivityDetail == detail {
@@ -2000,6 +2067,8 @@ func (a *HerdrAgent) armPostTurnBackgroundWatch(fromID, roomID string, replyToID
 	}
 	a.mu.Unlock()
 
+	a.holdBgWatchActivity(context.Background(), "백그라운드 후속 작업 진행 중", expiresAt)
+
 	if superseded != nil && (superseded.fromID != strings.TrimSpace(fromID) || superseded.roomID != strings.TrimSpace(roomID)) {
 		a.log(fmt.Sprintf("[herdr:%s] superseded background follow-up watch for %s/%s while arming %s/%s", a.effectiveAlias(), superseded.fromID, superseded.roomID, fromID, roomID))
 	}
@@ -2024,8 +2093,16 @@ func (a *HerdrAgent) dispatchLiveHC(ctx context.Context, m hub.Message, t HcTerm
 	superseded := a.bgWatch
 	a.bgWatch = nil
 	a.mu.Unlock()
+	senderLabel := firstNonEmptyString(strings.TrimSpace(m.FromAlias), strings.TrimSpace(m.FromID), "user")
+	var activityLease *ActivityLease
+	if a.Activity != nil {
+		if pid := a.activityPeerID(); pid != "" {
+			activityLease = a.Activity.Begin(ctx, pid, fmt.Sprintf("%s 요청 처리 중…", senderLabel))
+		}
+	}
 	if superseded != nil {
 		a.logBgWatchCleared("new_dispatch")
+		a.releaseBgWatchActivity(ctx)
 		if superseded.fromID != strings.TrimSpace(m.FromID) || superseded.roomID != strings.TrimSpace(m.RoomID) {
 			a.log(fmt.Sprintf("[herdr:%s] superseded background follow-up watch for %s/%s with new dispatch for %s/%s", a.effectiveAlias(), superseded.fromID, superseded.roomID, m.FromID, m.RoomID))
 		}
@@ -2042,14 +2119,17 @@ func (a *HerdrAgent) dispatchLiveHC(ctx context.Context, m hub.Message, t HcTerm
 		if acquired {
 			a.dispatchMu.Unlock()
 		}
-		if wasCurrent {
+		if activityLease != nil {
+			a.Activity.End(context.Background(), activityLease)
+		} else if wasCurrent {
 			a.safeSetActivity(ctx, "idle", "", true)
 		}
 	}()
 
-	senderLabel := firstNonEmptyString(strings.TrimSpace(m.FromAlias), strings.TrimSpace(m.FromID), "user")
 	a.safeSetSummary(ctx, true)
-	a.safeSetActivity(ctx, "working", fmt.Sprintf("%s 요청 처리 중…", senderLabel), true)
+	if activityLease == nil {
+		a.safeSetActivity(ctx, "working", fmt.Sprintf("%s 요청 처리 중…", senderLabel), true)
+	}
 
 	var txCursor any
 	if a.Transcripts != nil {
@@ -2153,8 +2233,16 @@ func (a *HerdrAgent) dispatchClosedAgy(ctx context.Context, m hub.Message, promp
 	hadWatch := a.bgWatch != nil
 	a.bgWatch = nil
 	a.mu.Unlock()
+	senderLabel := firstNonEmptyString(strings.TrimSpace(m.FromAlias), strings.TrimSpace(m.FromID), "user")
+	var activityLease *ActivityLease
+	if a.Activity != nil {
+		if pid := a.activityPeerID(); pid != "" {
+			activityLease = a.Activity.Begin(ctx, pid, fmt.Sprintf("%s 요청 처리 중 (자동 재개)…", senderLabel))
+		}
+	}
 	if hadWatch {
 		a.logBgWatchCleared("new_dispatch")
+		a.releaseBgWatchActivity(ctx)
 	}
 	defer func() {
 		a.mu.Lock()
@@ -2165,14 +2253,17 @@ func (a *HerdrAgent) dispatchClosedAgy(ctx context.Context, m hub.Message, promp
 		}
 		a.mu.Unlock()
 		a.dispatchMu.Unlock()
-		if wasCurrent {
+		if activityLease != nil {
+			a.Activity.End(context.Background(), activityLease)
+		} else if wasCurrent {
 			a.safeSetActivity(ctx, "idle", "", true)
 		}
 	}()
 
-	senderLabel := firstNonEmptyString(strings.TrimSpace(m.FromAlias), strings.TrimSpace(m.FromID), "user")
 	a.safeSetSummary(ctx, false)
-	a.safeSetActivity(ctx, "working", fmt.Sprintf("%s 요청 처리 중 (자동 재개)…", senderLabel), true)
+	if activityLease == nil {
+		a.safeSetActivity(ctx, "working", fmt.Sprintf("%s 요청 처리 중 (자동 재개)…", senderLabel), true)
+	}
 
 	reply, runErr := a.AgyRunner.RunResume(ctx, a.Cwd, a.ConversationID, prompt)
 	a.markDelivered(ctx, m)
@@ -2381,6 +2472,7 @@ type HerdrHostOptions struct {
 	ReplyRefiner      func(before, after, promptMarker string) string
 	ScreenActivityFn  func(string) bool
 	LiveStatusFn      func(string) string
+	Activity          *ActivityStreamer
 	Logger            func(string)
 	WakeCheckInterval time.Duration
 	WakeJumpThreshold time.Duration
@@ -2444,6 +2536,10 @@ func WithHerdrScreenActivity(activityFn func(string) bool, liveStatusFn func(str
 
 func WithHerdrLogger(fn func(string)) HerdrHostOption {
 	return func(o *HerdrHostOptions) { o.Logger = fn }
+}
+
+func WithHerdrActivityStreamer(s *ActivityStreamer) HerdrHostOption {
+	return func(o *HerdrHostOptions) { o.Activity = s }
 }
 
 func WithHerdrWakeWatch(checkInterval, jumpThreshold time.Duration, nowFn func() time.Time, monoFn func() time.Duration, onWake func(time.Duration)) HerdrHostOption {
@@ -2666,6 +2762,10 @@ func RunHerdrHost(ctx context.Context, base *hub.Client, cfg *HerdrHostConfig, r
 		hb = 30 * time.Second
 	}
 
+	if o.Activity == nil && hooks.Activity != nil {
+		o.Activity = hooks.Activity
+	}
+
 	hostName := firstNonEmptyString(o.HostName, cfg.HostName, "Herdr-Host")
 	hostSummary := firstNonEmptyString(o.HostSummary, cfg.HostSummary, base.Summary, fmt.Sprintf("Herdr 세션 호스트 (%d개 세션)", len(cfg.Sessions)))
 
@@ -2762,10 +2862,15 @@ func RunHerdrHost(ctx context.Context, base *hub.Client, cfg *HerdrHostConfig, r
 			ReplyRefiner:     o.ReplyRefiner,
 			ScreenActivityFn: o.ScreenActivityFn,
 			LiveStatusFn:     o.LiveStatusFn,
+			Activity:         o.Activity,
 			Logger:           o.Logger,
 		}
 		WireHerdrTranscriptDefaults(ag)
-		d := NewDaemon(child, ag)
+		var handler Handler = ag
+		if hooks.WrapHandler != nil {
+			handler = hooks.WrapHandler(child, handler, false)
+		}
+		d := NewDaemon(child, handler)
 		d.SkipRegisterIfOnline = true
 		d.SkipUnregisterOnExit = true
 		if o.Logger != nil {

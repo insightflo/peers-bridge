@@ -172,10 +172,12 @@ type grokFollowupPending struct {
 }
 
 type DynamicGrokBotHost struct {
-	Hub    *hub.Client
-	Driver GrokBotDriver
-	Alias  string
-	Logger func(string)
+	Hub      *hub.Client
+	Driver   GrokBotDriver
+	Alias    string
+	Logger   func(string)
+	Activity *ActivityStreamer
+	Async    AsyncReceptionConfig
 
 	UpdateRequest           func()
 	UpdateRequestWithClient func(*hub.Client)
@@ -193,7 +195,8 @@ type DynamicGrokBotHost struct {
 	state            GrokBridgeState
 	served           map[string]hub.ServedPeer
 	lastHumanTurn    map[string]GrokHumanRoute
-	lastRoomByBot    map[string]string
+	roomTracker      *RoomContextTracker
+	dispatcher       *AsyncDispatcher
 	seededBots       map[string]bool
 	followupPending  map[string]grokFollowupPending
 	followupBusy     map[string]string
@@ -223,8 +226,8 @@ func NewDynamicGrokBotHost(hc *hub.Client, driver GrokBotDriver, alias string) *
 	h := &DynamicGrokBotHost{
 		Hub: hc, Driver: driver, Alias: alias, Logger: func(string) {},
 		state: *st, served: map[string]hub.ServedPeer{}, lastHumanTurn: map[string]GrokHumanRoute{},
-		lastRoomByBot: map[string]string{},
-		seededBots:    map[string]bool{}, followupPending: map[string]grokFollowupPending{},
+		roomTracker: NewRoomContextTracker(),
+		seededBots:  map[string]bool{}, followupPending: map[string]grokFollowupPending{},
 		followupBusy: map[string]string{}, interruptSeqs: map[string]int64{},
 		mediaCache: map[string]string{}, interruptEvent: NewGrokInterruptEvent(),
 		wakeCh: make(chan struct{}, 1),
@@ -1198,28 +1201,36 @@ func grokBotRoomKey(botName string) string {
 	return strings.ToLower(normalizeGrokLabel(botName))
 }
 
+func (h *DynamicGrokBotHost) ensureRoomTracker() *RoomContextTracker {
+	h.mu.RLock()
+	tr := h.roomTracker
+	h.mu.RUnlock()
+	if tr != nil {
+		return tr
+	}
+	h.mu.Lock()
+	if h.roomTracker == nil {
+		h.roomTracker = NewRoomContextTracker()
+	}
+	tr = h.roomTracker
+	h.mu.Unlock()
+	return tr
+}
+
 func (h *DynamicGrokBotHost) lastRoomForBot(botName string) string {
 	botKey := grokBotRoomKey(botName)
 	if botKey == "" {
 		return ""
 	}
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return h.lastRoomByBot[botKey]
+	return h.ensureRoomTracker().LastRoom(botKey)
 }
 
 func (h *DynamicGrokBotHost) setLastRoomForBot(botName, roomID string) {
 	botKey := grokBotRoomKey(botName)
-	roomID = strings.TrimSpace(roomID)
-	if botKey == "" || roomID == "" {
+	if botKey == "" {
 		return
 	}
-	h.mu.Lock()
-	if h.lastRoomByBot == nil {
-		h.lastRoomByBot = map[string]string{}
-	}
-	h.lastRoomByBot[botKey] = roomID
-	h.mu.Unlock()
+	h.ensureRoomTracker().Commit(botKey, roomID)
 }
 
 func FormatGrokPromptWithRoomContext(m hub.Message, localFiles []string, downloadErr, currRoomID, prevRoomID string) string {
@@ -1475,15 +1486,29 @@ func (h *DynamicGrokBotHost) processMessage(ctx context.Context, m hub.Message) 
 	}
 
 	h.interruptEvent.Clear()
-	h.reportActivity(replyFromID, "working", botName+" 처리 중…")
+	var activityLease *ActivityLease
+	if h.Activity != nil && strings.TrimSpace(replyFromID) != "" {
+		activityLease = h.Activity.Begin(ctx, replyFromID, botName+" 처리 중…")
+		defer h.Activity.End(context.Background(), activityLease)
+	} else {
+		h.reportActivity(replyFromID, "working", botName+" 처리 중…")
+	}
 	res, err := h.Driver.SendAndWait(ctx, botName, prompt, GrokSendOptions{
-		OnProgress:     func(detail string) { h.reportActivity(replyFromID, "working", detail) },
+		OnProgress: func(detail string) {
+			if activityLease != nil {
+				h.Activity.Update(replyFromID, detail)
+			} else {
+				h.reportActivity(replyFromID, "working", detail)
+			}
+		},
 		OnBubble:       emitBubble,
 		FilePaths:      append([]string(nil), localFiles...),
 		InterruptEvent: h.interruptEvent,
 	})
 	if err != nil {
-		h.reportActivity(replyFromID, "idle", "")
+		if activityLease == nil {
+			h.reportActivity(replyFromID, "idle", "")
+		}
 		_ = h.sendGrokMessage(ctx, replyFromID, targetToID, fmt.Sprintf("⚠️ [%s] 처리 중 오류: %v", botName, err), targetRoomID, attachReplyTo, nil)
 		_ = h.saveState()
 		return
@@ -1536,11 +1561,67 @@ func (h *DynamicGrokBotHost) processMessage(ctx context.Context, m hub.Message) 
 			_ = h.sendGrokMessage(ctx, replyFromID, targetToID, strings.TrimSpace(res.Text), targetRoomID, attachReplyTo, attIDs)
 		}
 	}
-	h.reportActivity(replyFromID, "idle", "")
+	if activityLease == nil {
+		h.reportActivity(replyFromID, "idle", "")
+	}
 	_ = h.saveState()
 }
 
+type grokSyncMessageHandler struct {
+	host *DynamicGrokBotHost
+}
+
+func (g *grokSyncMessageHandler) HandleMessages(ctx context.Context, msgs []hub.Message) error {
+	for _, m := range msgs {
+		g.host.processMessage(ctx, m)
+	}
+	return nil
+}
+
+func (g *grokSyncMessageHandler) Interrupt(reason string) {
+	g.host.interruptEvent.Set()
+}
+
+func (h *DynamicGrokBotHost) ensureAsyncDispatcher() *AsyncDispatcher {
+	if !h.Async.Enabled {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.dispatcher == nil {
+		cfg := h.Async
+		cfg.Enabled = true
+		// CDP drives a single browser tab; keep async non-blocking reception + ack/split
+		// while serializing actual browser tab turns unless explicitly overridden.
+		if cfg.MaxConcurrentRooms <= 0 {
+			cfg.MaxConcurrentRooms = 1
+		}
+		if cfg.Hub == nil {
+			cfg.Hub = h.Hub
+		}
+		if cfg.Activity == nil {
+			cfg.Activity = h.Activity
+		}
+		if cfg.Logger == nil {
+			cfg.Logger = h.Logger
+		}
+		if cfg.ResponderID == nil {
+			cfg.ResponderID = func(m hub.Message) string {
+				if id := strings.TrimSpace(m.ToID); id != "" && !strings.EqualFold(id, "all") {
+					return id
+				}
+				return h.PeerID()
+			}
+		}
+		h.dispatcher = NewAsyncDispatcher(&grokSyncMessageHandler{host: h}, cfg)
+	}
+	return h.dispatcher
+}
+
 func (h *DynamicGrokBotHost) HandleMessages(ctx context.Context, msgs []hub.Message) error {
+	if disp := h.ensureAsyncDispatcher(); disp != nil {
+		return disp.HandleMessages(ctx, msgs)
+	}
 	for _, m := range msgs {
 		h.processMessage(ctx, m)
 	}
@@ -1548,6 +1629,13 @@ func (h *DynamicGrokBotHost) HandleMessages(ctx context.Context, msgs []hub.Mess
 }
 
 func (h *DynamicGrokBotHost) Interrupt(reason string) {
+	h.mu.RLock()
+	disp := h.dispatcher
+	h.mu.RUnlock()
+	if disp != nil {
+		disp.Interrupt(reason)
+		return
+	}
 	h.interruptEvent.Set()
 }
 
@@ -1659,8 +1747,13 @@ func (h *DynamicGrokBotHost) PollOnce(ctx context.Context) (int, error) {
 	}
 	coalesced := coalesceGrokBotMessages(unseen, hostID)
 	handled := 0
+	disp := h.ensureAsyncDispatcher()
 	for _, msg := range coalesced {
-		h.processMessage(ctx, msg)
+		if disp != nil {
+			_ = disp.HandleMessages(ctx, []hub.Message{msg})
+		} else {
+			h.processMessage(ctx, msg)
+		}
 		for _, id := range grokCoalescedMessageIDs(msg) {
 			_ = h.Hub.MarkMessageDelivered(ctx, id)
 		}
@@ -2027,6 +2120,13 @@ func (h *DynamicGrokBotHost) Run(ctx context.Context, poll, hbInterval time.Dura
 	}()
 	defer func() {
 		cancel()
+		h.Interrupt("shutdown")
+		h.mu.RLock()
+		disp := h.dispatcher
+		h.mu.RUnlock()
+		if disp != nil {
+			disp.Wait()
+		}
 		heartbeatWG.Wait()
 		bgWG.Wait()
 	}()
@@ -2080,6 +2180,8 @@ func RunDynamicGrokBotHost(ctx context.Context, base *hub.Client, driver GrokBot
 	hostClient.Role = "grokbot"
 	hostClient.PID = 0
 	host := NewDynamicGrokBotHost(hostClient, driver, hostClient.Name)
+	host.Activity = hooks.Activity
+	host.Async = hooks.Async
 	host.UpdateRequest = hooks.UpdateRequest
 	host.UpdateRequestWithClient = hooks.UpdateRequestWithClient
 	return host.Run(ctx, poll, hbInterval)
