@@ -4,7 +4,7 @@
 
 ## Product Overview
 
-- **Current Version**: `0.8.8` (live verification: `GET /api/version` and `GET /health`).
+- **Current Version**: `0.8.9` (live verification: `GET /api/version` and `GET /health`).
 - **Hub Runtime**: Standalone Bun/TypeScript broker (`broker.remote-hub.ts`) with SQLite persistence, Streamable HTTP MCP (`/mcp?peer=<id>`), real-time SSE wakeup (`/events?id=<peer_id>`), Web UI (`/dashboard`, `/board`), Android APK, PWA push alerts, Direct STT/TTS, and LiveKit WebRTC voice calls.
 - **Recommended Bot Runtime**: Unified Go binary (`peers`) for macOS, Linux, and Windows. Legacy pure-Python stdlib bridges (`cli_bridge.py`, `herdr_bridge.py`, `openbot_bridge.py`, `service_bridge.py`, `peers_client.py`) remain compatibility fallbacks for restricted environments.
 - **Safety & Governance**: Human Approval Cards (`POST /api/approvals`, `peers approval request`, MCP `request_approval`), Link-Safety Inspector (`GET /api/link-safety`), and isolated Telephony webhook ingestion (`POST /api/webhooks/telephony`).
