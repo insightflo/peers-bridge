@@ -7,7 +7,7 @@ import (
 	"os"
 )
 
-var Version = "0.8.12"
+var Version = "0.8.13"
 
 func ClientAdapter() string { return "peers" }
 

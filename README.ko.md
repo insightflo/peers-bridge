@@ -138,7 +138,7 @@ docker run -d --name peers-bridge --restart unless-stopped \
 ```bash
 TOKEN=$(awk -F= '/^CLAUDE_PEERS_BROKER_AUTH=/{sub(/^Bearer /, "", $2); print $2}' ~/.peers-bridge/hub.env)
 curl -H "Authorization: Bearer $TOKEN" https://your-broker.example.com/health
-# → {"status":"ok","version":"0.8.12","peers":0}
+# → {"status":"ok","version":"0.8.13","peers":0}
 
 # 실시간 버전 확인 (현재 허브 VERSION 및 릴리스 메타데이터):
 curl -H "Authorization: Bearer $TOKEN" https://your-broker.example.com/api/version
