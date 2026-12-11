@@ -2,7 +2,10 @@ package connect
 
 import (
 	"context"
+	"os"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/insightflo/peers-bridge/internal/config"
 	"github.com/insightflo/peers-bridge/internal/hub"
@@ -28,12 +31,38 @@ type CoreMiddlewareConfig struct {
 }
 
 // AsyncReceptionConfigFromEnv resolves default AsyncReceptionConfig flags from
-// PEERS_ASYNC_RECEPTION and PEERS_AUTO_SPLIT_TASK environment variables.
+// PEERS_ASYNC_RECEPTION, PEERS_ASYNC_ACK_DELAY, PEERS_ASYNC_SILENT_ACK, and
+// PEERS_AUTO_SPLIT_TASK environment variables.
 func AsyncReceptionConfigFromEnv() AsyncReceptionConfig {
 	return AsyncReceptionConfig{
 		Enabled:       config.ParseBoolEnv("PEERS_ASYNC_RECEPTION", false),
+		AckDelay:      ParseAsyncAckDelay(os.Getenv("PEERS_ASYNC_ACK_DELAY")),
+		SilentAck:     config.ParseBoolEnv("PEERS_ASYNC_SILENT_ACK", false),
 		AutoSplitTask: config.ParseBoolEnv("PEERS_AUTO_SPLIT_TASK", false),
 	}
+}
+
+// ParseAsyncAckDelay parses a Go duration ("15s", "750ms") or a plain integer
+// number of seconds ("15") into a duration. Invalid or empty input returns 0 so
+// callers fall back to DefaultAsyncAckDelay.
+func ParseAsyncAckDelay(raw string) time.Duration {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0
+	}
+	if d, err := time.ParseDuration(raw); err == nil {
+		if d < 0 {
+			return 0
+		}
+		return d
+	}
+	if secs, err := strconv.Atoi(raw); err == nil {
+		if secs < 0 {
+			return 0
+		}
+		return time.Duration(secs) * time.Second
+	}
+	return 0
 }
 
 // CoreMiddleware composes RoomContextTracker, ActivityStreamer, and optional

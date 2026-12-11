@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -13,7 +14,7 @@ import (
 )
 
 const (
-	DefaultAsyncAckDelay           = 2500 * time.Millisecond
+	DefaultAsyncAckDelay           = 15 * time.Second
 	DefaultAsyncMaxConcurrentRooms = 6
 	defaultAsyncAckHTTPTimeout     = 10 * time.Second
 	defaultAsyncUpdateTaskTimeout  = 5 * time.Second
@@ -25,8 +26,11 @@ const (
 type AsyncReceptionConfig struct {
 	// Enabled turns on non-blocking instant reception and per-room parallel workers.
 	Enabled bool
-	// AckDelay is how long a turn may run before sending an instant ack (default 2500ms).
+	// AckDelay is how long a turn may run before sending an instant ack (default 15s).
 	AckDelay time.Duration
+	// SilentAck keeps asynchronous dispatch (per-room FIFO, cross-room parallel,
+	// live activity updates) but suppresses the instant "⏳ 접수했습니다" chat ack.
+	SilentAck bool
 	// MaxConcurrentRooms caps concurrent turns running across distinct rooms (default 6).
 	MaxConcurrentRooms int
 	// AutoSplitTask splits slow human requests in direct:/grp: rooms into task:#N topic rooms.
@@ -45,6 +49,47 @@ type AsyncReceptionConfig struct {
 	OnComplete func(hub.Message, error)
 	// Logger receives non-fatal diagnostics.
 	Logger func(string)
+}
+
+// AsyncAckState records whether an instant ack was posted for one async turn.
+// It is created once per turn in executeTurn and shared with the ack goroutine so
+// downstream handlers can avoid posting a duplicate "⏳" status for the same turn.
+type AsyncAckState struct {
+	sent atomic.Bool
+}
+
+// MarkSent records that an instant ack was posted (or is being posted) for the turn.
+func (s *AsyncAckState) MarkSent() {
+	if s != nil {
+		s.sent.Store(true)
+	}
+}
+
+// WasSent reports whether an instant ack was posted for the turn.
+func (s *AsyncAckState) WasSent() bool {
+	return s != nil && s.sent.Load()
+}
+
+type asyncAckStateKey struct{}
+
+// WithAsyncAckState attaches a fresh AsyncAckState to ctx and returns both the
+// derived context and the state pointer so callers can share it directly.
+func WithAsyncAckState(ctx context.Context) (context.Context, *AsyncAckState) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	state := &AsyncAckState{}
+	return context.WithValue(ctx, asyncAckStateKey{}, state), state
+}
+
+// AsyncAckWasSent reports whether an instant ack was already posted for the turn
+// carried by ctx. It returns false for contexts without an async ack state.
+func AsyncAckWasSent(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	state, ok := ctx.Value(asyncAckStateKey{}).(*AsyncAckState)
+	return ok && state.WasSent()
 }
 
 type asyncQueuedItem struct {
@@ -241,6 +286,7 @@ func (d *AsyncDispatcher) executeTurn(item asyncQueuedItem) {
 	responderID := d.resolveResponderID(m)
 
 	turnCtx, turnCancel := context.WithCancel(item.ctx)
+	turnCtx, ackState := WithAsyncAckState(turnCtx)
 	d.mu.Lock()
 	d.activeSeq++
 	seq := d.activeSeq
@@ -267,7 +313,7 @@ func (d *AsyncDispatcher) executeTurn(item asyncQueuedItem) {
 		splitRoomID string
 	)
 
-	if d.cfg.Hub != nil && isHumanAsyncMessage(m, responderID) {
+	if d.cfg.Hub != nil && !d.cfg.SilentAck && isHumanAsyncMessage(m, responderID) {
 		go func() {
 			defer close(ackDoneCh)
 			timer := time.NewTimer(d.ackDelay)
@@ -286,7 +332,7 @@ func (d *AsyncDispatcher) executeTurn(item asyncQueuedItem) {
 				return
 			default:
 			}
-			tid, trid := d.sendSlowAckOrSplit(turnCtx, m, room, responderID)
+			tid, trid := d.sendSlowAckOrSplit(turnCtx, ackState, m, room, responderID)
 			if tid > 0 {
 				splitMu.Lock()
 				splitTaskID = tid
@@ -374,7 +420,7 @@ func (d *AsyncDispatcher) shouldAutoSplit(m hub.Message, responderID string) boo
 	return true
 }
 
-func (d *AsyncDispatcher) sendSlowAckOrSplit(ctx context.Context, m hub.Message, room, responderID string) (int64, string) {
+func (d *AsyncDispatcher) sendSlowAckOrSplit(ctx context.Context, ackState *AsyncAckState, m hub.Message, room, responderID string) (int64, string) {
 	ackCtx, cancel := context.WithTimeout(ctx, defaultAsyncAckHTTPTimeout)
 	defer cancel()
 
@@ -407,7 +453,7 @@ func (d *AsyncDispatcher) sendSlowAckOrSplit(ctx context.Context, m hub.Message,
 				d.activity.Update(responderID, fmt.Sprintf("업무 #%d 처리 중", taskID))
 			}
 			ackText := fmt.Sprintf("⏳ 접수했습니다 — 업무 #%d로 분리해 백그라운드에서 진행 중입니다. 다른 지시도 바로 주셔도 됩니다.", taskID)
-			d.sendAckMessage(ackCtx, responderID, m, room, ackText)
+			d.sendAckMessage(ackCtx, ackState, responderID, m, room, ackText)
 			return taskID, taskRoomID
 		}
 		if err != nil {
@@ -416,14 +462,17 @@ func (d *AsyncDispatcher) sendSlowAckOrSplit(ctx context.Context, m hub.Message,
 	}
 
 	plainAck := "⏳ 접수했습니다 — 백그라운드에서 진행 중입니다. 완료되는 대로 바로 보고드리겠습니다."
-	d.sendAckMessage(ackCtx, responderID, m, room, plainAck)
+	d.sendAckMessage(ackCtx, ackState, responderID, m, room, plainAck)
 	return 0, ""
 }
 
-func (d *AsyncDispatcher) sendAckMessage(ctx context.Context, responderID string, m hub.Message, room, text string) {
+func (d *AsyncDispatcher) sendAckMessage(ctx context.Context, ackState *AsyncAckState, responderID string, m hub.Message, room, text string) {
 	if d.cfg.Hub == nil || strings.TrimSpace(text) == "" {
 		return
 	}
+	// Mark before the HTTP call returns so a fast handler can never race the ack
+	// goroutine and post a duplicate ⏳ fallback for the same turn.
+	ackState.MarkSent()
 	toID := strings.TrimSpace(m.FromID)
 	if toID == "" {
 		toID = "human"

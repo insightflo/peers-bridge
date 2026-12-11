@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/insightflo/peers-bridge/internal/config"
+	"github.com/insightflo/peers-bridge/internal/connect/transcripts"
 	"github.com/insightflo/peers-bridge/internal/hub"
 )
 
@@ -1078,6 +1079,7 @@ func (a *HerdrAgent) PollBackgroundFollowup(ctx context.Context) bool {
 		advanceOnly()
 		return false
 	}
+	reply = FormatChatFriendlyReply(reply)
 
 	a.mu.Lock()
 	canSend := a.bgWatch == w &&
@@ -1497,21 +1499,21 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 		}
 		// When postWaitMode skipped per-tick hc read in favor of direct
 		// transcript polling, run one final hc read fallback before giving up.
-		if hasLastTx && lastTx.Found {
-			if after, readErr := a.Runner.Read(ctx, terminal, 300); readErr == nil {
-				lastScreen = after
-				if a.ScreenActivityFn != nil && a.ScreenActivityFn(after) {
-					notePostWaitActive()
-					return herdrWaitOutcome{}, false
-				}
-				raw := a.refineReply(before, after, marker)
-				if reply := StripAlreadySentReply(raw, a.recentReplySnapshot()...); strings.TrimSpace(reply) != "" {
-					return decorateOutcome(herdrWaitOutcome{
-						reply:      reply,
-						lastScreen: after,
-						nextCursor: txCursor,
-					}), true
-				}
+		// This must not require a found transcript: screen-only terminals (bash
+		// wrappers) can still hold the settled reply that extraction missed.
+		if after, readErr := a.Runner.Read(ctx, terminal, 300); readErr == nil {
+			lastScreen = after
+			if a.ScreenActivityFn != nil && a.ScreenActivityFn(after) {
+				notePostWaitActive()
+				return herdrWaitOutcome{}, false
+			}
+			raw := a.refineReply(before, after, marker)
+			if reply := StripAlreadySentReply(raw, a.recentReplySnapshot()...); strings.TrimSpace(reply) != "" {
+				return decorateOutcome(herdrWaitOutcome{
+					reply:      reply,
+					lastScreen: after,
+					nextCursor: txCursor,
+				}), true
 			}
 		}
 		stillWorking := (hasLastTx && lastTx.IsWorking) || (a.ScreenActivityFn != nil && a.ScreenActivityFn(lastScreen))
@@ -1693,7 +1695,7 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 		}
 		raw := a.refineReply(before, after, marker)
 		reply := StripAlreadySentReply(raw, a.recentReplySnapshot()...)
-		if reply == "" || busy {
+		if reply == "" {
 			if busy {
 				notePostWaitActive()
 			} else {
@@ -1706,6 +1708,10 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 			last = reply
 			continue
 		}
+		// A non-empty stable reply is never discarded solely because IsBusyTerminal
+		// still reports a background shell job: the foreground screen is idle here
+		// (ScreenActivityFn passed above), so busy only means "another job exists",
+		// not "the agent is still writing this answer".
 		if reply == last {
 			stableReads++
 		} else {
@@ -1748,11 +1754,19 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 	}), nil
 }
 
-func (a *HerdrAgent) formatOutcomeFallback(terminal string, out herdrWaitOutcome) string {
+func (a *HerdrAgent) formatOutcomeFallback(ctx context.Context, terminal string, out herdrWaitOutcome) string {
 	alias := a.effectiveAlias()
+	// Never expose raw shell/orchestrator command dumps in a chat status line.
+	liveDetail := transcripts.SanitizeLiveStatusDetail(out.liveDetail)
+	// An instant "⏳ 접수했습니다" ack was already posted for this turn: suppress
+	// the redundant second ⏳ status message, but keep real ⚠️ errors visible.
+	ackSent := AsyncAckWasSent(ctx)
 	if out.stillWorking {
-		if out.liveDetail != "" {
-			return fmt.Sprintf("⏳ [%s] 아직 작업 진행 중입니다 (%s). 완료되면 바로 답변 보낼게요.", alias, out.liveDetail)
+		if ackSent {
+			return ""
+		}
+		if liveDetail != "" {
+			return fmt.Sprintf("⏳ [%s] 아직 작업 진행 중입니다 (%s). 완료되면 바로 답변 보낼게요.", alias, liveDetail)
 		}
 		return fmt.Sprintf("⏳ [%s] 아직 작업 진행 중입니다. 완료되면 바로 답변 보낼게요.", alias)
 	}
@@ -1760,9 +1774,64 @@ func (a *HerdrAgent) formatOutcomeFallback(terminal string, out herdrWaitOutcome
 		return fmt.Sprintf("⚠️ [%s] 터미널(%s) 응답 대기 실패: %v", alias, terminal, out.waitErr)
 	}
 	if out.timedOut {
+		if ackSent {
+			return ""
+		}
 		return fmt.Sprintf("⏳ [%s] 터미널(%s) 응답이 지연되고 있습니다 (시간 초과).", alias, terminal)
 	}
 	return fmt.Sprintf("⚠️ [%s] 터미널(%s)에서 새 응답을 감지하지 못했습니다.", alias, terminal)
+}
+
+var (
+	chatFileLinkRe      = regexp.MustCompile(`\[([^\]\n]+)\]\(file://[^)\s]*\)`)
+	chatHeadingPrefixRe = regexp.MustCompile(`^\s{0,3}#{1,4}\s+`)
+)
+
+// FormatChatFriendlyReply normalizes an extracted Herdr reply for plain chat
+// rooms without touching fenced code blocks: local Markdown file:// links
+// collapse to their label (http/https links are preserved), heading prefixes are
+// stripped, and runs of 3+ newlines collapse to a single blank line.
+func FormatChatFriendlyReply(text string) string {
+	if strings.TrimSpace(text) == "" {
+		return text
+	}
+	lines := splitRawLines(text)
+	out := make([]string, 0, len(lines))
+	inFence := false
+	seenContent := false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			out = append(out, line)
+			continue
+		}
+		if inFence {
+			out = append(out, line)
+			continue
+		}
+		line = chatFileLinkRe.ReplaceAllString(line, "$1")
+		if trimmed != "" {
+			// Keep a leading title heading intact (it reads naturally in chat);
+			// strip noisy in-body heading prefixes.
+			if seenContent {
+				line = chatHeadingPrefixRe.ReplaceAllString(line, "")
+			}
+			seenContent = true
+		}
+		// Collapse runs of blank lines outside fenced code blocks.
+		if strings.TrimSpace(line) == "" && len(out) > 0 && strings.TrimSpace(out[len(out)-1]) == "" {
+			continue
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n")
+}
+
+func splitRawLines(s string) []string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	return strings.Split(s, "\n")
 }
 
 func (a *HerdrAgent) enqueueLiveFollowup(ctx context.Context, m hub.Message, cleanedText string) error {
@@ -2144,7 +2213,7 @@ func (a *HerdrAgent) dispatchLiveHC(ctx context.Context, m hub.Message, t HcTerm
 	}
 
 	targetAddr := firstNonEmptyString(strings.TrimSpace(t.Address), strings.TrimSpace(a.Terminal))
-	before, _ := a.Runner.Read(ctx, targetAddr, 200)
+	before, _ := a.Runner.Read(ctx, targetAddr, 300)
 	if err := a.Runner.Send(ctx, targetAddr, prompt); err != nil {
 		a.markDelivered(ctx, m)
 		_, _ = a.Hub.SendMessage(ctx, m.FromID, fmt.Sprintf("⚠️ [%s] 터미널(%s) 전송 실패: %v", a.effectiveAlias(), targetAddr, err), m.RoomID, m.ID, false, nil)
@@ -2163,14 +2232,19 @@ func (a *HerdrAgent) dispatchLiveHC(ctx context.Context, m hub.Message, t HcTerm
 	reply := StripAlreadySentReply(outcome.reply, a.recentReplySnapshot()...)
 	isFallback := false
 	if strings.TrimSpace(reply) == "" {
-		reply = a.formatOutcomeFallback(targetAddr, outcome)
-		isFallback = true
+		if fb := a.formatOutcomeFallback(ctx, targetAddr, outcome); fb != "" {
+			reply = fb
+			isFallback = true
+		}
 	}
-	if _, err := a.Hub.SendMessage(ctx, m.FromID, reply, m.RoomID, m.ID, false, nil); err != nil {
-		return err
-	}
-	if !isFallback {
-		a.rememberReply(reply)
+	if strings.TrimSpace(reply) != "" {
+		reply = FormatChatFriendlyReply(reply)
+		if _, err := a.Hub.SendMessage(ctx, m.FromID, reply, m.RoomID, m.ID, false, nil); err != nil {
+			return err
+		}
+		if !isFallback {
+			a.rememberReply(reply)
+		}
 	}
 
 	lastFromID := strings.TrimSpace(m.FromID)
@@ -2200,14 +2274,19 @@ func (a *HerdrAgent) dispatchLiveHC(ctx context.Context, m hub.Message, t HcTerm
 		fuReply := StripAlreadySentReply(fuOut.reply, a.recentReplySnapshot()...)
 		fuFallback := false
 		if strings.TrimSpace(fuReply) == "" {
-			fuReply = a.formatOutcomeFallback(targetAddr, fuOut)
-			fuFallback = true
+			if fb := a.formatOutcomeFallback(ctx, targetAddr, fuOut); fb != "" {
+				fuReply = fb
+				fuFallback = true
+			}
 		}
-		if _, err := a.Hub.SendMessage(ctx, fu.msg.FromID, fuReply, fu.msg.RoomID, fu.msg.ID, false, nil); err != nil {
-			return err
-		}
-		if !fuFallback {
-			a.rememberReply(fuReply)
+		if strings.TrimSpace(fuReply) != "" {
+			fuReply = FormatChatFriendlyReply(fuReply)
+			if _, err := a.Hub.SendMessage(ctx, fu.msg.FromID, fuReply, fu.msg.RoomID, fu.msg.ID, false, nil); err != nil {
+				return err
+			}
+			if !fuFallback {
+				a.rememberReply(fuReply)
+			}
 		}
 		lastFromID = strings.TrimSpace(fu.msg.FromID)
 		lastRoomID = strings.TrimSpace(fu.msg.RoomID)

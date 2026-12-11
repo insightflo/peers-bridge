@@ -65,7 +65,76 @@ var (
 	stripToolPrefixRe      = regexp.MustCompile(`^[\x{2800}-\x{28ff}●○◯◉◎▸▾▶▼✓✔✗✘◆◇\s]+`)
 	stripBgBulletRe        = regexp.MustCompile(`^[●•·◦○\s]+`)
 	multiBlankLinesRe      = regexp.MustCompile(`\n{3,}`)
+
+	// shellCommandLineRe detects raw shell/orchestrator command dumps that must
+	// never leak into chat status lines or be mistaken for live agent activity.
+	shellCommandLineRe = regexp.MustCompile(`(?i)(?:\bset\s+-[a-z]*[eu]\b|\b(?:bash|sh)\s+-[a-z]*c\b|\$\(|&&|\|\||\s\|\s)`)
+	shellEnvAssignRe   = regexp.MustCompile(`^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*=\S`)
+	shellBarePromptRe  = regexp.MustCompile(`^(?:\$\s+\S|#!/)`)
 )
+
+var shellCommandMarkers = []string{
+	"dg dispatch",
+	"dg wrap",
+	"--brief-file",
+	".herdr/",
+	"hc run",
+	"hc wait",
+	"hc send",
+	"hc spawn",
+}
+
+// looksLikeShellCommandLine reports whether a terminal line is a raw shell or
+// orchestrator command dump rather than human-readable agent prose or a real
+// agent tool spinner.
+func looksLikeShellCommandLine(line string) bool {
+	s := strings.TrimSpace(StripANSI(line))
+	if s == "" {
+		return false
+	}
+	if shellCommandLineRe.MatchString(s) {
+		return true
+	}
+	if shellEnvAssignRe.MatchString(s) || shellBarePromptRe.MatchString(s) {
+		return true
+	}
+	lower := strings.ToLower(s)
+	for _, marker := range shellCommandMarkers {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// SanitizeLiveStatusDetail collapses raw shell/orchestrator command dumps in a
+// live status detail into a concise human-readable Korean phase label so raw
+// bash scripts are never exposed in chat rooms.
+func SanitizeLiveStatusDetail(detail string) string {
+	detail = strings.TrimSpace(detail)
+	if detail == "" {
+		return ""
+	}
+	kept := make([]string, 0, len(shellCommandMarkers))
+	for _, rawLine := range splitRawLines(detail) {
+		line := strings.TrimSpace(rawLine)
+		if line == "" {
+			continue
+		}
+		if looksLikeShellCommandLine(line) {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	if len(kept) == 0 {
+		return "작업 실행 중"
+	}
+	joined := strings.Join(kept, " ")
+	if looksLikeShellCommandLine(joined) {
+		return "작업 실행 중"
+	}
+	return joined
+}
 
 // StripANSI removes ANSI CSI/OSC escape sequences and normalizes CRLF/CR line endings.
 func StripANSI(s string) string {
@@ -804,6 +873,12 @@ func ScreenHasForegroundActivity(screen string) bool {
 		if stripped == "" || horizontalRuleRe.MatchString(stripped) || boxDrawingOnlyRe.MatchString(stripped) {
 			continue
 		}
+		// Historical/bare shell command echo lines (including background dg/hc
+		// jobs) are not foreground agent activity; skip them so a settled short
+		// reply on the same screen can still be extracted.
+		if looksLikeShellCommandLine(raw) {
+			continue
+		}
 		if spinnerChromeRe.MatchString(raw) {
 			return true
 		}
@@ -875,13 +950,13 @@ func ExtractHcLiveStatus(screen string) string {
 		if activeStepItem != "" {
 			summary = stepHeader + " (" + activeStepItem + ")"
 		}
-		return truncateRunes(summary, 140)
+		return truncateRunes(SanitizeLiveStatusDetail(summary), 140)
 	}
 	if activeSpinner != "" {
-		return truncateRunes(activeSpinner, 140)
+		return truncateRunes(SanitizeLiveStatusDetail(activeSpinner), 140)
 	}
 	if activeTool != "" {
-		return truncateRunes(activeTool, 140)
+		return truncateRunes(SanitizeLiveStatusDetail(activeTool), 140)
 	}
 
 	start := len(rawLines) - 10
@@ -891,7 +966,7 @@ func ExtractHcLiveStatus(screen string) string {
 	for i := len(rawLines) - 1; i >= start; i-- {
 		if backgroundTaskFooterRe.MatchString(rawLines[i]) {
 			bg := strings.TrimSpace(stripBgBulletRe.ReplaceAllString(strings.TrimSpace(rawLines[i]), ""))
-			return truncateRunes("백그라운드 작업: "+bg, 140)
+			return truncateRunes(SanitizeLiveStatusDetail("백그라운드 작업: "+bg), 140)
 		}
 	}
 	return ""

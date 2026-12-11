@@ -1363,8 +1363,12 @@ func TestHerdrBgWatch_SlidingTTLHardCeilingAndClearReasonLogs(t *testing.T) {
 	}
 
 	fx := newAgyBgTestFixture(t, "cid-sliding-ttl")
-	fx.agent.BgWatchTTL = 120 * time.Millisecond
-	fx.agent.BgWatchMaxDuration = 280 * time.Millisecond
+	// Margins are deliberately wide: the assertions below only hold while the
+	// sliding TTL sits strictly between "past the initial TTL" (checked at the
+	// second poll) and "poll1 + TTL" (the refreshed window), so both phases get
+	// ~250ms of scheduler/race-detector slack instead of a ~90ms sliver.
+	fx.agent.BgWatchTTL = 550 * time.Millisecond
+	fx.agent.BgWatchMaxDuration = 1000 * time.Millisecond
 	fx.runner.onSend = func(_ context.Context, _, prompt string) error {
 		fx.appendEvents(
 			map[string]any{"step_index": 1, "type": "USER_INPUT", "content": prompt},
@@ -1378,28 +1382,32 @@ func TestHerdrBgWatch_SlidingTTLHardCeilingAndClearReasonLogs(t *testing.T) {
 		t.Fatalf("HandleMessages: %v", err)
 	}
 
-	// Active progress at ~60ms refreshes sliding 120ms TTL (so it survives past initial 120ms).
-	time.Sleep(60 * time.Millisecond)
+	// Append the progress events before sleeping so transcript file I/O never
+	// lands between the sleep and the poll. Active progress at ~300ms refreshes
+	// the sliding 550ms TTL, well inside the initial 550ms window.
 	fx.appendEvents(
 		map[string]any{"step_index": 3, "type": "SYSTEM_MESSAGE", "content": "<SYSTEM_MESSAGE>running</SYSTEM_MESSAGE>"},
 		map[string]any{"step_index": 4, "type": "PLANNER_RESPONSE", "tool_calls": []any{map[string]any{"name": "run_command"}}},
 	)
+	time.Sleep(300 * time.Millisecond)
 	if fx.agent.PollBackgroundFollowup(context.Background()) {
 		t.Fatal("must not relay while still working")
 	}
 
-	// Past initial 120ms TTL (~140ms total), still within refreshed sliding window (~180ms) and 280ms ceiling -> relays!
-	time.Sleep(80 * time.Millisecond)
+	// At ~600ms total: past the initial 550ms TTL (proves the slide mattered),
+	// still inside the refreshed window (~850ms) and the 1000ms ceiling -> relays!
 	fx.appendEvents(
 		map[string]any{"step_index": 5, "type": "TOOL_RESULT", "content": "ok"},
 		map[string]any{"step_index": 6, "type": "PLANNER_RESPONSE", "content": "슬라이딩 TTL 연장 후 결과"},
 	)
+	time.Sleep(300 * time.Millisecond)
 	if !fx.agent.PollBackgroundFollowup(context.Background()) {
 		t.Fatal("expected relay to succeed past initial TTL thanks to sliding refresh")
 	}
 
-	// Wait past the 280ms hard ceiling -> must expire and log reason=expired.
-	time.Sleep(180 * time.Millisecond)
+	// Wait past the 1000ms hard ceiling (~1200ms total the relay cannot push
+	// out) -> must expire and log reason=expired.
+	time.Sleep(600 * time.Millisecond)
 	if fx.agent.PollBackgroundFollowup(context.Background()) {
 		t.Fatal("must not relay past hard max duration ceiling")
 	}
@@ -1545,5 +1553,176 @@ func TestHerdrBgWatch_SupportsNonAgyCLIs(t *testing.T) {
 	}
 	if !foundClear {
 		t.Fatalf("expected claude clearWatch log, got %v", gotLogs)
+	}
+}
+
+type staticReadRunner struct {
+	terminal HcTerminal
+	readText string
+}
+
+func (r *staticReadRunner) Find(context.Context, string) (HcTerminal, error) {
+	return r.terminal, nil
+}
+
+func (r *staticReadRunner) Read(context.Context, string, int) (string, error) {
+	return r.readText, nil
+}
+
+func (r *staticReadRunner) Send(context.Context, string, string) error { return nil }
+
+func TestFormatChatFriendlyReply(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "file link collapsed to label while https survives",
+			in:   "[보고서](file:///Users/kwak/Projects/report.md) 확인\nhttps://example.com/a 링크 유지",
+			want: "보고서 확인\nhttps://example.com/a 링크 유지",
+		},
+		{
+			name: "in-body headings stripped, leading title preserved",
+			in:   "## 제목\n\n### 소제목\n본문\n#### 세부\n끝",
+			want: "## 제목\n\n소제목\n본문\n세부\n끝",
+		},
+		{
+			name: "extra blank lines collapsed",
+			in:   "첫 줄\n\n\n\n둘째 줄\n\n\n셋째 줄",
+			want: "첫 줄\n\n둘째 줄\n\n셋째 줄",
+		},
+		{
+			name: "fenced code untouched",
+			in:   "### 안내\n```bash\n# comment\n[링크](file:///tmp/x.md)\n\n\n\n### not a heading\n```\n### after\n",
+			want: "### 안내\n```bash\n# comment\n[링크](file:///tmp/x.md)\n\n\n\n### not a heading\n```\nafter\n",
+		},
+		{
+			name: "empty untouched",
+			in:   "",
+			want: "",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := FormatChatFriendlyReply(tc.in); got != tc.want {
+				t.Fatalf("FormatChatFriendlyReply mismatch:\ngot:  %q\nwant: %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestFormatOutcomeFallbackSanitizesAndSuppressesDuplicateAck(t *testing.T) {
+	ag := &HerdrAgent{Alias: "Alpha", Terminal: "t4kw"}
+	ctx := context.Background()
+
+	stillWorking := herdrWaitOutcome{
+		stillWorking: true,
+		liveDetail:   "Running (set -e G1_FORK=1 dg wrap --brief-file .herdr/briefs/x.md)",
+	}
+	msg := ag.formatOutcomeFallback(ctx, "t4kw", stillWorking)
+	if !strings.Contains(msg, "아직 작업 진행 중입니다") {
+		t.Fatalf("still-working fallback = %q", msg)
+	}
+	if !strings.Contains(msg, "작업 실행 중") {
+		t.Fatalf("live detail not sanitized: %q", msg)
+	}
+	for _, leaked := range []string{"set -e", "dg wrap", "--brief-file", ".herdr/"} {
+		if strings.Contains(msg, leaked) {
+			t.Fatalf("fallback leaked %q: %q", leaked, msg)
+		}
+	}
+
+	timedOut := herdrWaitOutcome{timedOut: true}
+	if msg := ag.formatOutcomeFallback(ctx, "t4kw", timedOut); !strings.Contains(msg, "응답이 지연되고 있습니다") {
+		t.Fatalf("plain timeout fallback = %q", msg)
+	}
+	noResponse := herdrWaitOutcome{}
+	if msg := ag.formatOutcomeFallback(ctx, "t4kw", noResponse); !strings.Contains(msg, "새 응답을 감지하지 못했습니다") {
+		t.Fatalf("no-response fallback = %q", msg)
+	}
+
+	// Once an instant ack was posted, duplicate ⏳ statuses are suppressed...
+	ackCtx, ackState := WithAsyncAckState(ctx)
+	ackState.MarkSent()
+	if msg := ag.formatOutcomeFallback(ackCtx, "t4kw", stillWorking); msg != "" {
+		t.Fatalf("still-working fallback must be suppressed after ack, got %q", msg)
+	}
+	if msg := ag.formatOutcomeFallback(ackCtx, "t4kw", timedOut); msg != "" {
+		t.Fatalf("plain timeout fallback must be suppressed after ack, got %q", msg)
+	}
+	// ...but real ⚠️ errors stay visible.
+	waitErr := herdrWaitOutcome{waitErr: fmt.Errorf("hc wait failed")}
+	if msg := ag.formatOutcomeFallback(ackCtx, "t4kw", waitErr); !strings.Contains(msg, "⚠️") || !strings.Contains(msg, "응답 대기 실패") {
+		t.Fatalf("wait-error fallback must survive ack suppression, got %q", msg)
+	}
+	if msg := ag.formatOutcomeFallback(ackCtx, "t4kw", noResponse); !strings.Contains(msg, "⚠️") || !strings.Contains(msg, "새 응답을 감지하지 못했습니다") {
+		t.Fatalf("no-response ⚠️ fallback must survive ack suppression, got %q", msg)
+	}
+}
+
+func TestWaitForLiveReplyKeepsStableReplyWhenTerminalBusy(t *testing.T) {
+	runner := &staticReadRunner{
+		terminal: HcTerminal{Address: "t4kw", Status: "running", State: "live"},
+		readText: "네, 말씀하세요! 대기하고 있습니다.",
+	}
+	ag := &HerdrAgent{
+		Runner:            runner,
+		Terminal:          "t4kw",
+		ReplyWait:         300 * time.Millisecond,
+		ReplyPollInterval: 5 * time.Millisecond,
+		Transcripts:       &waitFlushTracker{},
+		ReplyRefiner:      transcripts.ExtractRefinedHcReply,
+		ScreenActivityFn:  transcripts.ScreenHasForegroundActivity,
+		LiveStatusFn:      transcripts.ExtractHcLiveStatus,
+	}
+
+	out, err := ag.waitForLiveReply(context.Background(), "t4kw", "", "prompt", "marker", 0, "cursor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(out.reply) == "" {
+		t.Fatalf("busy terminal silently discarded a stable reply: %+v", out)
+	}
+	if !strings.Contains(out.reply, "대기하고 있습니다") {
+		t.Fatalf("unexpected reply: %q", out.reply)
+	}
+	if out.timedOut {
+		t.Fatalf("stable reply must not be reported as timeout: %+v", out)
+	}
+}
+
+func TestWaitForLiveReplyIgnoresBashEchoLine(t *testing.T) {
+	runner := &staticReadRunner{
+		terminal: HcTerminal{Address: "t4kw", Status: "running", State: "live"},
+		readText: "> [peers-bridge · CEO] 잠깐만.\n" +
+			"네, 말씀하세요! 대기하고 있습니다.\n" +
+			"● Running (set -e G1_FORK=1 dg wrap --brief-file .herdr/briefs/x.md)\n",
+	}
+	ag := &HerdrAgent{
+		Runner:            runner,
+		Terminal:          "t4kw",
+		ReplyWait:         300 * time.Millisecond,
+		ReplyPollInterval: 5 * time.Millisecond,
+		ReplyRefiner:      transcripts.ExtractRefinedHcReply,
+		ScreenActivityFn:  transcripts.ScreenHasForegroundActivity,
+		LiveStatusFn:      transcripts.ExtractHcLiveStatus,
+	}
+
+	// No transcript tracker at all: screen-only bash/wrap terminal.
+	out, err := ag.waitForLiveReply(context.Background(), "t4kw", "", "prompt", "marker", 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.timedOut || out.stillWorking {
+		t.Fatalf("bash echo line must not cause a false timeout: %+v", out)
+	}
+	if !strings.Contains(out.reply, "대기하고 있습니다") {
+		t.Fatalf("reply not extracted past bash echo line: %q", out.reply)
+	}
+	for _, leaked := range []string{"set -e", "dg wrap", "--brief-file"} {
+		if strings.Contains(out.reply, leaked) {
+			t.Fatalf("extracted reply leaked %q: %q", leaked, out.reply)
+		}
 	}
 }
