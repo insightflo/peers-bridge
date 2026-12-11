@@ -69,6 +69,8 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
   late final TextEditingController _baseUrlCtrl;
   late final TextEditingController _modelCtrl;
   late final TextEditingController _apiKeyCtrl;
+  late final TextEditingController _oauthTokenCtrl;
+  late final TextEditingController _oauthRefreshUrlCtrl;
   late final TextEditingController _systemPromptCtrl;
   late final TextEditingController _codeCtrl;
 
@@ -103,6 +105,8 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
     _baseUrlCtrl = TextEditingController();
     _modelCtrl = TextEditingController();
     _apiKeyCtrl = TextEditingController();
+    _oauthTokenCtrl = TextEditingController();
+    _oauthRefreshUrlCtrl = TextEditingController();
     _systemPromptCtrl = TextEditingController();
     _codeCtrl = TextEditingController();
     _applyConfig(_controller.hubBotConfig);
@@ -117,6 +121,8 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
     _baseUrlCtrl.dispose();
     _modelCtrl.dispose();
     _apiKeyCtrl.dispose();
+    _oauthTokenCtrl.dispose();
+    _oauthRefreshUrlCtrl.dispose();
     _systemPromptCtrl.dispose();
     _codeCtrl.dispose();
     super.dispose();
@@ -130,10 +136,15 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
     _apiProvider = _kApiProviders.contains(cfg.provider)
         ? cfg.provider
         : 'openai';
+    if (_kAuthProviders.any((p) => p.id == cfg.provider)) {
+      _authProvider = cfg.provider;
+    }
     _baseUrlCtrl.text = cfg.baseUrl;
     _modelCtrl.text = cfg.model;
     _systemPromptCtrl.text = cfg.systemPrompt;
     _apiKeyCtrl.clear();
+    _oauthTokenCtrl.clear();
+    _oauthRefreshUrlCtrl.text = cfg.oauthRefreshUrl;
   }
 
   Future<void> _refreshConfig() async {
@@ -340,7 +351,7 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
       final body = <String, dynamic>{
         'confirm_before_action': _confirmBeforeAction,
         'auto_welcome': _autoWelcome,
-        'system_prompt': _systemPromptCtrl.text.trim(),
+        'system_prompt_extra': _systemPromptCtrl.text.trim(),
       };
       if (_tab == 'api_key') {
         body.addAll({
@@ -352,6 +363,18 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
         });
         final key = _apiKeyCtrl.text.trim();
         if (key.isNotEmpty) body['api_key'] = key;
+      }
+      if (_tab == 'subscription' && _authProvider == 'oauth-bearer') {
+        body.addAll({
+          'mode': 'autonomous',
+          'provider': 'oauth-bearer',
+          'auth_type': 'subscription',
+          'model': _modelCtrl.text.trim(),
+          'base_url': _baseUrlCtrl.text.trim(),
+          'oauth_refresh_url': _oauthRefreshUrlCtrl.text.trim(),
+        });
+        final token = _oauthTokenCtrl.text.trim();
+        if (token.isNotEmpty) body['oauth_token'] = token;
       }
       final cfg = await _controller.saveHubBotConfig(body);
       if (!mounted) return;
@@ -621,10 +644,121 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
                 materialTapTargetSize: MaterialTapTargetSize.padded,
                 label: Text(provider.label),
                 selected: _authProvider == provider.id,
-                onSelected: _busy ? null : (_) => _startAuth(provider.id),
+                onSelected: _busy
+                    ? null
+                    : (_) {
+                        // Direct OAuth-bearer tokens are entered in the form
+                        // below instead of starting a device-code flow.
+                        if (provider.id == 'oauth-bearer') {
+                          setState(() => _authProvider = provider.id);
+                          return;
+                        }
+                        _startAuth(provider.id);
+                      },
               ),
           ],
         ),
+        if (_authProvider == 'oauth-bearer') ...[
+          const SizedBox(height: 12),
+          Container(
+            key: const ValueKey('hubbot-oauth-bearer-form'),
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: cs.onSurface.withValues(alpha: 0.04),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: cs.onSurface.withValues(alpha: 0.12),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  s.t(
+                    'OAuth 액세스 토큰과 갱신 주소를 직접 저장합니다.',
+                    'Store an OAuth access token and refresh URL directly.',
+                  ),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.35,
+                    color: cs.onSurface.withValues(alpha: 0.72),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const ValueKey('hubbot-oauth-token-field'),
+                  controller: _oauthTokenCtrl,
+                  enabled: !_busy,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: InputDecoration(
+                    labelText: s.t('OAuth 액세스 토큰', 'OAuth access token'),
+                    hintText: _controller.hubBotConfig.oauthTokenHint
+                            .trim()
+                            .isNotEmpty
+                        ? s.t(
+                            '저장됨: ${_controller.hubBotConfig.oauthTokenHint}',
+                            'Saved: ${_controller.hubBotConfig.oauthTokenHint}',
+                          )
+                        : 'ya29...',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const ValueKey('hubbot-oauth-refresh-url-field'),
+                  controller: _oauthRefreshUrlCtrl,
+                  enabled: !_busy,
+                  keyboardType: TextInputType.url,
+                  decoration: InputDecoration(
+                    labelText: s.t(
+                      'OAuth 갱신 주소 (선택)',
+                      'OAuth refresh URL (optional)',
+                    ),
+                    hintText: 'https://oauth2.googleapis.com/token',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const ValueKey('hubbot-oauth-base-url-field'),
+                  controller: _baseUrlCtrl,
+                  enabled: !_busy,
+                  keyboardType: TextInputType.url,
+                  decoration: InputDecoration(
+                    labelText: s.t('Base URL (선택)', 'Base URL (optional)'),
+                    hintText: 'https://api.openai.com/v1',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const ValueKey('hubbot-oauth-model-field'),
+                  controller: _modelCtrl,
+                  enabled: !_busy,
+                  decoration: InputDecoration(
+                    labelText: s.t('모델', 'Model'),
+                    hintText: 'gpt-5.2',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  s.t(
+                    '토큰을 비워 저장하면 기존 토큰을 유지합니다.',
+                    'Leave the token empty to keep the existing token.',
+                  ),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: cs.onSurface.withValues(alpha: 0.62),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         _sectionTitle(s.t('감지된 CLI 상태', 'Detected CLI status'), cs),
         const SizedBox(height: 6),

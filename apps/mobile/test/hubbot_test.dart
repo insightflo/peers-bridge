@@ -80,6 +80,60 @@ Map<String, dynamic> _configPayload({
   ],
 };
 
+/// Exact canonical broker `GET /api/hubbot/config` response shape.
+Map<String, dynamic> _canonicalBrokerConfigPayload() => <String, dynamic>{
+  'ok': true,
+  'config': <String, dynamic>{
+    'mode': 'autonomous',
+    'provider': 'oauth-bearer',
+    'auth_type': 'subscription',
+    'model': 'gpt-5.2',
+    'base_url': 'https://api.example.test/v1',
+    'has_api_key': false,
+    'api_key_hint': '',
+    'has_oauth_token': true,
+    'oauth_token_hint': 'ya29…cdef',
+    'oauth_refresh_url': 'https://oauth.example.test/token',
+    'confirm_before_action': true,
+    'auto_welcome': false,
+    'system_prompt_extra': '항상 한국어로 간결하게 안내합니다.',
+  },
+  'providers': <Map<String, dynamic>>[
+    {
+      'id': 'chatgpt-sub',
+      'label': 'ChatGPT 구독',
+      'auth_type': 'subscription',
+    },
+    {
+      'id': 'oauth-bearer',
+      'label': 'OAuth 토큰 직접 연결',
+      'auth_type': 'oauth',
+    },
+    {'id': 'openai', 'label': 'OpenAI', 'auth_type': 'api_key'},
+  ],
+  'subscription_clis': <String, dynamic>{
+    'codex': {
+      'installed': true,
+      'logged_in': true,
+      'detail': 'codex 1.4.0',
+    },
+    'claude': {
+      'installed': true,
+      'logged_in': false,
+      'detail': 'claude 2.1.0',
+    },
+    'grok': {'installed': false, 'logged_in': false, 'detail': ''},
+  },
+  'active_auth_flow': <String, dynamic>{
+    'flow_id': 'flow-canonical-1',
+    'provider': 'claude-sub',
+    'status': 'awaiting_code',
+    'method': 'paste_code',
+    'verification_url': 'https://claude.ai/login',
+    'user_code': '',
+  },
+};
+
 class _FakeHub {
   _FakeHub({this.includeHubBot = true});
 
@@ -87,6 +141,7 @@ class _FakeHub {
   final List<StreamController<List<int>>> _sse = [];
   final List<http.Request> requests = [];
   final List<Map<String, dynamic>> sentBodies = [];
+  final List<Map<String, dynamic>> configPuts = [];
   final List<Map<String, dynamic>> messages = <Map<String, dynamic>>[];
   int nextMessageId = 100;
 
@@ -177,6 +232,7 @@ class _FakeHub {
       if (p == '/hubbot/config') {
         if (req.method == 'GET') return _json(_configPayload());
         if (req.method == 'PUT') {
+          configPuts.add(body);
           return _json({
             ..._configPayload(provider: body['provider']?.toString() ?? 'openai'),
             ...body,
@@ -353,6 +409,53 @@ void main() {
       expect(cfg.providers, isNotEmpty);
       expect(cfg.cliStatus, hasLength(2));
       expect(cfg.authFlow?.needsCodeInput, isTrue);
+    });
+
+    test('HubBotConfig parses the canonical broker GET /api/hubbot/config', () {
+      final cfg = HubBotConfig.fromJson(_canonicalBrokerConfigPayload());
+
+      // config.* flags and the system prompt live under `system_prompt_extra`.
+      expect(cfg.configured, isTrue);
+      expect(cfg.isAutonomous, isTrue);
+      expect(cfg.mode, 'autonomous');
+      expect(cfg.systemPrompt, '항상 한국어로 간결하게 안내합니다.');
+      expect(cfg.autoWelcome, isFalse);
+
+      // OAuth token metadata is surfaced next to the API-key metadata.
+      expect(cfg.oauthTokenSet, isTrue);
+      expect(cfg.oauthTokenHint, 'ya29…cdef');
+      expect(cfg.oauthRefreshUrl, 'https://oauth.example.test/token');
+      expect(cfg.apiKeySet, isFalse);
+
+      // Top-level providers array.
+      expect(cfg.providers.map((p) => p.id), [
+        'chatgpt-sub',
+        'oauth-bearer',
+        'openai',
+      ]);
+
+      // Map-shaped `subscription_clis` keyed by provider id.
+      expect(cfg.cliStatus, hasLength(3));
+      final codex = cfg.cliStatus.firstWhere((c) => c.id == 'codex');
+      expect(codex.installed, isTrue);
+      expect(codex.authenticated, isTrue);
+      expect(codex.detail, 'codex 1.4.0');
+      final grok = cfg.cliStatus.firstWhere((c) => c.id == 'grok');
+      expect(grok.installed, isFalse);
+      expect(grok.authenticated, isFalse);
+
+      // `active_auth_flow` is the canonical auth-flow key.
+      expect(cfg.authFlow?.flowId, 'flow-canonical-1');
+      expect(cfg.authFlow?.provider, 'claude-sub');
+      expect(cfg.authFlow?.needsCodeInput, isTrue);
+    });
+
+    test('HubBotConfig tolerates a null active_auth_flow', () {
+      final payload = _canonicalBrokerConfigPayload();
+      payload['active_auth_flow'] = null;
+      final cfg = HubBotConfig.fromJson(payload);
+      expect(cfg.authFlow, isNull);
+      expect(cfg.cliStatus, hasLength(3));
     });
   });
 
@@ -704,6 +807,77 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('hubbot-auto-welcome-switch')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('saves system_prompt_extra and oauth-bearer fields via PUT', (
+      tester,
+    ) async {
+      final fake = _FakeHub();
+      final controller = await _createController(fake);
+      addTearDown(() async {
+        controller.dispose();
+        await fake.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildLightTheme(),
+          home: Scaffold(body: HubBotSettingsSheet(controller: controller)),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+
+      final oauthChip = find.byKey(
+        const ValueKey('hubbot-auth-provider-oauth-bearer'),
+      );
+      await tester.ensureVisible(oauthChip);
+      await tester.pump();
+      await tester.tap(oauthChip);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(
+        find.byKey(const ValueKey('hubbot-oauth-bearer-form')),
+        findsOneWidget,
+      );
+
+      await tester.enterText(
+        find.byKey(const ValueKey('hubbot-oauth-token-field')),
+        '  ya29.test-token  ',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('hubbot-oauth-refresh-url-field')),
+        'https://oauth.example.test/token',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('hubbot-oauth-base-url-field')),
+        'https://api.example.test/v1',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('hubbot-oauth-model-field')),
+        'gpt-5.2-oauth',
+      );
+      await tester.pump();
+
+      final saveBtn = find.byKey(const ValueKey('hubbot-save-btn'));
+      await tester.ensureVisible(saveBtn);
+      await tester.pump();
+      await tester.tap(saveBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+
+      expect(fake.configPuts, hasLength(1));
+      final put = fake.configPuts.single;
+      expect(put['system_prompt_extra'], isNotNull);
+      expect(put.containsKey('system_prompt'), isFalse);
+      expect(put['mode'], 'autonomous');
+      expect(put['provider'], 'oauth-bearer');
+      expect(put['auth_type'], 'subscription');
+      expect(put['oauth_token'], 'ya29.test-token');
+      expect(put['oauth_refresh_url'], 'https://oauth.example.test/token');
+      expect(put['base_url'], 'https://api.example.test/v1');
+      expect(put['model'], 'gpt-5.2-oauth');
       expect(tester.takeException(), isNull);
     });
   });

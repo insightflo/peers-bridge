@@ -1703,8 +1703,12 @@ class HubBotProviderSpec {
 
   factory HubBotProviderSpec.fromJson(Map<String, dynamic> json) {
     return HubBotProviderSpec(
-      id: _stringOrNull(json['id']) ?? '',
-      label: _stringOrNull(json['label']) ?? '',
+      id:
+          _stringOrNull(json['id']) ??
+          _stringOrNull(json['provider']) ??
+          _stringOrNull(json['name']) ??
+          '',
+      label: _stringOrNull(json['label']) ?? _stringOrNull(json['name']) ?? '',
       authType: _stringOrNull(json['auth_type']) ?? '',
       defaultModel: _stringOrNull(json['default_model']) ?? '',
       baseUrl: _stringOrNull(json['base_url']) ?? '',
@@ -1746,11 +1750,60 @@ class HubBotCliStatus {
       id: _stringOrNull(json['id']) ?? '',
       label: _stringOrNull(json['label']) ?? '',
       installed: json['installed'] == true,
-      authenticated: json['authenticated'] == true,
+      authenticated:
+          json['authenticated'] == true ||
+          json['logged_in'] == true ||
+          json['loggedIn'] == true ||
+          json['authorized'] == true,
       version: _stringOrNull(json['version']) ?? '',
       path: _stringOrNull(json['path']) ?? '',
       detail: _stringOrNull(json['detail']) ?? '',
     );
+  }
+
+  /// Parses either the canonical broker map shape
+  /// (`{"codex": {"installed": true, ...}}`) or a legacy list shape
+  /// (`[{"id": "codex", ...}]`).
+  static List<HubBotCliStatus> parseAll(dynamic raw) {
+    final out = <HubBotCliStatus>[];
+    if (raw is Map) {
+      for (final entry in raw.entries) {
+        final key = entry.key.toString().trim();
+        final value = entry.value;
+        if (value is Map) {
+          final parsed = HubBotCliStatus.fromJson(
+            Map<String, dynamic>.from(value),
+          );
+          out.add(
+            parsed.id.trim().isNotEmpty
+                ? parsed
+                : HubBotCliStatus(
+                    id: key,
+                    label: parsed.label,
+                    installed: parsed.installed,
+                    authenticated: parsed.authenticated,
+                    version: parsed.version,
+                    path: parsed.path,
+                    detail: parsed.detail,
+                  ),
+          );
+        } else if (value is bool) {
+          out.add(HubBotCliStatus(id: key, installed: value));
+        }
+      }
+      return List<HubBotCliStatus>.unmodifiable(out);
+    }
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          final parsed = HubBotCliStatus.fromJson(
+            Map<String, dynamic>.from(item),
+          );
+          if (parsed.id.trim().isNotEmpty) out.add(parsed);
+        }
+      }
+    }
+    return List<HubBotCliStatus>.unmodifiable(out);
   }
 }
 
@@ -1855,6 +1908,9 @@ class HubBotConfig {
     this.baseUrl = '',
     this.apiKeySet = false,
     this.apiKeyHint = '',
+    this.oauthTokenSet = false,
+    this.oauthTokenHint = '',
+    this.oauthRefreshUrl = '',
     this.confirmBeforeAction = true,
     this.autoWelcome = true,
     this.systemPrompt = '',
@@ -1875,6 +1931,9 @@ class HubBotConfig {
   final String baseUrl;
   final bool apiKeySet;
   final String apiKeyHint;
+  final bool oauthTokenSet;
+  final String oauthTokenHint;
+  final String oauthRefreshUrl;
   final bool confirmBeforeAction;
   final bool autoWelcome;
   final String systemPrompt;
@@ -1889,29 +1948,49 @@ class HubBotConfig {
   String get modeLabel => isAutonomous ? 'AI 자율' : '기본 모드';
 
   factory HubBotConfig.fromJson(Map<String, dynamic> json) {
-    final raw = json['config'] is Map<String, dynamic>
-        ? json['config'] as Map<String, dynamic>
-        : (json['hubbot'] is Map<String, dynamic>
-              ? json['hubbot'] as Map<String, dynamic>
-              : json);
-    final rawProviders = raw['providers'];
-    final providers = rawProviders is List
-        ? rawProviders
-              .whereType<Map<String, dynamic>>()
-              .map(HubBotProviderSpec.fromJson)
-              .toList(growable: false)
-        : const <HubBotProviderSpec>[];
-    final rawCli = raw['cli_status'] ?? raw['cli'];
-    final cliStatus = rawCli is List
-        ? rawCli
-              .whereType<Map<String, dynamic>>()
-              .map(HubBotCliStatus.fromJson)
-              .toList(growable: false)
-        : const <HubBotCliStatus>[];
-    final rawFlow = raw['auth_flow'] ?? raw['flow'];
+    final rawConfig = json['config'] ?? json['hubbot'];
+    final raw = rawConfig is Map
+        ? Map<String, dynamic>.from(rawConfig)
+        : json;
+
+    // Canonical broker GET /api/hubbot/config puts `providers` at the top
+    // level next to `config`; older payloads nested it inside the config.
+    final rawProviders = raw['providers'] ?? json['providers'];
+    final providers = <HubBotProviderSpec>[];
+    if (rawProviders is List) {
+      for (final item in rawProviders) {
+        if (item is Map) {
+          final parsed = HubBotProviderSpec.fromJson(
+            Map<String, dynamic>.from(item),
+          );
+          if (parsed.id.trim().isNotEmpty) providers.add(parsed);
+        } else if (item is String && item.trim().isNotEmpty) {
+          providers.add(HubBotProviderSpec(id: item.trim()));
+        }
+      }
+    }
+
+    // `subscription_clis` is a map keyed by provider id in the canonical
+    // response, but legacy hubs sent a `cli_status` list.
+    final rawCli =
+        json['subscription_clis'] ??
+        raw['subscription_clis'] ??
+        raw['cli_status'] ??
+        json['cli_status'];
+    final cliStatus = HubBotCliStatus.parseAll(rawCli);
+
+    final rawFlow =
+        json['active_auth_flow'] ??
+        raw['active_auth_flow'] ??
+        raw['auth_flow'] ??
+        json['auth_flow'] ??
+        raw['flow'] ??
+        json['flow'];
+
+    final mode = _stringOrNull(raw['mode']) ?? 'builtin_stage1';
     return HubBotConfig(
-      configured: raw['configured'] == true,
-      mode: _stringOrNull(raw['mode']) ?? 'builtin_stage1',
+      configured: raw['configured'] == true || mode == 'autonomous',
+      mode: mode,
       provider: _stringOrNull(raw['provider']) ?? '',
       authType: _stringOrNull(raw['auth_type']) ?? 'none',
       model: _stringOrNull(raw['model']) ?? '',
@@ -1921,17 +2000,25 @@ class HubBotConfig {
           _stringOrNull(raw['api_key_hint']) ??
           _stringOrNull(raw['api_key_masked']) ??
           '',
+      oauthTokenSet:
+          raw['has_oauth_token'] == true || raw['oauth_token_set'] == true,
+      oauthTokenHint:
+          _stringOrNull(raw['oauth_token_hint']) ??
+          _stringOrNull(raw['oauth_token_masked']) ??
+          '',
+      oauthRefreshUrl: _stringOrNull(raw['oauth_refresh_url']) ?? '',
       confirmBeforeAction: raw['confirm_before_action'] != false,
       autoWelcome: raw['auto_welcome'] != false,
       systemPrompt:
+          _stringOrNull(raw['system_prompt_extra']) ??
           _stringOrNull(raw['system_prompt']) ??
           _stringOrNull(raw['system_instruction']) ??
           '',
       updateMode: _stringOrNull(raw['update_mode']) ?? '',
-      providers: providers,
+      providers: List<HubBotProviderSpec>.unmodifiable(providers),
       cliStatus: cliStatus,
-      authFlow: rawFlow is Map<String, dynamic>
-          ? HubBotAuthFlow.fromJson(rawFlow)
+      authFlow: rawFlow is Map
+          ? HubBotAuthFlow.fromJson(Map<String, dynamic>.from(rawFlow))
           : null,
       updatedAt: _stringOrNull(raw['updated_at']) ?? '',
     );
