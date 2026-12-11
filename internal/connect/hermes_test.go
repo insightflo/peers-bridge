@@ -1036,3 +1036,527 @@ func TestDynamicHermesHostReconcileFailsClosedOnListPeersError(t *testing.T) {
 		t.Fatalf("child register calls = %d, want 0", count)
 	}
 }
+
+func TestHermesClientDirectAndEmptyRoomsShareLegacyBotChat(t *testing.T) {
+	var mu sync.Mutex
+	getCount := 0
+	postCount := 0
+	var sawTitles []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/p/coder/api/sessions":
+			getCount++
+			sawTitles = append(sawTitles, r.URL.Query().Get("title"))
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprint(w, `{"sessions":[{"id":"bot-coder","title":"Bot Chat"}]}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/p/coder/api/sessions":
+			postCount++
+			http.Error(w, "unexpected create", http.StatusInternalServerError)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	client := NewHermesClient(ts.URL, "", HermesProfile{Name: "coder"})
+	ctx := context.Background()
+
+	id1, err := client.EnsureBotChatForRoom(ctx, "coder", "direct:human")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id2, err := client.EnsureBotChatForRoom(ctx, "coder", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id3, err := client.EnsureBotChatForRoom(ctx, "coder", "  direct:ceo  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id4, err := client.EnsureBotChat(ctx, "coder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id1 != "bot-coder" || id2 != "bot-coder" || id3 != "bot-coder" || id4 != "bot-coder" {
+		t.Fatalf("session IDs mismatch: %q %q %q %q", id1, id2, id3, id4)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if getCount != 1 || postCount != 0 {
+		t.Fatalf("session calls = GET:%d POST:%d, want GET:1 POST:0", getCount, postCount)
+	}
+	if len(sawTitles) != 1 || sawTitles[0] != "Bot Chat" {
+		t.Fatalf("GET title query = %#v, want [\"Bot Chat\"]", sawTitles)
+	}
+}
+
+func TestHermesClientPerRoomSessionsAndRunTurnRouting(t *testing.T) {
+	var mu sync.Mutex
+	sessions := []map[string]any{
+		{"id": "sess-legacy", "title": "Bot Chat"},
+		{"id": "sess-alpha-extra", "title": "Bot Chat [grp:alpha-extra]"},
+		{"id": "sess-existing-task", "title": "Bot Chat [task:3]"},
+	}
+	createdTitles := map[string]map[string]any{}
+	runSessionsByInput := map[string]string{}
+	nextID := 0
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/p/coder/api/sessions":
+			// Return all sessions regardless of title query to verify exact client-side title matching.
+			_ = json.NewEncoder(w).Encode(map[string]any{"sessions": sessions})
+		case r.Method == http.MethodPost && r.URL.Path == "/p/coder/api/sessions":
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode create session: %v", err)
+			}
+			title, _ := body["title"].(string)
+			nextID++
+			id := fmt.Sprintf("sess-created-%d", nextID)
+			createdTitles[title] = body
+			sessions = append(sessions, map[string]any{"id": id, "title": title})
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "title": title})
+		case r.Method == http.MethodPost && r.URL.Path == "/p/coder/v1/runs":
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode run: %v", err)
+			}
+			input, _ := body["input"].(string)
+			sid, _ := body["session_id"].(string)
+			runSessionsByInput[input] = sid
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "run-" + input, "status": "completed", "output": "ok:" + sid})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	client := NewHermesClient(ts.URL, "", HermesProfile{Name: "coder"})
+	ctx := context.Background()
+
+	cases := []struct {
+		roomID string
+		input  string
+	}{
+		{roomID: "direct:human", input: "msg-dm"},
+		{roomID: "grp:alpha", input: "msg-alpha"},
+		{roomID: "task:3", input: "msg-task3"},
+		{roomID: "peer:a:b", input: "msg-peer"},
+	}
+	for _, tc := range cases {
+		res, err := client.RunTurn(ctx, HermesTurnRequest{
+			Profile: "coder",
+			RoomID:  tc.roomID,
+			Input:   tc.input,
+		}, nil)
+		if err != nil {
+			t.Fatalf("RunTurn(%s) error: %v", tc.roomID, err)
+		}
+		if res.Status != "completed" {
+			t.Fatalf("RunTurn(%s) status = %q", tc.roomID, res.Status)
+		}
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if runSessionsByInput["msg-dm"] != "sess-legacy" {
+		t.Fatalf("direct room session = %q, want sess-legacy", runSessionsByInput["msg-dm"])
+	}
+	if runSessionsByInput["msg-task3"] != "sess-existing-task" {
+		t.Fatalf("existing task:3 session = %q, want sess-existing-task", runSessionsByInput["msg-task3"])
+	}
+	alphaID := runSessionsByInput["msg-alpha"]
+	peerID := runSessionsByInput["msg-peer"]
+	if alphaID == "" || alphaID == "sess-legacy" || alphaID == "sess-alpha-extra" {
+		t.Fatalf("grp:alpha got wrong session ID %q", alphaID)
+	}
+	if peerID == "" || peerID == alphaID || peerID == "sess-legacy" || peerID == "sess-existing-task" {
+		t.Fatalf("peer:a:b got non-distinct session ID %q (alpha=%q)", peerID, alphaID)
+	}
+	if body, ok := createdTitles["Bot Chat [grp:alpha]"]; !ok || body["source"] != "bot_peer_dm" {
+		t.Fatalf("grp:alpha create payload mismatch: %#v", createdTitles)
+	}
+	if body, ok := createdTitles["Bot Chat [peer:a:b]"]; !ok || body["source"] != "bot_peer_dm" {
+		t.Fatalf("peer:a:b create payload mismatch: %#v", createdTitles)
+	}
+	if _, created := createdTitles["Bot Chat [task:3]"]; created {
+		t.Fatalf("task:3 should have reused existing session, not created a new one")
+	}
+}
+
+func TestHermesClientRoomSessionsPersistReloadAndSkipPhantomOnPostFailure(t *testing.T) {
+	var mu sync.Mutex
+	getCount := 0
+	postCount := 0
+	failNextPost := true
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/p/coder/api/sessions":
+			getCount++
+			_ = json.NewEncoder(w).Encode(map[string]any{"sessions": []any{}})
+		case r.Method == http.MethodPost && r.URL.Path == "/p/coder/api/sessions":
+			postCount++
+			if failNextPost {
+				failNextPost = false
+				http.Error(w, "temporary backend failure", http.StatusInternalServerError)
+				return
+			}
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			title, _ := body["title"].(string)
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "persisted-" + title, "title": title})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	stateDir := t.TempDir()
+	ctx := context.Background()
+
+	client1 := NewHermesClient(ts.URL, "", HermesProfile{Name: "coder"})
+	client1.StateDir = stateDir
+
+	// First attempt fails on POST: must NOT cache a phantom ID or write a stale session file.
+	if _, err := client1.EnsureBotChatForRoom(ctx, "coder", "grp:alpha"); err == nil {
+		t.Fatal("expected error on failed POST /api/sessions")
+	}
+	storePath := filepath.Join(stateDir, "hermes-sessions.json")
+	if _, err := os.Stat(storePath); !os.IsNotExist(err) {
+		t.Fatalf("hermes-sessions.json should not exist after POST failure, stat err = %v", err)
+	}
+
+	// Retry succeeds and persists with 0600 permissions.
+	alphaID, err := client1.EnsureBotChatForRoom(ctx, "coder", "grp:alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alphaID != "persisted-Bot Chat [grp:alpha]" {
+		t.Fatalf("alphaID = %q", alphaID)
+	}
+	taskID, err := client1.EnsureBotChatForRoom(ctx, "coder", "task:3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if taskID != "persisted-Bot Chat [task:3]" {
+		t.Fatalf("taskID = %q", taskID)
+	}
+
+	st, err := os.Stat(storePath)
+	if err != nil {
+		t.Fatalf("hermes-sessions.json missing: %v", err)
+	}
+	if st.Mode().Perm() != 0600 {
+		t.Fatalf("hermes-sessions.json mode = %o, want 0600", st.Mode().Perm())
+	}
+
+	mu.Lock()
+	getsBeforeReload := getCount
+	postsBeforeReload := postCount
+	mu.Unlock()
+
+	// Brand-new client pointing at the same StateDir must reload both rooms with zero network calls.
+	client2 := NewHermesClient(ts.URL, "", HermesProfile{Name: "coder"})
+	client2.SetStateDir(stateDir)
+	reloadedAlpha, err := client2.EnsureBotChatForRoom(ctx, "coder", "grp:alpha")
+	if err != nil || reloadedAlpha != alphaID {
+		t.Fatalf("reloaded grp:alpha = %q, %v (want %q)", reloadedAlpha, err, alphaID)
+	}
+	reloadedTask, err := client2.EnsureBotChatForRoom(ctx, "coder", "task:3")
+	if err != nil || reloadedTask != taskID {
+		t.Fatalf("reloaded task:3 = %q, %v (want %q)", reloadedTask, err, taskID)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if getCount != getsBeforeReload || postCount != postsBeforeReload {
+		t.Fatalf("reloaded client made unexpected HTTP calls: GET %d->%d, POST %d->%d", getsBeforeReload, getCount, postsBeforeReload, postCount)
+	}
+}
+
+func TestHermesClient404RecoveryScopedToFailingRoomOnly(t *testing.T) {
+	var mu sync.Mutex
+	activeSessions := map[string]string{
+		"Bot Chat [grp:alpha]": "sess-alpha-1",
+		"Bot Chat [task:3]":    "sess-task3-1",
+	}
+	getByTitle := map[string]int{}
+	postByTitle := map[string]int{}
+	task3Deleted := false
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/p/coder/api/sessions":
+			title := r.URL.Query().Get("title")
+			getByTitle[title]++
+			list := []map[string]any{}
+			for stitle, sid := range activeSessions {
+				list = append(list, map[string]any{"id": sid, "title": stitle})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"sessions": list})
+		case r.Method == http.MethodPost && r.URL.Path == "/p/coder/api/sessions":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			title, _ := body["title"].(string)
+			postByTitle[title]++
+			newID := "sess-recreated-" + title
+			activeSessions[title] = newID
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": newID, "title": title})
+		case r.Method == http.MethodPost && r.URL.Path == "/p/coder/v1/runs":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			sid, _ := body["session_id"].(string)
+			if task3Deleted && sid == "sess-task3-1" {
+				http.NotFound(w, r)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "run-ok", "status": "completed", "output": "ok:" + sid})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	stateDir := t.TempDir()
+	client := NewHermesClient(ts.URL, "", HermesProfile{Name: "coder"})
+	client.StateDir = stateDir
+	ctx := context.Background()
+
+	// Warm both rooms into cache & disk.
+	if _, err := client.RunTurn(ctx, HermesTurnRequest{Profile: "coder", RoomID: "grp:alpha", Input: "a1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.RunTurn(ctx, HermesTurnRequest{Profile: "coder", RoomID: "task:3", Input: "t1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate Hermes server deleting ONLY task:3's session.
+	mu.Lock()
+	task3Deleted = true
+	delete(activeSessions, "Bot Chat [task:3]")
+	mu.Unlock()
+
+	res, err := client.RunTurn(ctx, HermesTurnRequest{Profile: "coder", RoomID: "task:3", Input: "t2"}, nil)
+	if err != nil {
+		t.Fatalf("task:3 404 recovery failed: %v", err)
+	}
+	wantNewTask3 := "sess-recreated-Bot Chat [task:3]"
+	if res.Output != "ok:"+wantNewTask3 {
+		t.Fatalf("task:3 recovery output = %q, want ok:%s", res.Output, wantNewTask3)
+	}
+
+	// Subsequent grp:alpha turn must still hit cache with its original session ID and ZERO extra GET/POST.
+	resAlpha, err := client.RunTurn(ctx, HermesTurnRequest{Profile: "coder", RoomID: "grp:alpha", Input: "a2"}, nil)
+	if err != nil {
+		t.Fatalf("grp:alpha turn after task:3 404 failed: %v", err)
+	}
+	if resAlpha.Output != "ok:sess-alpha-1" {
+		t.Fatalf("grp:alpha output = %q, want ok:sess-alpha-1", resAlpha.Output)
+	}
+
+	mu.Lock()
+	if getByTitle["Bot Chat [grp:alpha]"] != 1 || postByTitle["Bot Chat [grp:alpha]"] != 0 {
+		t.Fatalf("grp:alpha was unexpectedly re-resolved: GET=%d POST=%d", getByTitle["Bot Chat [grp:alpha]"], postByTitle["Bot Chat [grp:alpha]"])
+	}
+	if postByTitle["Bot Chat [task:3]"] != 1 {
+		t.Fatalf("task:3 create count = %d, want 1", postByTitle["Bot Chat [task:3]"])
+	}
+	mu.Unlock()
+
+	// Verify persisted disk store kept grp:alpha untouched and updated task:3.
+	store := loadHermesSessionStore(filepath.Join(stateDir, "hermes-sessions.json"))
+	if store.Sessions["coder"]["grp:alpha"] != "sess-alpha-1" {
+		t.Fatalf("persisted grp:alpha = %q, want sess-alpha-1", store.Sessions["coder"]["grp:alpha"])
+	}
+	if store.Sessions["coder"]["task:3"] != wantNewTask3 {
+		t.Fatalf("persisted task:3 = %q, want %q", store.Sessions["coder"]["task:3"], wantNewTask3)
+	}
+}
+
+func TestHermesClientPerRoomConcurrentIsolationAndPerKeyLocking(t *testing.T) {
+	// Barrier proves two distinct rooms perform GET /api/sessions concurrently (no global lock across network I/O).
+	var barrierMu sync.Mutex
+	inFlight := 0
+	bothArrived := make(chan struct{})
+	var barrierOnce sync.Once
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/p/coder/api/sessions":
+			title := r.URL.Query().Get("title")
+			if title == "Bot Chat [grp:parallel-1]" || title == "Bot Chat [grp:parallel-2]" {
+				barrierMu.Lock()
+				inFlight++
+				if inFlight >= 2 {
+					barrierOnce.Do(func() { close(bothArrived) })
+				}
+				barrierMu.Unlock()
+				<-bothArrived
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"sessions": []any{}})
+		case r.Method == http.MethodPost && r.URL.Path == "/p/coder/api/sessions":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			title, _ := body["title"].(string)
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "id-" + title, "title": title})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	stateDir := t.TempDir()
+	client := NewHermesClient(ts.URL, "", HermesProfile{Name: "coder"})
+	client.StateDir = stateDir
+	ctx := context.Background()
+
+	// 1. Prove two distinct rooms run concurrently without deadlocking on a global lock.
+	var parallelWG sync.WaitGroup
+	errs := make(chan error, 2)
+	for _, room := range []string{"grp:parallel-1", "grp:parallel-2"} {
+		parallelWG.Add(1)
+		go func(roomID string) {
+			defer parallelWG.Done()
+			id, err := client.EnsureBotChatForRoom(ctx, "coder", roomID)
+			if err != nil {
+				errs <- err
+				return
+			}
+			want := "id-Bot Chat [" + roomID + "]"
+			if id != want {
+				errs <- fmt.Errorf("room %s got %q, want %q", roomID, id, want)
+			}
+		}(room)
+	}
+	parallelWG.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+
+	// 2. Hammer many rooms concurrently with ensure + invalidate under -race.
+	var wg sync.WaitGroup
+	for i := 0; i < 12; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			room := fmt.Sprintf("grp:race-%d", idx%4)
+			for j := 0; j < 5; j++ {
+				if j%2 == 1 {
+					client.invalidateBotChat("coder", room)
+				}
+				id, err := client.EnsureBotChatForRoom(ctx, "coder", room)
+				if err != nil {
+					t.Errorf("concurrent ensure %s: %v", room, err)
+					return
+				}
+				want := "id-Bot Chat [" + room + "]"
+				if id != want {
+					t.Errorf("concurrent ensure %s = %q, want %q", room, id, want)
+					return
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	// Verify the persisted file contains clean entries for the parallel rooms and is valid JSON.
+	store := loadHermesSessionStore(filepath.Join(stateDir, "hermes-sessions.json"))
+	if store.Sessions["coder"]["grp:parallel-1"] != "id-Bot Chat [grp:parallel-1]" ||
+		store.Sessions["coder"]["grp:parallel-2"] != "id-Bot Chat [grp:parallel-2]" {
+		t.Fatalf("persisted parallel room entries missing/corrupted: %#v", store.Sessions["coder"])
+	}
+}
+
+func TestHermesHostAndAgentLazyStateDirWiringAndRoomIsolation(t *testing.T) {
+	var mu sync.Mutex
+	runSessionsByRoom := map[string]string{}
+	sessions := map[string]string{
+		"Bot Chat":            "sess-dm",
+		"Bot Chat [grp:room]": "sess-grp-room",
+		"Bot Chat [task:9]":   "sess-task-9",
+	}
+
+	hubSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/register" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "peer-single"})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+	}))
+	defer hubSrv.Close()
+
+	hermesSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/api/sessions"):
+			list := []map[string]any{}
+			for title, sid := range sessions {
+				list = append(list, map[string]any{"id": sid, "title": title})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"sessions": list})
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/v1/runs"):
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			sid, _ := body["session_id"].(string)
+			input, _ := body["input"].(string)
+			if strings.Contains(input, "host-grp") {
+				runSessionsByRoom["host-grp"] = sid
+			} else if strings.Contains(input, "agent-task") {
+				runSessionsByRoom["agent-task"] = sid
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "run-1", "status": "completed", "output": "done"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer hermesSrv.Close()
+
+	// 1. DynamicHermesHost lazily wires Client.StateDir from Hub.StateDir and passes m.RoomID.
+	hostHC := newTestHubClient(t, hubSrv.URL)
+	hostClient := NewHermesClient(hermesSrv.URL, "", HermesProfile{Name: "coder"})
+	host := NewDynamicHermesHost(hostHC, hostClient, "Hermes", HermesProfile{Name: "coder"})
+	host.updateServed([]hub.ServedPeer{{ID: "child-coder", AgentID: "hermes:coder", Alias: "Hermes-coder"}})
+	host.processQueuedMessage(context.Background(), hermesQueuedMessage{
+		message:   hub.Message{ID: 101, FromID: "human", ToID: "child-coder", RoomID: "grp:room", Text: "host-grp"},
+		profile:   "coder",
+		responder: "child-coder",
+	})
+
+	hostStore := loadHermesSessionStore(filepath.Join(hostHC.StateDir, "hermes-sessions.json"))
+	if hostStore.Sessions["coder"]["grp:room"] != "sess-grp-room" {
+		t.Fatalf("host lazy StateDir persistence mismatch: %#v", hostStore.Sessions)
+	}
+
+	// 2. HermesAgent lazily wires Client.StateDir from Hub.StateDir and passes m.RoomID.
+	agentHC := newTestHubClient(t, hubSrv.URL)
+	agentClient := NewHermesClient(hermesSrv.URL, "", HermesProfile{Name: "default"})
+	agent := &HermesAgent{Hub: agentHC, Client: agentClient, Profile: "default", Alias: "Hermes"}
+	if err := agent.HandleMessages(context.Background(), []hub.Message{
+		{ID: 102, FromID: "human", ToID: "peer-single", RoomID: "task:9", Text: "agent-task"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	agentStore := loadHermesSessionStore(filepath.Join(agentHC.StateDir, "hermes-sessions.json"))
+	if agentStore.Sessions["default"]["task:9"] != "sess-task-9" {
+		t.Fatalf("agent lazy StateDir persistence mismatch: %#v", agentStore.Sessions)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if runSessionsByRoom["host-grp"] != "sess-grp-room" || runSessionsByRoom["agent-task"] != "sess-task-9" {
+		t.Fatalf("routed run session IDs mismatch: %#v", runSessionsByRoom)
+	}
+}
