@@ -12,9 +12,12 @@ import 'theme/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await NotificationService.instance.init();
+  // Notification setup is plugin work that does not gate the first frame.
+  unawaited(NotificationService.instance.init().catchError((_) {}));
   final controller = HubController(defaultLanguage: AppLanguage.system);
-  await controller.init();
+  // Local prefs load only; the hub snapshot fetch continues in the background
+  // so the native splash is released as soon as the first frame is ready.
+  await controller.init(waitForConnect: false);
   runApp(PeersBridgeApp(controller: controller));
 }
 
