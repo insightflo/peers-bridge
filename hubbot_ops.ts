@@ -16,6 +16,7 @@ import {
   HUBBOT_ROOM_ID,
   type HubBotPeerView,
   type HubBotTaskInfo,
+  type HubBotDefaultGuideline,
 } from "./hubbot_engine";
 
 // ---------------------------------------------------------------------------
@@ -711,6 +712,41 @@ export class HubBotOps {
 
   activeMemoriesBlock(): string {
     return formatActiveSharedMemoriesBlock(this.listMemories(true));
+  }
+
+  /**
+   * Idempotently seeds the built-in public operating guidelines as shared
+   * canon memories. Existing titles (case-insensitive, trimmed) are skipped.
+   */
+  seedDefaultGuidelines(
+    guidelines: readonly HubBotDefaultGuideline[],
+  ): { created: SharedMemoryCard[]; skipped: number; memories: SharedMemoryCard[] } {
+    const existingTitles = new Set(
+      this.listMemories(false).map((memory) => memory.title.trim().toLowerCase()).filter(Boolean),
+    );
+    const created: SharedMemoryCard[] = [];
+    let skipped = 0;
+    for (const guideline of guidelines) {
+      const key = guideline.title.trim().toLowerCase();
+      if (!key || existingTitles.has(key)) {
+        skipped += 1;
+        continue;
+      }
+      const memory = this.createMemory({
+        title: guideline.title,
+        rule: guideline.rule,
+        scope: "global",
+        tags: [...guideline.tags],
+        source_bot: "hubbot-default",
+        active: true,
+        kind: "canon",
+        evidence: "Built-in default hub operating guideline",
+        verified: true,
+      });
+      existingTitles.add(key);
+      created.push(memory);
+    }
+    return { created, skipped, memories: this.listMemories(false) };
   }
 
   injectIntoText(text: string): string {

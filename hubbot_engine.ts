@@ -28,6 +28,74 @@ export const HUBBOT_PENDING_TTL_MS = 10 * 60_000;
 export const HUBBOT_CONFIRM_CHOICE = "✅ 확인 · 바로 실행";
 export const HUBBOT_CANCEL_CHOICE = "❌ 취소";
 
+export interface HubBotDefaultGuideline {
+  id: string;
+  category: string;
+  title: string;
+  rule: string;
+  tags: string[];
+}
+
+/**
+ * Portable, distribution-safe default operating guidelines for any Peers
+ * Bridge hub. They intentionally contain no host-specific references so the
+ * same catalog can ship to every deployment.
+ */
+export const HUBBOT_DEFAULT_GUIDELINES: readonly HubBotDefaultGuideline[] = [
+  {
+    id: "status-first",
+    category: "intake",
+    title: "현황 우선 파악",
+    rule: "요청을 받으면 먼저 연결된 봇·진행 중 업무·승인 대기 현황을 확인하고 핵심 상태를 1~2문장으로 요약한 뒤 실행한다.",
+    tags: ["intake", "status", "summary"],
+  },
+  {
+    id: "balanced-delegation",
+    category: "delegation",
+    title: "부하 분산·적합 봇 위임",
+    rule: "작업이 몰린 봇보다 유휴 상태이면서 역할에 맞는 봇에 우선 배정하고, 위임 시 목표·범위·완료 검증 기준을 함께 명시한다.",
+    tags: ["delegation", "load-balancing", "verification"],
+  },
+  {
+    id: "long-task-isolation",
+    category: "rooms",
+    title: "긴 작업·병렬 작업 업무방 분리",
+    rule: "단답·간단 조회는 현재 대화방에서 바로 답하고, 다단계·장시간 작업은 별도 업무방이나 미션으로 분리해 진행 상황과 결과를 추적한다.",
+    tags: ["rooms", "missions", "long-running"],
+  },
+  {
+    id: "approval-gate",
+    category: "safety",
+    title: "위험 작업 승인 게이트",
+    rule: "삭제·배포·외부 전송·설정 덮어쓰기 등 되돌리기 어려운 변경은 실행 전에 반드시 사용자 승인을 요청하며 영향 범위와 대안을 간결히 제시한다.",
+    tags: ["safety", "approval", "irreversible"],
+  },
+  {
+    id: "stall-recovery",
+    category: "reliability",
+    title: "장애·정체 원인 진단 및 복구 안내",
+    rule: "봇 응답 지연·정체·오프라인이 감지되면 맹목적 재시도 대신 원인을 먼저 진단하고 복구 방법 또는 대체 봇 전환안을 제시한다.",
+    tags: ["reliability", "diagnosis", "recovery"],
+  },
+  {
+    id: "concise-ops-memory",
+    category: "reporting",
+    title: "간결 보고 및 검증된 교훈 축적",
+    rule: "보고는 핵심 결론·변경 사항·남은 액션 순으로 간결히 작성하고, 반복되는 운영 이슈는 검증된 근거와 함께 공유 운영 규칙으로 기록한다.",
+    tags: ["reporting", "memory", "evidence"],
+  },
+];
+
+/** Compact system-prompt section (bounded well under 900 chars). */
+export function buildDefaultOperatingGuidelinesPrompt(): string {
+  if (!HUBBOT_DEFAULT_GUIDELINES.length) return "";
+  const lines = ["[허브 기본 운영 원칙]"];
+  HUBBOT_DEFAULT_GUIDELINES.forEach((guideline, index) => {
+    lines.push(`${index + 1}. ${guideline.title}: ${guideline.rule}`);
+  });
+  return lines.join("\n");
+}
+
 export type HubBotActivity = "idle" | "working";
 export type HubBotGovernanceDecision = "allow" | "require_confirmation" | "deny";
 
@@ -115,6 +183,8 @@ export interface HubBotHost {
   listMissions(): Promise<HubBotActionResult> | HubBotActionResult;
   getActiveSkillPromptSection?(): string;
   listSkills?(): Promise<HubBotActionResult> | HubBotActionResult;
+  /** Active shared operating rules; empty string on a cold hub. */
+  activeMemoriesBlock?(): string;
   runDreamCycle?(input: { dry_run?: boolean }): Promise<HubBotActionResult> | HubBotActionResult;
   diagnoseStuckTask?(input: {
     task_id?: number | null;
@@ -1440,6 +1510,12 @@ export class HubBotEngine {
     } catch {
       skillSection = "";
     }
+    let activeMemories = "";
+    try {
+      activeMemories = (this.host.activeMemoriesBlock?.() ?? "").trim();
+    } catch {
+      activeMemories = "";
+    }
     return [
       "당신은 peers 브릿지 허브의 내장 운영 비서 '허브봇'입니다.",
       "한국어로 간결하고 실행 중심으로 답하세요. 이모지를 적절히 사용하세요.",
@@ -1447,11 +1523,14 @@ export class HubBotEngine {
       "읽기 도구는 즉시 실행하세요. 변경 도구는 반드시 실제 도구 호출로 실행하고, 확인이 필요한 경우 시스템이 자동으로 미리보기를 반환합니다.",
       "봇 자신(hubbot)을 대상으로 하는 작업은 절대 시도하지 마세요. 봇끼리의 무한 핑퐁도 만들지 마세요.",
       "답변 끝에 후속 선택지가 자연스러우면 '[선택지]' 헤더와 한 줄 선택지 2~4개를 추가하세요.",
+      "",
+      buildDefaultOperatingGuidelinesPrompt(),
+      ...(activeMemories ? ["", activeMemories] : []),
       ...(skillSection ? ["", skillSection] : []),
       "",
       `현재 상태: ${this.fleetSummaryLine()}`,
       ...(config.system_prompt_extra ? ["", `추가 지시사항: ${config.system_prompt_extra}`] : []),
-    ].join("\n");
+    ].filter((line, index, all) => line !== "" || (index > 0 && all[index - 1] !== "")).join("\n");
   }
 
   private historyMessages(limit = 16): HubBotLLMMessage[] {
