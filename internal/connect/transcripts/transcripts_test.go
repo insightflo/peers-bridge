@@ -1091,3 +1091,160 @@ func TestTrackerPollSafeReResolveOnMissingOrEmptyPinnedFile(t *testing.T) {
 		t.Fatalf("removed pinned file must not attach to unrelated file: %+v", stMismatch)
 	}
 }
+
+// Production reproduction: a complete non-tool reply must not be overwritten by
+// a later background SYSTEM_MESSAGE notification that arrives before the settle
+// poll finishes. The cursor must advance only past the delivered reply.
+func TestAgyAnchoredReplySurvivesSystemMessageOverwrite(t *testing.T) {
+	home := t.TempDir()
+	cid := "conv-reply-anchor-sysmsg"
+	tx := filepath.Join(home, ".gemini", "antigravity-cli", "brain", cid, ".system_generated", "logs", "transcript.jsonl")
+	marker := "[peers-bridge · CEO] 궁금한 게 있는데 완전히 다른 방식인가요?"
+
+	writeJSONL(t, tx, []map[string]any{
+		{"step_index": 1, "type": "USER_INPUT", "content": "<USER_REQUEST>\n" + marker + "\n</USER_REQUEST>"},
+	})
+	tracker := &Tracker{HomeDir: home}
+	cur := tracker.SnapshotCursor("agy", "", cid)
+	if cur.LineCount != 1 {
+		t.Fatalf("unexpected initial cursor: %+v", cur)
+	}
+
+	appendJSONL(t, tx, []map[string]any{
+		{"step_index": 2, "type": "PLANNER_RESPONSE", "content": "네, 완전히 다른 방식입니다."},
+		{"step_index": 3, "type": "SYSTEM_MESSAGE", "content": "<SYSTEM_MESSAGE>background task finished</SYSTEM_MESSAGE>"},
+		{"step_index": 4, "type": "PLANNER_RESPONSE", "content": "모바일 전체 테스트에서 실패가 있어 재실행 중입니다."},
+	})
+
+	st := tracker.Poll(cur, marker)
+	if !st.Found {
+		t.Fatalf("transcript should be found: %+v", st)
+	}
+	if st.IsWorking {
+		t.Fatalf("anchored reply must report IsWorking=false: %+v", st)
+	}
+	if st.FinalReply != "네, 완전히 다른 방식입니다." {
+		t.Fatalf("FinalReply = %q, want anchored reply", st.FinalReply)
+	}
+	if st.FinalEventID != "agy:2" {
+		t.Fatalf("FinalEventID = %q, want agy:2", st.FinalEventID)
+	}
+	if st.NextCursor.LineCount != 2 {
+		t.Fatalf("NextCursor.LineCount = %d, want 2 (reply line + 1)", st.NextCursor.LineCount)
+	}
+	if st.NextCursor.LineCount >= 4 {
+		t.Fatalf("cursor must not jump to EOF and swallow later events: %+v", st.NextCursor)
+	}
+	if st.NextCursor.MessageCount != 2 {
+		t.Fatalf("NextCursor.MessageCount = %d, want 2", st.NextCursor.MessageCount)
+	}
+	if st.NextCursor.LastEventID != "agy:2" {
+		t.Fatalf("NextCursor.LastEventID = %q, want agy:2", st.NextCursor.LastEventID)
+	}
+}
+
+// Same production reproduction, but the background boundary is recorded as an
+// automated USER_INPUT carrying <SYSTEM_MESSAGE> / <hc>.
+func TestAgyAnchoredReplySurvivesAutomatedUserInputOverwrite(t *testing.T) {
+	home := t.TempDir()
+	cid := "conv-reply-anchor-userinput"
+	tx := filepath.Join(home, ".gemini", "antigravity-cli", "brain", cid, ".system_generated", "logs", "transcript.jsonl")
+	marker := "[peers-bridge · CEO] 궁금한 게 있는데 완전히 다른 방식인가요?"
+
+	writeJSONL(t, tx, []map[string]any{
+		{"step_index": 1, "type": "USER_INPUT", "content": "<USER_REQUEST>\n" + marker + "\n</USER_REQUEST>"},
+	})
+	tracker := &Tracker{HomeDir: home}
+	cur := tracker.SnapshotCursor("agy", "", cid)
+
+	appendJSONL(t, tx, []map[string]any{
+		{"step_index": 2, "type": "PLANNER_RESPONSE", "content": "네, 완전히 다른 방식입니다."},
+		{"step_index": 3, "type": "USER_INPUT", "content": "<USER_REQUEST>\n<SYSTEM_MESSAGE>background task finished</SYSTEM_MESSAGE>\n<hc>ping</hc>\n</USER_REQUEST>"},
+		{"step_index": 4, "type": "PLANNER_RESPONSE", "content": "재실행 중입니다."},
+	})
+
+	st := tracker.Poll(cur, marker)
+	if st.IsWorking {
+		t.Fatalf("anchored reply must report IsWorking=false: %+v", st)
+	}
+	if st.FinalReply != "네, 완전히 다른 방식입니다." {
+		t.Fatalf("FinalReply = %q, want anchored reply", st.FinalReply)
+	}
+	if st.FinalEventID != "agy:2" {
+		t.Fatalf("FinalEventID = %q, want agy:2", st.FinalEventID)
+	}
+	if st.NextCursor.LineCount != 2 {
+		t.Fatalf("NextCursor.LineCount = %d, want 2 (reply line + 1)", st.NextCursor.LineCount)
+	}
+	if st.SawLocalUserInput || st.LocalUserInput {
+		t.Fatalf("automated USER_INPUT must not disarm local privacy guard: %+v", st)
+	}
+}
+
+// A background notification that arrives BEFORE any completed reply belongs to
+// the active turn: keep waiting for the eventual final answer.
+func TestAgyBackgroundSystemMessageBeforeReplyStillAwaitsFinal(t *testing.T) {
+	home := t.TempDir()
+	cid := "conv-anchor-tool-turn"
+	tx := filepath.Join(home, ".gemini", "antigravity-cli", "brain", cid, ".system_generated", "logs", "transcript.jsonl")
+	marker := "[peers-bridge · CEO] 전체 테스트 실행해줘"
+
+	writeJSONL(t, tx, []map[string]any{
+		{"step_index": 1, "type": "USER_INPUT", "content": "<USER_REQUEST>\n" + marker + "\n</USER_REQUEST>"},
+	})
+	tracker := &Tracker{HomeDir: home}
+	cur := tracker.SnapshotCursor("agy", "", cid)
+
+	appendJSONL(t, tx, []map[string]any{
+		{
+			"step_index": 2,
+			"type":       "PLANNER_RESPONSE",
+			"tool_calls": []any{
+				map[string]any{"name": "run_command", "arguments": map[string]any{"CommandLine": "go test ./..."}},
+			},
+		},
+		{"step_index": 3, "type": "TOOL_RESULT", "content": "PASS"},
+		{"step_index": 4, "type": "SYSTEM_MESSAGE", "content": "<SYSTEM_MESSAGE>background task finished</SYSTEM_MESSAGE>"},
+		{"step_index": 5, "type": "PLANNER_RESPONSE", "content": "작업 완료했습니다."},
+	})
+
+	st := tracker.Poll(cur, marker)
+	if !st.Found || st.IsWorking {
+		t.Fatalf("expected completed turn, got %+v", st)
+	}
+	if st.FinalReply != "작업 완료했습니다." {
+		t.Fatalf("FinalReply = %q, want final tool-turn answer", st.FinalReply)
+	}
+	if st.FinalEventID != "agy:5" {
+		t.Fatalf("FinalEventID = %q, want agy:5", st.FinalEventID)
+	}
+}
+
+// A real local follow-up after a completed reply must keep the privacy guard:
+// LocalUserInput stays sticky and no reply leaks.
+func TestAgyLocalFollowupAfterReplyNotAnchored(t *testing.T) {
+	home := t.TempDir()
+	cid := "conv-anchor-local-followup"
+	tx := filepath.Join(home, ".gemini", "antigravity-cli", "brain", cid, ".system_generated", "logs", "transcript.jsonl")
+	marker := "[peers-bridge · CEO] 첫 질문"
+
+	writeJSONL(t, tx, []map[string]any{
+		{"step_index": 1, "type": "USER_INPUT", "content": "<USER_REQUEST>\n" + marker + "\n</USER_REQUEST>"},
+	})
+	tracker := &Tracker{HomeDir: home}
+	cur := tracker.SnapshotCursor("agy", "", cid)
+
+	appendJSONL(t, tx, []map[string]any{
+		{"step_index": 2, "type": "PLANNER_RESPONSE", "content": "첫 답변"},
+		{"step_index": 3, "type": "USER_INPUT", "content": "<USER_REQUEST>\n비밀 로컬 질문\n</USER_REQUEST>"},
+		{"step_index": 4, "type": "PLANNER_RESPONSE", "content": "비공개 로컬 답변"},
+	})
+
+	st := tracker.Poll(cur, marker)
+	if !st.LocalUserInput || !st.SawLocalUserInput {
+		t.Fatalf("real local input must set local flags: %+v", st)
+	}
+	if st.FinalReply != "" {
+		t.Fatalf("local reply leaked into FinalReply: %q", st.FinalReply)
+	}
+}
