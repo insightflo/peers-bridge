@@ -69,6 +69,13 @@ import {
   type HubBotWatchdogSettings,
   type SharedMemoryCard,
 } from "./hubbot_ops";
+import {
+  HubBotSkillsError,
+  HubBotSkillsManager,
+  ensureHubBotSkillsSchema,
+  type HubBotDreamCycleResult,
+  type HubBotStuckDiagnosis,
+} from "./hubbot_skills";
 
 const FALLBACK_HUB_VERSION = "0.3.11";
 function readHubVersion(): string {
@@ -2248,6 +2255,65 @@ const hubBotHostObject: HubBotHost = {
     lines.push("", "[선택지]", "미션 시작: 목표", "봇 현황 보여줘", "승인·미응답 확인", "공유 규칙 보여줘");
     return { ok: true, message: lines.join("\n"), data: { missions } };
   },
+  getActiveSkillPromptSection() {
+    try {
+      return hubBotSkills.buildActiveSkillPromptSection();
+    } catch {
+      return "";
+    }
+  },
+  async listSkills() {
+    return {
+      ok: true,
+      message: hubBotSkillsMessage(),
+      data: { skills: hubBotSkills.listSkills(), enabled_skills: hubBotSkills.getEnabledSkillIds() },
+    };
+  },
+  async runDreamCycle(input) {
+    try {
+      const result = hubBotSkills.runDreamCycle({ dryRun: input.dry_run !== false });
+      broadcastSnapshot();
+      return { ok: true, message: hubBotDreamCycleMessage(result), data: { dream: result } };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "드림 사이클을 실행하지 못했습니다." };
+    }
+  },
+  async diagnoseStuckTask(input) {
+    try {
+      const diagnosis = hubBotSkills.diagnoseStuckTarget({
+        task_id: input.task_id ?? null,
+        bot_id: input.bot_id ?? null,
+        query: input.query ?? "",
+        attempts: input.attempts,
+      });
+      return { ok: true, message: hubBotStuckDiagnosisMessage(diagnosis), data: { diagnosis } };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "진단을 실행하지 못했습니다." };
+    }
+  },
+  async proposeHarnessEvolution(input) {
+    try {
+      const evolution = hubBotSkills.proposeEvolution({
+        component: input.component,
+        hypothesis: input.hypothesis,
+        diff_summary: input.diff_summary,
+        evidence: input.evidence,
+        target_memory_id: input.target_memory_id,
+      });
+      broadcastSnapshot();
+      return {
+        ok: true,
+        message: `🧬 하네스 개선 제안 #${evolution.id} (${evolution.component})을 기록했습니다.\n• 가설: ${clipTaskSnippet(evolution.hypothesis, 160)}\n• 상태: ${evolution.status} (라운드당 최대 2개)`,
+        data: { evolution },
+      };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "개선 제안을 기록하지 못했습니다." };
+    }
+  },
+  async listEvolutions() {
+    const evolutions = hubBotSkills.listEvolutions(20);
+    return { ok: true, message: hubBotEvolutionsMessage(evolutions), data: { evolutions } };
+  },
   createMissionTask(input) {
     const result = handleCreateTask({
       title: input.title,
@@ -2286,6 +2352,66 @@ function hubBotMissionLaunchMessage(mission: HubBotMissionView): string {
     lines.push(`${step.index}. #${step.task_id} ${clipTaskSnippet(step.title, 70)} — ${step.assignee_name || step.assignee_id} · ${step.room_id || `task:${step.task_id}`}`);
   }
   lines.push("", "각 봇에게 업무가 발송됐습니다. 완료되면 제가 자동으로 결과를 정리합니다.", "", "[선택지]", "미션 현황", "봇 현황 보여줘", "승인·미응답 확인");
+  return lines.join("\n");
+}
+
+function hubBotSkillsMessage(): string {
+  const skills = hubBotSkills.listSkills();
+  const enabledCount = skills.filter((skill) => skill.enabled).length;
+  const lines = [`🧩 **내장 운영 스킬** (${enabledCount}/${skills.length} 활성)`, ""];
+  for (const skill of skills) {
+    const mark = skill.enabled ? "✅" : "⏸️";
+    lines.push(`${mark} **${skill.name}** [${skill.license}] — ${skill.summary}`);
+  }
+  lines.push("", "[선택지]", "드림 정리", "자기개선 이력", "막힌 작업 진단", "봇 현황 보여줘");
+  return lines.join("\n");
+}
+
+function hubBotDreamCycleMessage(result: HubBotDreamCycleResult): string {
+  const lines = [
+    result.dry_run ? "🌙 **드림 사이클 미리보기** (변경 없음)" : "🌙 **드림 사이클 실행 완료**",
+    `• 스캔: 메시지 ${result.scanned_messages} · 업무 ${result.scanned_tasks} · 승인 ${result.scanned_approvals} · 기억 ${result.scanned_memories}`,
+    `• 중복 ${result.duplicates_found}${result.dry_run ? " (예정)" : ` → ${result.merged_count}건 병합`} · 모순 ${result.contradictions_found} · 노후/미검증 ${result.stale_rules}`,
+    `• 반복 실패 패턴 ${result.patterns_extracted}종`,
+  ];
+  if (result.patterns.length) {
+    lines.push("", ...result.patterns.slice(0, 4).map((pattern) => `• ${pattern.signature}: ${pattern.count}건`));
+  }
+  lines.push("", "[선택지]", "드림 정리 적용", "자기개선 이력", "공유 규칙 보여줘", "봇 현황 보여줘");
+  return lines.join("\n");
+}
+
+function hubBotStuckDiagnosisMessage(diagnosis: HubBotStuckDiagnosis): string {
+  const lines = [
+    `🧭 **NeverStuck 진단** — ${diagnosis.target}`,
+    diagnosis.armed ? "• 상태: 막힘 임계값 도달 (재시도 전 원인 진단 필수)" : "• 상태: 아직 임계값 미만 (반복 시 즉시 발동)",
+    `• 진단: ${diagnosis.diagnosis}`,
+    "",
+    "**경쟁 가설**",
+    ...diagnosis.hypotheses.map((hypothesis) => `• ${hypothesis}`),
+    "",
+    "**금지되는 증상 패치**",
+    ...diagnosis.banned_tweaks.map((tweak) => `• ${tweak}`),
+    "",
+    `**다음 실험**: ${diagnosis.next_experiment}`,
+    "",
+    "[선택지]",
+    "드림 정리",
+    "자기개선 이력",
+    "봇 현황 보여줘",
+  ];
+  return lines.join("\n");
+}
+
+function hubBotEvolutionsMessage(evolutions: ReturnType<HubBotSkillsManager["listEvolutions"]>): string {
+  if (!evolutions.length) {
+    return ["🧬 하네스 자기개선 이력이 없습니다.", "", "[선택지]", "스킬 목록", "드림 정리", "봇 현황 보여줘"].join("\n");
+  }
+  const lines = ["🧬 **RRSI 하네스 자기개선 이력**", ""];
+  for (const evolution of evolutions.slice(0, 12)) {
+    lines.push(`• #${evolution.id} [${evolution.status}] (${evolution.component}) ${clipTaskSnippet(evolution.hypothesis, 100)}`);
+  }
+  lines.push("", "[선택지]", "스킬 목록", "드림 정리", "봇 현황 보여줘");
   return lines.join("\n");
 }
 
@@ -2371,7 +2497,10 @@ const hubBotOpsHost: HubBotOpsHost = {
 };
 
 ensureHubBotOpsSchema(db);
+ensureHubBotSkillsSchema(db);
 const hubBotOps = new HubBotOps(db, hubBotOpsHost);
+const hubBotSkills = new HubBotSkillsManager(db, hubBotSettingStore);
+hubBotOps.setSkillsManager(hubBotSkills);
 
 function syncHubBotMissionsForTask(taskId: number, taskStatus: string, latestUpdate: string): void {
   try {
@@ -2393,6 +2522,22 @@ function getHubBotSnapshot(precomputedPeers?: HubBotPeerView[]): Record<string, 
   const activityDetail = hubBotActivity === "working"
     ? (hubBotActivityDetail || "메시지를 처리하는 중…")
     : "";
+  // Additive skill summary is exposed once the skill pack has explicit state
+  // (toggle/dream/evolution) so the legacy 27-field snapshot contract remains
+  // byte-identical on a cold, untouched hub.
+  let skillsSummary: {
+    enabled_skills: string[];
+    last_dream_at: number | null;
+    pending_evolutions_count: number;
+  } | null = null;
+  try {
+    const stats = hubBotSkills.getSnapshotStats();
+    if (hubBotSkills.hasExplicitSettings() || hubBotSkills.hasSkillActivity() || stats.last_dream_at !== null || stats.pending_evolutions_count > 0) {
+      skillsSummary = stats;
+    }
+  } catch {
+    skillsSummary = null;
+  }
   return buildHubBotSnapshot({
     config,
     mode: config.mode,
@@ -2407,6 +2552,7 @@ function getHubBotSnapshot(precomputedPeers?: HubBotPeerView[]): Record<string, 
       active_memories_count: hubBotOps.activeMemoryCount(),
       running_missions_count: hubBotOps.runningMissionCount(),
     },
+    skills: skillsSummary,
   });
 }
 
@@ -2652,6 +2798,24 @@ async function handleHubBotRoute(req: Request, url: URL, path: string, method: s
     await req.json().catch(() => ({}));
     return Response.json(seedHubBotWelcome());
   }
+  if (
+    sub === "/skills" ||
+    sub === "/dream" ||
+    sub === "/dream/history" ||
+    sub === "/neverstuck/diagnose" ||
+    sub === "/evolutions" ||
+    /^\/evolutions\/\d+\/decide$/.test(sub) ||
+    /^\/memories\/\d+\/supersede$/.test(sub)
+  ) {
+    try {
+      return await handleHubBotSkillsRoute(req, url, sub, method);
+    } catch (error) {
+      if (error instanceof HubBotSkillsError) {
+        return Response.json({ ok: false, error: error.code, message: error.message }, { status: error.status });
+      }
+      throw error;
+    }
+  }
   if (sub === "/briefing" || sub.startsWith("/watchdog/") || sub.startsWith("/memories") || sub.startsWith("/missions")) {
     try {
       return await handleHubBotOpsRoute(req, url, sub, method);
@@ -2750,6 +2914,100 @@ async function handleHubBotOpsRoute(req: Request, url: URL, sub: string, method:
   if (method === "POST" && cancelRoute) {
     await req.json().catch(() => ({}));
     return Response.json({ ok: true, mission: hubBotOps.cancelMission(Number(cancelRoute[1])) });
+  }
+  return Response.json({ error: "not_found" }, { status: 404 });
+}
+
+async function handleHubBotSkillsRoute(req: Request, url: URL, sub: string, method: string): Promise<Response> {
+  if (sub === "/skills") {
+    if (method === "GET") {
+      return Response.json(
+        { ok: true, skills: hubBotSkills.listSkills(), enabled_skills: hubBotSkills.getEnabledSkillIds() },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    if (method === "PUT") {
+      const body = await readJsonObject(req);
+      const raw = Array.isArray(body.enabled_skills)
+        ? body.enabled_skills
+        : Array.isArray(body.skills)
+          ? body.skills
+          : null;
+      if (!raw) throw new HubBotSkillsError("enabled_skills must be an array", 400, "invalid_skills");
+      const ids = hubBotSkills.setEnabledSkillIds(raw as string[]);
+      broadcastSnapshot();
+      return Response.json({ ok: true, skills: hubBotSkills.listSkills(), enabled_skills: ids });
+    }
+  }
+  if (method === "POST" && sub === "/dream") {
+    const body = await readJsonObject(req);
+    const dryRun = body.dry_run !== false;
+    const result = hubBotSkills.runDreamCycle({ dryRun });
+    broadcastSnapshot();
+    return Response.json({ ok: true, dream: result });
+  }
+  if (method === "GET" && sub === "/dream/history") {
+    const limit = Number(url.searchParams.get("limit") ?? 20);
+    return Response.json(
+      { ok: true, runs: hubBotSkills.listDreamRuns(Number.isFinite(limit) ? limit : 20) },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  }
+  if (method === "POST" && sub === "/neverstuck/diagnose") {
+    const body = await readJsonObject(req);
+    const diagnosis = hubBotSkills.diagnoseStuckTarget(body);
+    return Response.json({ ok: true, diagnosis });
+  }
+  if (sub === "/evolutions") {
+    if (method === "GET") {
+      const limit = Number(url.searchParams.get("limit") ?? 20);
+      return Response.json(
+        { ok: true, evolutions: hubBotSkills.listEvolutions(Number.isFinite(limit) ? limit : 20) },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    if (method === "POST") {
+      const body = await readJsonObject(req);
+      const evolution = hubBotSkills.proposeEvolution({
+        component: typeof body.component === "string" ? body.component : "",
+        hypothesis: typeof body.hypothesis === "string" ? body.hypothesis : "",
+        diff_summary: typeof body.diff_summary === "string" ? body.diff_summary : "",
+        evidence: typeof body.evidence === "string" ? body.evidence : "",
+        score_before: typeof body.score_before === "number" ? body.score_before : null,
+        score_after: typeof body.score_after === "number" ? body.score_after : null,
+        target_memory_id: typeof body.target_memory_id === "number" ? body.target_memory_id : null,
+      });
+      broadcastSnapshot();
+      return Response.json({ ok: true, evolution }, { status: 201 });
+    }
+  }
+  const decideRoute = /^\/evolutions\/(\d+)\/decide$/.exec(sub);
+  if (method === "POST" && decideRoute) {
+    const body = await readJsonObject(req);
+    const evolution = hubBotSkills.decideEvolution(
+      Number(decideRoute[1]),
+      typeof body.decision === "string" ? body.decision : "",
+      typeof body.note === "string" ? body.note : "",
+    );
+    broadcastSnapshot();
+    return Response.json({ ok: true, evolution });
+  }
+  const supersedeRoute = /^\/memories\/(\d+)\/supersede$/.exec(sub);
+  if (method === "POST" && supersedeRoute) {
+    const body = await readJsonObject(req);
+    const result = hubBotSkills.supersedeMemory(Number(supersedeRoute[1]), {
+      title: typeof body.title === "string" ? body.title : undefined,
+      rule: typeof body.rule === "string" ? body.rule : undefined,
+      scope: typeof body.scope === "string" ? body.scope : undefined,
+      tags: Array.isArray(body.tags) ? body.tags : undefined,
+      evidence: typeof body.evidence === "string" ? body.evidence : undefined,
+      verified: typeof body.verified === "boolean" ? body.verified : undefined,
+      kind: typeof body.kind === "string" ? body.kind : undefined,
+      coupled_tags: Array.isArray(body.coupled_tags) ? body.coupled_tags : undefined,
+      source_bot: typeof body.source_bot === "string" ? body.source_bot : undefined,
+    });
+    broadcastSnapshot();
+    return Response.json({ ok: true, memory: result.memory, superseded: result.superseded }, { status: 201 });
   }
   return Response.json({ error: "not_found" }, { status: 404 });
 }
@@ -12787,6 +13045,12 @@ async function route(req: Request, url: URL): Promise<Response> {
     ((method === "PATCH" || method === "DELETE") && /^\/hubbot\/memories\/\d+$/.test(path)) ||
     ((method === "GET" || method === "POST") && path === "/hubbot/missions") ||
     (method === "POST" && /^\/hubbot\/missions\/\d+\/(?:launch|cancel)$/.test(path)) ||
+    ((method === "GET" || method === "PUT") && path === "/hubbot/skills") ||
+    (method === "POST" && (path === "/hubbot/dream" || path === "/hubbot/neverstuck/diagnose")) ||
+    (method === "GET" && path === "/hubbot/dream/history") ||
+    ((method === "GET" || method === "POST") && path === "/hubbot/evolutions") ||
+    (method === "POST" && /^\/hubbot\/evolutions\/\d+\/decide$/.test(path)) ||
+    (method === "POST" && /^\/hubbot\/memories\/\d+\/supersede$/.test(path)) ||
     (method === "POST" && (
       path === "/hubbot/test" ||
       path === "/hubbot/welcome" ||
@@ -12873,7 +13137,7 @@ async function route(req: Request, url: URL): Promise<Response> {
   const isTelephonyOptionalBodyPost = method === "POST" &&
     (path === "/api/telephony/config/reveal" || path === "/api/telephony/test");
   const isHubBotOptionalBodyPost = method === "POST" &&
-    /^\/api\/hubbot\/(?:welcome|test|auth\/start|auth\/submit-code|auth\/cancel|auth\/signout|watchdog\/scan|memories|missions(?:\/\d+\/(?:launch|cancel))?)$/.test(path);
+    /^\/api\/hubbot\/(?:welcome|test|auth\/start|auth\/submit-code|auth\/cancel|auth\/signout|watchdog\/scan|memories|missions(?:\/\d+\/(?:launch|cancel))?|dream|neverstuck\/diagnose|evolutions|evolutions\/\d+\/decide|memories\/\d+\/supersede)$/.test(path);
   const contentType = req.headers.get("Content-Type")?.toLowerCase() ?? "";
   if (api && !isUpload && !isVoiceTranscribe && (method === "POST" || method === "PATCH" || method === "PUT") &&
       !(isTaskRoomOpen && !contentType) && !(isPeerUpdatePost && !contentType) &&

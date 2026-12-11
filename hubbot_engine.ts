@@ -113,6 +113,23 @@ export interface HubBotHost {
   }): Promise<HubBotActionResult> | HubBotActionResult;
   launchMission(input: { mission_id: number }): Promise<HubBotActionResult> | HubBotActionResult;
   listMissions(): Promise<HubBotActionResult> | HubBotActionResult;
+  getActiveSkillPromptSection?(): string;
+  listSkills?(): Promise<HubBotActionResult> | HubBotActionResult;
+  runDreamCycle?(input: { dry_run?: boolean }): Promise<HubBotActionResult> | HubBotActionResult;
+  diagnoseStuckTask?(input: {
+    task_id?: number | null;
+    bot_id?: string | null;
+    query?: string;
+    attempts?: number;
+  }): Promise<HubBotActionResult> | HubBotActionResult;
+  proposeHarnessEvolution?(input: {
+    component: string;
+    hypothesis: string;
+    diff_summary?: string;
+    evidence?: string;
+    target_memory_id?: number | null;
+  }): Promise<HubBotActionResult> | HubBotActionResult;
+  listEvolutions?(): Promise<HubBotActionResult> | HubBotActionResult;
   loadHistory?(limit: number): HubBotHistoryMessage[];
 }
 
@@ -132,7 +149,17 @@ export type HubBotAction =
   | { type: "delete_shared_memory"; memory_id: number }
   | { type: "plan_mission"; goal: string; title?: string; auto_plan?: boolean; steps?: unknown[] }
   | { type: "launch_mission"; mission_id: number; mission_title?: string; step_count?: number }
-  | { type: "list_missions" };
+  | { type: "list_missions" }
+  | { type: "run_dream_cycle"; dry_run: boolean }
+  | { type: "diagnose_stuck_task"; task_id?: number | null; bot_id?: string | null; query?: string; attempts?: number }
+  | {
+      type: "propose_harness_evolution";
+      component: string;
+      hypothesis: string;
+      diff_summary?: string;
+      evidence?: string;
+      target_memory_id?: number | null;
+    };
 
 const READ_ACTIONS = new Set([
   "get_fleet_status",
@@ -142,6 +169,7 @@ const READ_ACTIONS = new Set([
   "recommend_bot",
   "list_shared_memories",
   "list_missions",
+  "diagnose_stuck_task",
 ]);
 
 const MUTATING_ACTIONS = new Set([
@@ -154,6 +182,8 @@ const MUTATING_ACTIONS = new Set([
   "delete_shared_memory",
   "plan_mission",
   "launch_mission",
+  "run_dream_cycle",
+  "propose_harness_evolution",
 ]);
 
 export interface PendingHubBotAction {
@@ -413,6 +443,47 @@ export const HUBBOT_TOOLS: readonly HubBotToolSpec[] = [
     description: "진행 중/완료된 미션 목록과 단계별 진행률을 조회합니다.",
     parameters: { type: "object", properties: {}, additionalProperties: false },
   },
+  {
+    name: "run_dream_cycle",
+    description: "Dreaming 기억 통합 사이클을 실행합니다. 최근 메시지·업무·승인·기억을 스캔해 중복/모순/노후 규칙과 반복 실패 패턴을 찾고, dry_run=false면 중복을 병합합니다.",
+    parameters: {
+      type: "object",
+      properties: {
+        dry_run: { type: "boolean", description: "true면 미리보기만, false면 중복 병합까지 적용" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "diagnose_stuck_task",
+    description: "NeverStuck 절차로 멈춘 업무/반복 실패 봇을 진단합니다. 공유 가정, 경쟁 가설, 금지된 증상 패치, 반증 가능한 실험 1개를 돌려줍니다.",
+    parameters: {
+      type: "object",
+      properties: {
+        task_id: { type: "number", description: "멈춘 업무 번호 (선택)" },
+        bot_id: { type: "string", description: "반복 실패 봇 id (선택)" },
+        query: { type: "string", description: "증상/맥락 설명 (선택)" },
+        attempts: { type: "number", description: "이미 시도한 횟수 (선택)" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "propose_harness_evolution",
+    description: "RRSI 하네스 자기개선 제안을 기록합니다. 라운드당 최대 2개, SHA-256 시도집합 중복 금지, 비평가 안전/누출 심사 통과가 필요합니다.",
+    parameters: {
+      type: "object",
+      properties: {
+        component: { type: "string", description: "개선 대상 컴포넌트 (prompt/tool/workflow/ops/memory 등)" },
+        hypothesis: { type: "string", description: "검증 가능한 개선 가설" },
+        diff_summary: { type: "string", description: "변경 요약 (선택)" },
+        evidence: { type: "string", description: "근거 (선택)" },
+        target_memory_id: { type: "number", description: "대상 기억 카드 번호 (선택)" },
+      },
+      required: ["component", "hypothesis"],
+      additionalProperties: false,
+    },
+  },
 ];
 
 function actionFromToolCall(name: string, rawArguments: string): HubBotAction | null {
@@ -453,6 +524,22 @@ function actionFromToolCall(name: string, rawArguments: string): HubBotAction | 
     };
     case "launch_mission": return { type: "launch_mission", mission_id: num("mission_id") };
     case "list_missions": return { type: "list_missions" };
+    case "run_dream_cycle": return { type: "run_dream_cycle", dry_run: args.dry_run !== false };
+    case "diagnose_stuck_task": return {
+      type: "diagnose_stuck_task",
+      task_id: num("task_id") > 0 ? num("task_id") : null,
+      bot_id: str("bot_id") || null,
+      query: str("query") || str("text") || "",
+      attempts: num("attempts"),
+    };
+    case "propose_harness_evolution": return {
+      type: "propose_harness_evolution",
+      component: str("component"),
+      hypothesis: str("hypothesis"),
+      diff_summary: str("diff_summary"),
+      evidence: str("evidence"),
+      target_memory_id: num("target_memory_id") > 0 ? num("target_memory_id") : null,
+    };
     default: return null;
   }
 }
@@ -481,6 +568,11 @@ export interface HubBotSnapshotInput {
     needs_you_count: number;
     active_memories_count: number;
     running_missions_count: number;
+  } | null;
+  skills?: {
+    enabled_skills: string[];
+    last_dream_at: number | null;
+    pending_evolutions_count: number;
   } | null;
 }
 
@@ -517,6 +609,13 @@ export function buildHubBotSnapshot(input: HubBotSnapshotInput): Record<string, 
     needs_you_count: Number(input.ops?.needs_you_count ?? 0) || 0,
     active_memories_count: Number(input.ops?.active_memories_count ?? 0) || 0,
     running_missions_count: Number(input.ops?.running_missions_count ?? 0) || 0,
+    ...(input.skills
+      ? {
+          enabled_skills: Array.isArray(input.skills.enabled_skills) ? [...input.skills.enabled_skills] : [],
+          last_dream_at: input.skills.last_dream_at ?? null,
+          pending_evolutions_count: Number(input.skills.pending_evolutions_count ?? 0) || 0,
+        }
+      : {}),
   };
 }
 
@@ -919,6 +1018,9 @@ export class HubBotEngine {
       case "launch_mission": return `미션 #${action.mission_id} 실행`;
       case "list_shared_memories": return "공유 규칙 목록";
       case "list_missions": return "미션 현황";
+      case "run_dream_cycle": return action.dry_run ? "Dreaming 미리보기" : "Dreaming 기억 통합";
+      case "diagnose_stuck_task": return "막힌 작업 원인 진단";
+      case "propose_harness_evolution": return `하네스 개선 제안: "${clip(action.hypothesis, 80)}"`;
       default: return action.type;
     }
   }
@@ -977,6 +1079,26 @@ export class HubBotEngine {
         return await this.host.launchMission({ mission_id: action.mission_id });
       case "list_missions":
         return await this.host.listMissions();
+      case "run_dream_cycle":
+        if (!this.host.runDreamCycle) return { ok: false, message: "Dreaming 스킬을 사용할 수 없습니다." };
+        return await this.host.runDreamCycle({ dry_run: action.dry_run });
+      case "diagnose_stuck_task":
+        if (!this.host.diagnoseStuckTask) return { ok: false, message: "NeverStuck 스킬을 사용할 수 없습니다." };
+        return await this.host.diagnoseStuckTask({
+          task_id: action.task_id,
+          bot_id: action.bot_id,
+          query: action.query,
+          attempts: action.attempts,
+        });
+      case "propose_harness_evolution":
+        if (!this.host.proposeHarnessEvolution) return { ok: false, message: "RRSI 스킬을 사용할 수 없습니다." };
+        return await this.host.proposeHarnessEvolution({
+          component: action.component,
+          hypothesis: action.hypothesis,
+          diff_summary: action.diff_summary,
+          evidence: action.evidence,
+          target_memory_id: action.target_memory_id,
+        });
       default:
         return { ok: false, message: "지원하지 않는 작업입니다." };
     }
@@ -1218,6 +1340,23 @@ export class HubBotEngine {
     if (memorySave) {
       return this.buildMemorySaveTurn(memorySave[1]);
     }
+    // Stage-1 deterministic skill commands (no API key required).
+    if (/^(?:스킬|skill)\s*(?:목록|리스트|보여줘|보여|조회)|스킬\s*목록|skills?\s*list/i.test(value)) {
+      if (!this.host.listSkills) return { text: "스킬 레지스트리를 사용할 수 없습니다." };
+      return this.host.listSkills().then((result) => ({ text: result.message }));
+    }
+    if (/^(?:드림|dream)\s*(?:정리|통합|사이클|실행)|드림\s*정리|dream\s*cycle/i.test(value)) {
+      if (!this.host.runDreamCycle) return { text: "Dreaming 스킬을 사용할 수 없습니다." };
+      return this.host.runDreamCycle({ dry_run: !/적용|실행|merge|병합/i.test(value) }).then((result) => ({ text: result.message }));
+    }
+    if (/막힌\s*(?:작업|업무)\s*진단|멈춘\s*(?:작업|업무)\s*진단|neverstuck|stuck\s*(?:diagnos|task)/i.test(value)) {
+      if (!this.host.diagnoseStuckTask) return { text: "NeverStuck 스킬을 사용할 수 없습니다." };
+      return this.host.diagnoseStuckTask({ query: value }).then((result) => ({ text: result.message }));
+    }
+    if (/자기\s*개선\s*(?:이력|목록|현황)|(?:rrsi|evolution)\s*(?:list|이력|목록|현황)/i.test(value)) {
+      if (!this.host.listEvolutions) return { text: "RRSI 스킬을 사용할 수 없습니다." };
+      return this.host.listEvolutions().then((result) => ({ text: result.message }));
+    }
     if (/^(?:공유\s*규칙|메모리|기억)\s*(?:목록|보여줘|보여|조회|리스트)/.test(value) || /공유\s*규칙\s*보여/.test(value)) {
       return this.host.listSharedMemories().then((result) => ({ text: result.message }));
     }
@@ -1275,6 +1414,12 @@ export class HubBotEngine {
   }
 
   private systemPrompt(config: HubBotConfig): string {
+    let skillSection = "";
+    try {
+      skillSection = this.host.getActiveSkillPromptSection?.() ?? "";
+    } catch {
+      skillSection = "";
+    }
     return [
       "당신은 peers 브릿지 허브의 내장 운영 비서 '허브봇'입니다.",
       "한국어로 간결하고 실행 중심으로 답하세요. 이모지를 적절히 사용하세요.",
@@ -1282,6 +1427,7 @@ export class HubBotEngine {
       "읽기 도구는 즉시 실행하세요. 변경 도구는 반드시 실제 도구 호출로 실행하고, 확인이 필요한 경우 시스템이 자동으로 미리보기를 반환합니다.",
       "봇 자신(hubbot)을 대상으로 하는 작업은 절대 시도하지 마세요. 봇끼리의 무한 핑퐁도 만들지 마세요.",
       "답변 끝에 후속 선택지가 자연스러우면 '[선택지]' 헤더와 한 줄 선택지 2~4개를 추가하세요.",
+      ...(skillSection ? ["", skillSection] : []),
       "",
       `현재 상태: ${this.fleetSummaryLine()}`,
       ...(config.system_prompt_extra ? ["", `추가 지시사항: ${config.system_prompt_extra}`] : []),
