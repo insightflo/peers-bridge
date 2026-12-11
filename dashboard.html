@@ -10100,7 +10100,9 @@ function bootstrap() {
 }
 function connect(epoch) {
  const stream = new EventSource(API_BASE + '/stream' + (token ? '?token=' + encodeURIComponent(token) : '')); source = stream;
- stream.onopen = () => { if (epoch !== generation || source !== stream) return; setConnection(true); status('globalError', ''); refresh(epoch).catch(error => { if (epoch === generation) status('globalError', error.message); }); };
+ let hasOpenedStream = false;
+ let wasDisconnected = false;
+ stream.onopen = () => { if (epoch !== generation || source !== stream) return; setConnection(true); status('globalError', ''); const initialOpen = !hasOpenedStream; hasOpenedStream = true; if (initialOpen) return; if (!wasDisconnected) return; wasDisconnected = false; refresh(epoch).catch(error => { if (epoch === generation) status('globalError', error.message); }); };
  stream.addEventListener('snapshot', event => { if (epoch !== generation || source !== stream) return; try { accept(JSON.parse(event.data)); status('globalError', ''); } catch { status('globalError', 'Could not read a broker snapshot. Waiting for the next update.'); } });
  stream.addEventListener('message', event => {
   if (epoch !== generation || source !== stream) return;
@@ -10123,7 +10125,7 @@ function connect(epoch) {
    }
   } catch { status('globalError', 'Could not read a live message event.'); }
  });
- stream.onerror = async () => { if (epoch !== generation || source !== stream) return; setConnection(false); if (probing) return; probing = true; try { await refresh(epoch); } catch (error) { if (epoch === generation) status('globalError', error.message); } finally { probing = false; } };
+ stream.onerror = async () => { if (epoch !== generation || source !== stream) return; wasDisconnected = true; setConnection(false); if (probing) return; probing = true; try { await refresh(epoch); } catch (error) { if (epoch === generation) status('globalError', error.message); } finally { probing = false; } };
 }
 function syncSelectionControls() {
  const select = $('flowPeer');

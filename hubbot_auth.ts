@@ -15,7 +15,7 @@
  * remain available under Apache-2.0 as described in THIRD_PARTY_LICENSES.md.
  */
 
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 
@@ -137,6 +137,8 @@ export const HUBBOT_CREDENTIALS_FILENAME = "hubbot-credentials.json";
 export const HUBBOT_AUTH_FLOW_TTL_MS = 10 * 60_000;
 // How long /auth/start waits for the CLI to emit its authorization URL / user code.
 export const HUBBOT_AUTH_SIGNAL_WAIT_MS = 1_500;
+/** Subscription CLI probe results are reusable for 60s (config reads stay fast). */
+export const HUBBOT_CLI_PROBE_CACHE_TTL_MS = 60_000;
 export const HUBBOT_STALL_THRESHOLD_DEFAULT = 15;
 export const HUBBOT_STALL_THRESHOLD_MIN = 5;
 export const HUBBOT_STALL_THRESHOLD_MAX = 240;
@@ -269,16 +271,36 @@ function credentialsPath(host: HubBotSettingStore): string {
 }
 
 export class HubBotCredentialStore {
+  // mtime+size cache (same pattern as broker bundleHashCache): repeated
+  // loadHubBotConfig() calls during snapshots avoid readFileSync + JSON.parse.
+  private cache: { exists: boolean; mtimeMs: number; size: number; at: number; data: HubBotCredentialsFile } | null = null;
+
   constructor(private readonly path: string) {}
 
+  private static empty(): HubBotCredentialsFile {
+    return { version: 1, providers: {} };
+  }
+
   read(): HubBotCredentialsFile {
+    const cached = this.cache;
     try {
-      if (!existsSync(this.path)) return { version: 1, providers: {} };
+      const stat = statSync(this.path);
+      if (cached && cached.exists && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+        return cached.data;
+      }
       const parsed = JSON.parse(readFileSync(this.path, "utf-8")) as HubBotCredentialsFile;
-      if (!parsed || typeof parsed !== "object" || !parsed.providers) return { version: 1, providers: {} };
-      return { version: 1, providers: parsed.providers };
+      const data = !parsed || typeof parsed !== "object" || !parsed.providers
+        ? HubBotCredentialStore.empty()
+        : { version: 1, providers: parsed.providers };
+      this.cache = { exists: true, mtimeMs: stat.mtimeMs, size: stat.size, at: Date.now(), data };
+      return data;
     } catch {
-      return { version: 1, providers: {} };
+      // Missing/unreadable file: keep a 1s negative cache so snapshot reads are
+      // cheap, but never hide a file created out-of-band for long.
+      if (cached && !cached.exists && Date.now() - cached.at < 1000) return cached.data;
+      const data = HubBotCredentialStore.empty();
+      this.cache = { exists: false, mtimeMs: 0, size: 0, at: Date.now(), data };
+      return data;
     }
   }
 
@@ -293,6 +315,7 @@ export class HubBotCredentialStore {
     try { chmodSync(tmp, 0o600); } catch { /* ignore */ }
     renameSync(tmp, this.path);
     try { chmodSync(this.path, 0o600); } catch { /* ignore */ }
+    this.cache = null;
   }
 
   getProvider(provider: string): { oauth_token?: string; oauth_refresh_token?: string; oauth_refresh_url?: string } {
@@ -318,6 +341,7 @@ export class HubBotCredentialStore {
   }
 
   clear(): void {
+    this.cache = null;
     try {
       if (existsSync(this.path)) unlinkSync(this.path);
     } catch { /* ignore */ }
@@ -788,7 +812,7 @@ export class HubBotAuthController {
   async probeSubscriptionClis(force = false): Promise<HubBotSubscriptionClis> {
     const mocked = mockCliStatuses();
     if (mocked) return mocked;
-    if (!force && this.probeCache && Date.now() - this.probeCache.at < 5000) return this.probeCache.value;
+    if (!force && this.probeCache && Date.now() - this.probeCache.at < HUBBOT_CLI_PROBE_CACHE_TTL_MS) return this.probeCache.value;
     const [codex, claude, grok] = await Promise.all([
       this.probeOne("codex", ["--version"], ["login", "status", "--json"], [".codex/auth.json"]),
       this.probeOne("claude", ["--version"], ["auth", "status", "--json"], [".claude/.credentials.json", ".claude.json"]),
@@ -973,13 +997,14 @@ export class HubBotAuthController {
     return { ok: true, flow: this.publicFlow(flow) };
   }
 
-  async getAuthStatus(flowId?: string): Promise<{
+  async getAuthStatus(flowId?: string, forceProbe = false): Promise<{
     flow: HubBotAuthFlow | null;
     subscription_clis: HubBotSubscriptionClis;
     active_flows: HubBotAuthFlow[];
   }> {
     this.expireStale();
-    const clis = await this.probeSubscriptionClis(true);
+    // Reads reuse the cached probe unless the caller explicitly asks to refresh.
+    const clis = await this.probeSubscriptionClis(forceProbe);
     const all = Array.from(this.flows.values())
       .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))
       .map((flow) => this.publicFlow(flow));
@@ -1007,6 +1032,7 @@ export class HubBotAuthController {
       flow.stdin.write(`${sanitized}\n`);
       flow.stdin.flush?.();
       flow.message = "코드를 제출했습니다. 로그인 결과를 기다리는 중…";
+      this.probeCache = null;
       return { ok: true, flow: this.publicFlow(flow) };
     } catch {
       return { ok: false, flow: this.publicFlow(flow), error: "코드 제출에 실패했습니다." };
@@ -1017,6 +1043,7 @@ export class HubBotAuthController {
     const flow = this.flows.get((flowId ?? "").trim());
     if (!flow) return { ok: false, flow: null, error: "인증 흐름을 찾을 수 없습니다." };
     this.finishFlow(flow, "cancelled", "로그인을 취소했습니다.");
+    this.probeCache = null;
     try { flow.process?.kill("SIGTERM"); } catch { /* ignore */ }
     setTimeout(() => {
       try { flow.process?.kill("SIGKILL"); } catch { /* ignore */ }

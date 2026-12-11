@@ -2012,9 +2012,10 @@ const hubBotAuth = new HubBotAuthController(hubBotSettingStore);
 let hubBotActivity: "idle" | "working" = "idle";
 let hubBotActivityDetail = "";
 
-function hubBotActiveTaskCounts(): Map<string, number> {
+function hubBotActiveTaskCounts(tasks?: HubBotOpsTaskInfo[]): Map<string, number> {
   const counts = new Map<string, number>();
-  for (const task of listTasks(500)) {
+  const source = tasks ?? listTasks(500);
+  for (const task of source) {
     if (task.status === "done") continue;
     for (const assignee of task.assignees ?? []) {
       counts.set(assignee, (counts.get(assignee) ?? 0) + 1);
@@ -2023,27 +2024,38 @@ function hubBotActiveTaskCounts(): Map<string, number> {
   return counts;
 }
 
+/**
+ * Converts dashboard peer rows into HubBotPeerViews. Callers that already
+ * fetched peers/tasks (e.g. snapshot()) pass them in so the same read is
+ * reused instead of re-querying per consumer.
+ */
+function buildHubBotPeerViews(
+  peers: Array<Record<string, unknown>>,
+  tasks?: HubBotOpsTaskInfo[],
+): HubBotPeerView[] {
+  const activeCounts = hubBotActiveTaskCounts(tasks);
+  return peers.map((peer) => ({
+    id: String(peer.id ?? ""),
+    alias: (peer.alias as string | null) ?? null,
+    name: (peer.alias as string | null) ?? null,
+    kind: (peer.kind as string | null) ?? null,
+    role: (peer.role as string | null) ?? null,
+    status: peer.status === "offline" ? "offline" : "online",
+    activity: (peer.activity as string | null) ?? null,
+    activity_detail: (peer.activity_detail as string | null) ?? null,
+    backend_status: (peer.backend_status as string | null) ?? null,
+    backend_error: (peer.backend_error as string | null) ?? null,
+    host_id: (peer.host_id as string | null) ?? null,
+    managed: (peer.managed as number | null) ?? null,
+    active_tasks: activeCounts.get(String(peer.id ?? "")) ?? 0,
+    unanswered_count: Number(peer.unanswered_count ?? 0) || 0,
+    is_host_container: peer.kind === "openbot-host",
+  }));
+}
+
 const hubBotHostObject: HubBotHost = {
   listPeers(): HubBotPeerView[] {
-    const peers = dashboardPeers() as unknown as Array<Record<string, unknown>>;
-    const activeCounts = hubBotActiveTaskCounts();
-    return peers.map((peer) => ({
-      id: String(peer.id ?? ""),
-      alias: (peer.alias as string | null) ?? null,
-      name: (peer.alias as string | null) ?? null,
-      kind: (peer.kind as string | null) ?? null,
-      role: (peer.role as string | null) ?? null,
-      status: peer.status === "offline" ? "offline" : "online",
-      activity: (peer.activity as string | null) ?? null,
-      activity_detail: (peer.activity_detail as string | null) ?? null,
-      backend_status: (peer.backend_status as string | null) ?? null,
-      backend_error: (peer.backend_error as string | null) ?? null,
-      host_id: (peer.host_id as string | null) ?? null,
-      managed: (peer.managed as number | null) ?? null,
-      active_tasks: activeCounts.get(String(peer.id ?? "")) ?? 0,
-      unanswered_count: Number(peer.unanswered_count ?? 0) || 0,
-      is_host_container: peer.kind === "openbot-host",
-    }));
+    return buildHubBotPeerViews(dashboardPeers() as unknown as Array<Record<string, unknown>>);
   },
   listTasks() {
     return listTasks(500).map((task) => ({
@@ -2374,7 +2386,7 @@ function hubBotLatestMessage(): { id: number; from_id: string; text: string; cre
   return row ? { id: row.id, from_id: row.from_id, text: row.text, created_at: row.sent_at } : null;
 }
 
-function getHubBotSnapshot(): Record<string, unknown> {
+function getHubBotSnapshot(precomputedPeers?: HubBotPeerView[]): Record<string, unknown> {
   const config = publicHubBotConfig(hubBotSettingStore);
   const activityDetail = hubBotActivity === "working"
     ? (hubBotActivityDetail || "메시지를 처리하는 중…")
@@ -2389,7 +2401,7 @@ function getHubBotSnapshot(): Record<string, unknown> {
     ops: {
       proactive_watchdog: config.proactive_watchdog !== false,
       stall_threshold_minutes: config.stall_threshold_minutes,
-      needs_you_count: hubBotOps.needsYouCount(),
+      needs_you_count: hubBotOps.needsYouCount(precomputedPeers),
       active_memories_count: hubBotOps.activeMemoryCount(),
       running_missions_count: hubBotOps.runningMissionCount(),
     },
@@ -2508,8 +2520,8 @@ function seedHubBotWelcome(): { ok: true; seeded: boolean; message: { id: number
   return { ok: true, seeded: true, message: { id: row.id, from_id: row.from_id, text: row.text, created_at: row.sent_at } };
 }
 
-async function hubBotConfigResponse(): Promise<Record<string, unknown>> {
-  const status = await hubBotAuth.getAuthStatus();
+async function hubBotConfigResponse(forceRefresh = false): Promise<Record<string, unknown>> {
+  const status = await hubBotAuth.getAuthStatus(undefined, forceRefresh);
   return {
     ok: true,
     config: publicHubBotConfig(hubBotSettingStore),
@@ -2522,7 +2534,8 @@ async function hubBotConfigResponse(): Promise<Record<string, unknown>> {
 async function handleHubBotRoute(req: Request, url: URL, path: string, method: string): Promise<Response> {
   const sub = path.slice("/api/hubbot".length);
   if (method === "GET" && sub === "/config") {
-    return Response.json(await hubBotConfigResponse(), { headers: { "Cache-Control": "no-store" } });
+    const forceRefresh = (url.searchParams.get("refresh") ?? "") === "1";
+    return Response.json(await hubBotConfigResponse(forceRefresh), { headers: { "Cache-Control": "no-store" } });
   }
   if (method === "PUT" && sub === "/config") {
     const body = await req.json().catch(() => ({}));
@@ -5205,6 +5218,7 @@ function advanceTasksOnBotReply(params: {
 
 // Offline managed entries are durable address-book entries, not live processes.
 function cleanStalePeers() {
+  lastStaleCleanAt = Date.now();
   const peers = db.query("SELECT * FROM peers").all() as PeerWithAlias[];
   const cloudConnectedIds = new Set(
     (db.query("SELECT peer_id FROM service_bots WHERE cloud_connected = 1 OR adapter = 'mcp'").all() as { peer_id: string }[])
@@ -5251,6 +5265,18 @@ function cleanStalePeers() {
   }
   if (changed) broadcastSnapshot();
   if (deletedAny) broadcastAlertPeers();
+}
+
+let lastStaleCleanAt = 0;
+
+/**
+ * HTTP read paths only need a freshness sweep occasionally; timers, heartbeats,
+ * and disconnects keep calling cleanStalePeers() directly.
+ */
+function cleanStalePeersIfDue(minIntervalMs = 5_000): void {
+  const now = Date.now();
+  if (now - lastStaleCleanAt < minIntervalMs) return;
+  cleanStalePeers();
 }
 
 function restoreRecentCloudPeers() {
@@ -8398,7 +8424,15 @@ function recentMessages(limit: number): MessageWithAttachments[] {
 }
 
 function snapshot() {
+  // Single-pass: peers/tasks are read once and shared by the dashboard payload
+  // and the HubBot briefing (which used to re-walk peers ~21 times).
   const peers = dashboardPeers() as (PeerWithAlias & { undelivered_count: number })[];
+  const allTasks = listTasks(500);
+  const tasks = allTasks.slice(0, 120);
+  const hubbotPeers = buildHubBotPeerViews(
+    peers as unknown as Array<Record<string, unknown>>,
+    allTasks,
+  );
   const counts = db.query(`SELECT COUNT(*) AS total,
     COALESCE(SUM(CASE WHEN delivered = 0 THEN 1 ELSE 0 END), 0) AS undelivered,
     COALESCE(SUM(CASE WHEN sent_at >= ? THEN 1 ELSE 0 END), 0) AS per_min
@@ -8427,13 +8461,13 @@ function snapshot() {
     peers,
     deleted_peers: listDeletedPeers(20),
     rooms: listChatRooms(),
-    tasks: listTasks(120),
+    tasks,
     task_counts: taskCounts(),
     auto_task_enabled: isAutoTaskEnabled(),
     approvals: listHumanApprovals(50),
     pending_approvals_count: countPendingApprovals(),
     recent_messages: recentMessages(100),
-    hubbot: getHubBotSnapshot(),
+    hubbot: getHubBotSnapshot(hubbotPeers),
     topology_edges: db.query(`SELECT m.from_id, m.to_id,
       COALESCE(sender.alias, m.from_alias) AS from_alias, target.alias AS to_alias,
       COUNT(*) AS count, SUM(CASE WHEN m.delivered = 0 THEN 1 ELSE 0 END) AS undelivered,
@@ -8457,10 +8491,104 @@ function push(controller: Controller, data: string): boolean {
   }
 }
 
-function broadcastSnapshot() {
+const SNAPSHOT_BROADCAST_COALESCE_MS = 50;
+let lastSnapshotBroadcastAt = 0;
+let snapshotBroadcastTimer: ReturnType<typeof setTimeout> | null = null;
+
+function flushSnapshotBroadcast(): void {
+  snapshotBroadcastTimer = null;
   if (!dashboardSubscribers.size) return;
+  lastSnapshotBroadcastAt = Date.now();
   const data = event("snapshot", snapshot());
   for (const controller of dashboardSubscribers) push(controller, data);
+}
+
+function broadcastSnapshot() {
+  // Nobody listening: skip snapshot() computation entirely (100% lossless).
+  if (!dashboardSubscribers.size) return;
+  const now = Date.now();
+  // Coalesce bursts (70+ call sites mutate in one request) into one trailing
+  // snapshot, but still flush immediately when the last broadcast is old.
+  if (!snapshotBroadcastTimer && now - lastSnapshotBroadcastAt >= SNAPSHOT_BROADCAST_COALESCE_MS) {
+    flushSnapshotBroadcast();
+    return;
+  }
+  if (snapshotBroadcastTimer) return;
+  const wait = Math.max(0, SNAPSHOT_BROADCAST_COALESCE_MS - (now - lastSnapshotBroadcastAt));
+  snapshotBroadcastTimer = setTimeout(flushSnapshotBroadcast, wait);
+  snapshotBroadcastTimer.unref?.();
+}
+
+function jsonResponse(req: Request, data: unknown, init?: ResponseInit): Response {
+  const bytes = encoder.encode(JSON.stringify(data));
+  const headers = new Headers(init?.headers);
+  if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json; charset=utf-8");
+  const acceptEncoding = (req.headers.get("accept-encoding") ?? "").toLowerCase();
+  if (bytes.byteLength >= 4096 && acceptEncoding.includes("gzip")) {
+    headers.set("Content-Encoding", "gzip");
+    headers.append("Vary", "Accept-Encoding");
+    return new Response(Bun.gzipSync(bytes), { ...init, headers });
+  }
+  return new Response(bytes, { ...init, headers });
+}
+
+interface DashboardAsset {
+  mtimeMs: number;
+  size: number;
+  raw: Uint8Array;
+  gzip: Uint8Array;
+  etag: string;
+}
+
+let dashboardAssetCache: DashboardAsset | null = null;
+const FALLBACK_DASHBOARD_HTML = "<!doctype html><html><head><title>Peers Dashboard</title></head><body><h1>Peers Dashboard</h1></body></html>";
+
+function loadDashboardAsset(): DashboardAsset | null {
+  try {
+    const fileUrl = new URL("./dashboard.html", import.meta.url);
+    const stat = statSync(fileUrl);
+    if (dashboardAssetCache && dashboardAssetCache.mtimeMs === stat.mtimeMs && dashboardAssetCache.size === stat.size) {
+      return dashboardAssetCache;
+    }
+    const raw = new Uint8Array(readFileSync(fileUrl));
+    const asset: DashboardAsset = {
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      raw,
+      gzip: new Uint8Array(Bun.gzipSync(raw)),
+      etag: `"${createHash("sha256").update(raw).digest("hex")}"`,
+    };
+    dashboardAssetCache = asset;
+    return asset;
+  } catch {
+    return null;
+  }
+}
+
+function serveDashboard(req: Request, method: string): Response {
+  const finish = (resp: Response): Response =>
+    method === "HEAD" ? new Response(null, { status: resp.status, headers: resp.headers }) : resp;
+  const asset = loadDashboardAsset();
+  if (!asset) {
+    return finish(new Response(FALLBACK_DASHBOARD_HTML, {
+      headers: { "Content-Type": "text/html; charset=utf-8", "Referrer-Policy": "no-referrer" },
+    }));
+  }
+  const headers = new Headers({
+    "Content-Type": "text/html; charset=utf-8",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-cache",
+    "ETag": asset.etag,
+  });
+  if ((req.headers.get("if-none-match") ?? "").trim() === asset.etag) {
+    return finish(new Response(null, { status: 304, headers }));
+  }
+  if ((req.headers.get("accept-encoding") ?? "").toLowerCase().includes("gzip")) {
+    headers.set("Content-Encoding", "gzip");
+    headers.append("Vary", "Accept-Encoding");
+    return finish(new Response(asset.gzip, { headers }));
+  }
+  return finish(new Response(asset.raw, { headers }));
 }
 
 function buildAlertPeersList(): { id: string; role: string; notify_muted: boolean }[] {
@@ -12770,11 +12898,8 @@ async function route(req: Request, url: URL): Promise<Response> {
         case "/health":
           return finish(Response.json({ status: "ok", version: HUB_VERSION, peers: (selectAllPeers.all() as Peer[]).length }));
         case "/dashboard":
-        case "/board": {
-          const file = Bun.file(new URL("./dashboard.html", import.meta.url));
-          return finish(new Response(await file.exists() ? file : "<!doctype html><html><head><title>Peers Dashboard</title></head><body><h1>Peers Dashboard</h1></body></html>",
-            { headers: { "Content-Type": "text/html; charset=utf-8", "Referrer-Policy": "no-referrer" } }));
-        }
+        case "/board":
+          return serveDashboard(req, method);
         case "/privacy": {
           const file = Bun.file(new URL("./docs/privacy.html", import.meta.url));
           const fallbackHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Privacy Policy / 개인정보처리방침 — peers-bridge</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;line-height:1.65;background:#090c12;color:#e6edf7}a{color:#38bdf8}@media(prefers-color-scheme:light){body{background:#f8fafc;color:#0f172a}a{color:#0284c7}}</style></head><body><h1>peers-bridge Privacy Policy / 개인정보처리방침</h1><p><strong>Zero Developer Telemetry · BYO Self-Hosted Architecture.</strong> peers-bridge connects exclusively to the self-hosted hub and optional voice/AI providers configured by the user. No personal data or analytics are collected by the developer. Hub URLs, Bearer tokens, and Cloudflare Access cookies are stored locally on the device (<code>allowBackup="false"</code>) and removed immediately when you delete the hub, clear app storage, or uninstall the app.</p><p><strong>개발자 수집 정보 0건 · 셀프 호스팅 구조.</strong> peers-bridge는 사용자가 직접 설정한 허브 서버(및 선택적 음성/AI 제공자)와만 통신하며 개발자 서버로 개인정보나 텔레메트리를 전송하지 않습니다. 허브 삭제, 앱 데이터 삭제 또는 앱 제거 시 기기 내 모든 자격 증명이 즉시 파기됩니다.</p><p>Full policy &amp; contact: <a href="https://insightflo.github.io/peers-bridge/privacy.html">https://insightflo.github.io/peers-bridge/privacy.html</a> · <a href="https://github.com/insightflo/peers-bridge/issues">GitHub Issues</a></p></body></html>`;
@@ -12964,10 +13089,10 @@ async function route(req: Request, url: URL): Promise<Response> {
           return Response.json(await inspectLinkSafety(targetUrl, label));
         }
         case "/api/snapshot":
-          cleanStalePeers();
-          return Response.json(snapshot());
+          cleanStalePeersIfDue();
+          return jsonResponse(req, snapshot());
         case "/api/stream":
-          cleanStalePeers();
+          cleanStalePeersIfDue();
           if ((url.searchParams.get("mode") ?? "").trim().toLowerCase() === "alerts") {
             return openStream(req, alertSubscribers, () => event("alert_init", buildAlertInitPayload()), 55_000);
           }
@@ -13056,6 +13181,9 @@ async function route(req: Request, url: URL): Promise<Response> {
               if (peerSubscribers.get(id) === activeSubscribers && !activeSubscribers.size) {
                 peerSubscribers.delete(id);
               }
+              // A peer disconnect can make it stale immediately; let the next
+              // HTTP read re-run the sweep instead of waiting out the throttle.
+              lastStaleCleanAt = 0;
             },
             () => touchPeerSsePresence(id),
           );

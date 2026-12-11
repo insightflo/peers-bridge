@@ -288,6 +288,20 @@ function peerLabelOf(peer: HubBotPeerView | undefined): string {
   return alias || name || peer.id;
 }
 
+/**
+ * Builds a single id → display-label lookup so briefing/mission code can
+ * resolve peer names without re-walking the peer list (N+1 elimination).
+ */
+export function buildPeerLabelMap(peers: HubBotPeerView[]): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const peer of peers) {
+    const id = (peer.id ?? "").trim();
+    if (!id) continue;
+    map.set(id, peerLabelOf(peer) || id);
+  }
+  return map;
+}
+
 function isHumanPeer(peer: HubBotPeerView): boolean {
   return (peer.role ?? "").toLowerCase() === "human";
 }
@@ -430,8 +444,9 @@ export class HubBotOps {
     return peerLabelOf(peer) || id;
   }
 
-  private availableBots(): HubBotPeerView[] {
-    return this.externalBots()
+  private static availableBotsFrom(peers: HubBotPeerView[]): HubBotPeerView[] {
+    return peers
+      .filter(isExternalBot)
       .filter((peer) => peer.status === "online" && !isDegradedPeer(peer) && !peer.is_host_container)
       .sort((a, b) => {
         if ((a.active_tasks ?? 0) !== (b.active_tasks ?? 0)) return (a.active_tasks ?? 0) - (b.active_tasks ?? 0);
@@ -439,12 +454,21 @@ export class HubBotOps {
       });
   }
 
+  private availableBots(): HubBotPeerView[] {
+    return HubBotOps.availableBotsFrom(this.allPeers());
+  }
+
   // -- briefing ----------------------------------------------------------
 
-  computeBriefing(now = Date.now()): HubBotBriefing {
+  computeBriefing(now = Date.now(), precomputedPeers?: HubBotPeerView[]): HubBotBriefing {
     const settings = this.host.getWatchdogConfig();
     const threshold = Math.max(1, Math.round(settings.stall_threshold_minutes || 15));
-    const external = this.externalBots();
+    // Fetch the peer list EXACTLY once per briefing even when the caller could
+    // not precompute it: every label lookup below uses the map, not allPeers().
+    const allPeers = precomputedPeers ?? this.allPeers();
+    const peerLabelById = buildPeerLabelMap(allPeers);
+    const labelOf = (id: string): string => peerLabelById.get((id ?? "").trim()) || id;
+    const external = allPeers.filter(isExternalBot);
     const externalIds = new Set(external.map((peer) => peer.id));
 
     const pendingApprovals: HubBotBriefingApproval[] = this.host
@@ -455,7 +479,7 @@ export class HubBotOps {
         return {
           id: approval.id,
           peer_id: peerId,
-          peer_name: (approval.requester_alias ?? "").trim() || this.labelFor(peerId) || peerId,
+          peer_name: (approval.requester_alias ?? "").trim() || labelOf(peerId) || peerId,
           title: clip(approval.title ?? "", 160),
           room_id: (approval.room_id ?? "").trim(),
           age_minutes: minutesSince(approval.created_at, now),
@@ -474,7 +498,7 @@ export class HubBotOps {
         title: clip(task.title ?? "", 140),
         room_id: (task.room_id ?? "").trim() || `task:${task.id}`,
         assignees,
-        assignee_names: assignees.map((id) => this.labelFor(id)),
+        assignee_names: assignees.map((id) => labelOf(id)),
         idle_minutes: idle,
       });
     }
@@ -494,7 +518,7 @@ export class HubBotOps {
       .filter((room) => room.count > 0 && externalIds.has(room.peer_id))
       .map((room) => ({
         peer_id: room.peer_id,
-        peer_name: this.labelFor(room.peer_id),
+        peer_name: labelOf(room.peer_id),
         room_id: room.room_id || `direct:${room.peer_id}`,
         count: Number(room.count) || 0,
         oldest_minutes: minutesSince(room.oldest_at, now),
@@ -530,8 +554,8 @@ export class HubBotOps {
     };
   }
 
-  needsYouCount(): number {
-    return this.computeBriefing().needs_you_count;
+  needsYouCount(precomputedPeers?: HubBotPeerView[]): number {
+    return this.computeBriefing(Date.now(), precomputedPeers).needs_you_count;
   }
 
   // -- watchdog ----------------------------------------------------------
@@ -758,12 +782,18 @@ export class HubBotOps {
     );
   }
 
-  private buildPlanSteps(goal: string, available: HubBotPeerView[], assigneeHint?: string): HubBotMissionStep[] {
+  private buildPlanSteps(
+    goal: string,
+    available: HubBotPeerView[],
+    assigneeHint?: string,
+    labels?: Map<string, string>,
+  ): HubBotMissionStep[] {
     const clauses = splitMissionGoalClauses(goal);
+    const labelOf = (id: string): string => labels ? (labels.get(id) || id) : this.labelFor(id);
     return clauses.map((clause, idx) => {
       const bot = available.length ? available[idx % available.length] : undefined;
       const assigneeId = assigneeHint && clauses.length === 1 ? assigneeHint : (bot?.id ?? "");
-      const assigneeName = assigneeId ? (peerLabelOf(available.find((peer) => peer.id === assigneeId)) || this.labelFor(assigneeId)) : "";
+      const assigneeName = assigneeId ? (peerLabelOf(available.find((peer) => peer.id === assigneeId)) || labelOf(assigneeId)) : "";
       return {
         index: idx + 1,
         title: clip(clause, MISSION_STEP_TITLE_MAX),
@@ -778,8 +808,12 @@ export class HubBotOps {
     });
   }
 
-  private normalizeProvidedSteps(rawSteps: unknown[]): HubBotMissionStep[] {
-    const available = this.availableBots();
+  private normalizeProvidedSteps(
+    rawSteps: unknown[],
+    available: HubBotPeerView[] = this.availableBots(),
+    labels?: Map<string, string>,
+  ): HubBotMissionStep[] {
+    const labelOf = (id: string): string => labels ? (labels.get(id) || id) : this.labelFor(id);
     const steps: HubBotMissionStep[] = [];
     for (let idx = 0; idx < rawSteps.length && steps.length < MAX_MISSION_STEPS; idx += 1) {
       const item = rawSteps[idx];
@@ -803,7 +837,7 @@ export class HubBotOps {
         title,
         instruction,
         assignee_id: bot?.id ?? hinted,
-        assignee_name: bot ? peerLabelOf(bot) : (hinted ? this.labelFor(hinted) : ""),
+        assignee_name: bot ? peerLabelOf(bot) : (hinted ? labelOf(hinted) : ""),
         task_id: null,
         room_id: "",
         status: "pending",
@@ -823,9 +857,13 @@ export class HubBotOps {
     const title = rawTitle || clip(goal, 60);
     const stepList = Array.isArray(input.steps) ? input.steps : [];
     const autoPlan = input.auto_plan === true || stepList.length === 0;
+    // One peer read per mission create (planning, normalization, labels).
+    const allPeers = this.allPeers();
+    const labels = buildPeerLabelMap(allPeers);
+    const available = HubBotOps.availableBotsFrom(allPeers);
     const steps = autoPlan
-      ? this.buildPlanSteps(goal, this.availableBots())
-      : this.normalizeProvidedSteps(stepList);
+      ? this.buildPlanSteps(goal, available, undefined, labels)
+      : this.normalizeProvidedSteps(stepList, available, labels);
     const now = Date.now();
     this.db.run(
       `INSERT INTO hubbot_missions (title, goal, status, steps_json, summary, created_at, updated_at)
@@ -841,7 +879,9 @@ export class HubBotOps {
     if (!mission) throw new HubBotOpsError(`mission ${id} not found`, 404, "not_found");
     if (mission.status === "completed") throw new HubBotOpsError("mission is already completed");
     if (mission.status === "cancelled") throw new HubBotOpsError("mission was cancelled");
-    const available = this.availableBots();
+    const allPeers = this.allPeers();
+    const labels = buildPeerLabelMap(allPeers);
+    const available = HubBotOps.availableBotsFrom(allPeers);
     let launched = 0;
     for (const step of mission.steps) {
       if (step.status !== "pending") continue;
@@ -851,7 +891,7 @@ export class HubBotOps {
         if (!bot) throw new HubBotOpsError("no online bot is available to launch this mission");
         assigneeId = bot.id;
       }
-      const assigneeName = step.assignee_name || this.labelFor(assigneeId);
+      const assigneeName = step.assignee_name || labels.get(assigneeId) || assigneeId;
       const created = this.host.createMissionTask({
         title: step.title,
         description: step.instruction,
