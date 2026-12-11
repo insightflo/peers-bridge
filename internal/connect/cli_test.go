@@ -280,7 +280,7 @@ func TestCLIProgressReporterThrottleAndExtraction(t *testing.T) {
 }
 
 func TestCLIAgentInterruptCancelsRunningSubprocess(t *testing.T) {
-	script := writeCLITestScript(t, "sleep 30")
+	script := writeCLITestScript(t, "sleep 30 &\nwait")
 	a := &CLIAgent{}
 	inv := CliInvocation{Argv: []string{script}, Cwd: t.TempDir(), Env: map[string]string{}, StdinDevNull: true}
 
