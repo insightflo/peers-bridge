@@ -14,6 +14,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/insightflo/peers-bridge/internal/connect"
 
 	"github.com/insightflo/peers-bridge/internal/config"
 	"github.com/insightflo/peers-bridge/internal/hub"
@@ -195,5 +198,119 @@ func TestCmdReplyFromZeroClobber(t *testing.T) {
 	defer mu.Unlock()
 	if payload["from_id"] != "child-9" || payload["to_id"] != "human-1" || payload["room_id"] != "room-55" || payload["reply_to_id"].(float64) != 55 {
 		t.Fatalf("reply payload=%v", payload)
+	}
+}
+
+func TestResolveConnectCLISelection(t *testing.T) {
+	tests := []struct {
+		name             string
+		cli              string
+		headless         string
+		headlessCmd      string
+		cliCmd           string
+		cliExplicit      bool
+		headlessExplicit bool
+		wantCLI          string
+		wantCmd          string
+		wantErr          bool
+	}{
+		{name: "default cli", cli: "claude", wantCLI: "claude"},
+		{name: "headless selects tool", cli: "claude", headless: "codex", headlessExplicit: true, wantCLI: "codex"},
+		{name: "headless grok", cli: "claude", headless: "grok", headlessExplicit: true, wantCLI: "grok"},
+		{name: "cli and headless agree", cli: "codex", headless: "codex", cliExplicit: true, headlessExplicit: true, wantCLI: "codex"},
+		{name: "cli and headless conflict", cli: "claude", headless: "codex", cliExplicit: true, headlessExplicit: true, wantErr: true},
+		{name: "headless custom with cmd", cli: "claude", headless: "custom", headlessCmd: "my-agent --json {prompt}", headlessExplicit: true, wantCLI: "custom", wantCmd: "my-agent --json {prompt}"},
+		{name: "custom cmd implies custom", cli: "claude", headlessCmd: "my-agent", wantCLI: "custom", wantCmd: "my-agent"},
+		{name: "cli-cmd alias", cli: "claude", cliCmd: "my-agent {prompt}", wantCLI: "custom", wantCmd: "my-agent {prompt}"},
+		{name: "custom without cmd", cli: "claude", headless: "custom", headlessExplicit: true, wantErr: true},
+		{name: "conflicting cmd aliases", cli: "claude", headlessCmd: "a", cliCmd: "b", wantErr: true},
+		{name: "cmd conflicts with explicit tool", cli: "claude", cliExplicit: true, headlessCmd: "my-agent", wantErr: true},
+		{name: "auto with custom cmd", cli: "claude", headless: "auto", headlessCmd: "my-agent", headlessExplicit: true, wantCLI: "custom", wantCmd: "my-agent"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := resolveConnectCLISelection(tc.cli, tc.headless, tc.headlessCmd, tc.cliCmd, tc.cliExplicit, tc.headlessExplicit)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected conflict error, got %+v", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got.CLI != tc.wantCLI || got.CustomCmd != tc.wantCmd {
+				t.Fatalf("selection=%+v want cli=%q cmd=%q", got, tc.wantCLI, tc.wantCmd)
+			}
+		})
+	}
+}
+
+func TestHeadlessFlagEnvFallbacks(t *testing.T) {
+	t.Setenv("PEERS_HEADLESS_CLI", "grok")
+	t.Setenv("PEERS_HEADLESS_CMD", "my-agent --prompt {prompt}")
+	headless, headlessCmd, cliCmd := "", "", ""
+	applyHeadlessFlagEnvFallbacks(map[string]bool{}, &headless, &headlessCmd, &cliCmd)
+	if headless != "grok" {
+		t.Fatalf("headless env fallback=%q", headless)
+	}
+	if headlessCmd != "my-agent --prompt {prompt}" || cliCmd != headlessCmd {
+		t.Fatalf("cmd env fallback headless=%q cli=%q", headlessCmd, cliCmd)
+	}
+
+	headless, headlessCmd, cliCmd = "explicit", "explicit-cmd", "explicit-cli-cmd"
+	applyHeadlessFlagEnvFallbacks(map[string]bool{"headless": true, "headless-cmd": true, "cli-cmd": true}, &headless, &headlessCmd, &cliCmd)
+	if headless != "explicit" || headlessCmd != "explicit-cmd" || cliCmd != "explicit-cli-cmd" {
+		t.Fatalf("explicit flags overwritten by env: %q %q %q", headless, headlessCmd, cliCmd)
+	}
+}
+
+func TestConnectHelpDocumentsThreeConnectionModes(t *testing.T) {
+	var out, errBuf bytes.Buffer
+	code := runCLI([]string{"help", "connect"}, &out, &errBuf)
+	if code != 0 {
+		t.Fatalf("help connect exited %d stderr=%q", code, errBuf.String())
+	}
+	text := out.String()
+	for _, want := range []string{
+		"Herdr Bridge",
+		"Headless CLI",
+		"ACP",
+		"--headless",
+		"--headless-cmd",
+		"--cli-cmd",
+		"grok",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("connect help missing %q:\n%s", want, text)
+		}
+	}
+}
+
+func TestConnectRejectsConflictingCLISelectors(t *testing.T) {
+	stateDir := t.TempDir()
+	var out, errBuf bytes.Buffer
+	code := runCLI([]string{
+		"--broker-url", "http://127.0.0.1:7899",
+		"--state-dir", stateDir,
+		"connect", "--cli", "claude", "--headless", "codex",
+	}, &out, &errBuf)
+	if code != 1 {
+		t.Fatalf("expected exit 1 for conflicting selectors, got %d stdout=%q stderr=%q", code, out.String(), errBuf.String())
+	}
+	if !strings.Contains(errBuf.String(), "conflict") {
+		t.Fatalf("expected clear conflict error, got %q", errBuf.String())
+	}
+}
+
+func TestHeadlessConnectWrapsCoreMiddleware(t *testing.T) {
+	ag := &connect.CLIAgent{CLI: "custom", CustomCmd: "/bin/echo hi"}
+	wrapped := wrapConnectHandler(nil, ag, nil, connect.AsyncReceptionConfig{
+		Enabled:       true,
+		AutoSplitTask: true,
+		SplitDelay:    60 * time.Second,
+	}, true)
+	if _, ok := wrapped.(*connect.CoreMiddleware); !ok {
+		t.Fatalf("headless CLI agent not wrapped in CoreMiddleware: %T", wrapped)
 	}
 }
