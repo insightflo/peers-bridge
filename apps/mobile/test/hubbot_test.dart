@@ -80,6 +80,19 @@ Map<String, dynamic> _configPayload({
   ],
 };
 
+/// Server-advertised provider catalog (dynamic `providers` array).
+Map<String, dynamic> _catalogConfigPayload({
+  required String provider,
+  required List<Map<String, dynamic>> providers,
+  String baseUrl = '',
+  String model = '',
+}) => <String, dynamic>{
+  ..._configPayload(provider: provider),
+  'base_url': baseUrl,
+  'model': model,
+  'providers': providers,
+};
+
 /// Exact canonical broker `GET /api/hubbot/config` response shape.
 Map<String, dynamic> _canonicalBrokerConfigPayload() => <String, dynamic>{
   'ok': true,
@@ -135,9 +148,13 @@ Map<String, dynamic> _canonicalBrokerConfigPayload() => <String, dynamic>{
 };
 
 class _FakeHub {
-  _FakeHub({this.includeHubBot = true});
+  _FakeHub({this.includeHubBot = true, this.configPayload});
 
   final bool includeHubBot;
+
+  /// Optional override for `GET/PUT /hubbot/config`, used to simulate a
+  /// dynamic server provider catalog or a legacy provider id.
+  final Map<String, dynamic>? configPayload;
   final List<StreamController<List<int>>> _sse = [];
   final List<http.Request> requests = [];
   final List<Map<String, dynamic>> sentBodies = [];
@@ -230,11 +247,11 @@ class _FakeHub {
       }
 
       if (p == '/hubbot/config') {
-        if (req.method == 'GET') return _json(_configPayload());
+        if (req.method == 'GET') return _json(configPayload ?? _configPayload());
         if (req.method == 'PUT') {
           configPuts.add(body);
           return _json({
-            ..._configPayload(provider: body['provider']?.toString() ?? 'openai'),
+            ...(configPayload ?? _configPayload(provider: body['provider']?.toString() ?? 'openai')),
             ...body,
           });
         }
@@ -878,6 +895,239 @@ void main() {
       expect(put['oauth_refresh_url'], 'https://oauth.example.test/token');
       expect(put['base_url'], 'https://api.example.test/v1');
       expect(put['model'], 'gpt-5.2-oauth');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('dynamic server providers populate the dropdown and zai '
+        'auto-fills its gateway base URL and model', (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final fake = _FakeHub(
+        configPayload: _catalogConfigPayload(
+          provider: 'deepseek',
+          baseUrl: 'https://api.deepseek.com/v1',
+          model: 'deepseek-chat',
+          providers: [
+            {
+              'id': 'zai',
+              'label': 'Z.AI · GLM Coding Plan',
+              'auth_type': 'api_key',
+              'base_url': 'https://api.z.ai/api/coding/paas/v4',
+              'default_model': 'glm-5.3',
+            },
+            {
+              'id': 'deepseek',
+              'label': 'DeepSeek',
+              'auth_type': 'api_key',
+              'default_model': 'deepseek-chat',
+            },
+            {'id': 'ollama', 'label': 'Ollama / Custom', 'auth_type': 'api_key'},
+            {
+              'id': 'anthropic-compat',
+              'label': 'Anthropic 호환 (Custom)',
+              'auth_type': 'api_key',
+            },
+          ],
+        ),
+      );
+      final controller = await _createController(fake);
+      addTearDown(() async {
+        controller.dispose();
+        await fake.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildLightTheme(),
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(360, 640),
+              textScaler: TextScaler.linear(1.3),
+            ),
+            child: Scaffold(body: HubBotSettingsSheet(controller: controller)),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+
+      await tester.tap(find.text('API 키').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(tester.takeException(), isNull);
+
+      final dropdownFinder = find.byKey(
+        const ValueKey('hubbot-api-provider-dropdown'),
+      );
+      expect(dropdownFinder, findsOneWidget);
+      expect(
+        tester
+            .widget<DropdownButtonFormField<String>>(dropdownFinder)
+            .initialValue,
+        'deepseek',
+      );
+
+      // Every server-advertised API provider is offered.
+      await tester.tap(dropdownFinder);
+      await tester.pumpAndSettle();
+      for (final label in [
+        'Z.AI · GLM Coding Plan',
+        'DeepSeek',
+        'Ollama / Custom',
+        'Anthropic 호환 (Custom)',
+      ]) {
+        expect(find.text(label), findsWidgets, reason: '$label must be offered');
+      }
+
+      await tester.tap(find.text('Z.AI · GLM Coding Plan').last);
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .widget<TextField>(
+              find.byKey(const ValueKey('hubbot-base-url-field')),
+            )
+            .controller!
+            .text,
+        'https://api.z.ai/api/coding/paas/v4',
+      );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('hubbot-model-field')))
+            .controller!
+            .text,
+        'glm-5.3',
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('legacy openai-compat normalizes to ollama without a '
+        'DropdownButtonFormField assertion', (tester) async {
+      final fake = _FakeHub(
+        configPayload: _catalogConfigPayload(
+          provider: 'openai-compat',
+          providers: [
+            {'id': 'ollama', 'label': 'Ollama / Custom', 'auth_type': 'api_key'},
+            {
+              'id': 'openai-compat',
+              'label': 'Ollama / vLLM / LiteLLM (OpenAI 호환)',
+              'auth_type': 'api_key',
+            },
+            {'id': 'openai', 'label': 'OpenAI', 'auth_type': 'api_key'},
+          ],
+        ),
+      );
+      final controller = await _createController(fake);
+      addTearDown(() async {
+        controller.dispose();
+        await fake.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildLightTheme(),
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(360, 640),
+              textScaler: TextScaler.linear(1.3),
+            ),
+            child: Scaffold(body: HubBotSettingsSheet(controller: controller)),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+
+      await tester.tap(find.text('API 키').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+
+      final dropdownFinder = find.byKey(
+        const ValueKey('hubbot-api-provider-dropdown'),
+      );
+      expect(dropdownFinder, findsOneWidget);
+      expect(
+        tester
+            .widget<DropdownButtonFormField<String>>(dropdownFinder)
+            .initialValue,
+        'ollama',
+      );
+      expect(find.text('Ollama / vLLM / LiteLLM (OpenAI 호환)'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('ocx-proxy saves provider: ocx-proxy with '
+        'auth_type: subscription', (tester) async {
+      final fake = _FakeHub();
+      final controller = await _createController(fake);
+      addTearDown(() async {
+        controller.dispose();
+        await fake.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildLightTheme(),
+          home: Scaffold(body: HubBotSettingsSheet(controller: controller)),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+
+      final chip = find.byKey(
+        const ValueKey('hubbot-auth-provider-ocx-proxy'),
+      );
+      await tester.ensureVisible(chip);
+      await tester.pump();
+      await tester.tap(chip);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(
+        find.byKey(const ValueKey('hubbot-ocx-proxy-form')),
+        findsOneWidget,
+      );
+
+      final baseFinder = find.byKey(
+        const ValueKey('hubbot-ocx-proxy-base-url-field'),
+      );
+      final modelFinder = find.byKey(
+        const ValueKey('hubbot-ocx-proxy-model-field'),
+      );
+      expect(
+        tester.widget<TextField>(baseFinder).controller!.text,
+        'http://127.0.0.1:8080/v1',
+      );
+      expect(
+        tester.widget<TextField>(modelFinder).controller!.text,
+        'glm-zcode/glm-5.3',
+      );
+
+      await tester.enterText(baseFinder, 'http://127.0.0.1:9090/v1');
+      await tester.enterText(modelFinder, 'glm-zcode/glm-5.3');
+      await tester.enterText(
+        find.byKey(const ValueKey('hubbot-ocx-proxy-token-field')),
+        '  ocx-bearer-token  ',
+      );
+      await tester.pump();
+
+      final saveBtn = find.byKey(const ValueKey('hubbot-save-btn'));
+      await tester.ensureVisible(saveBtn);
+      await tester.pump();
+      await tester.tap(saveBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+
+      expect(fake.configPuts, hasLength(1));
+      final put = fake.configPuts.single;
+      expect(put['provider'], 'ocx-proxy');
+      expect(put['auth_type'], 'subscription');
+      expect(put['mode'], 'autonomous');
+      expect(put['base_url'], 'http://127.0.0.1:9090/v1');
+      expect(put['model'], 'glm-zcode/glm-5.3');
+      expect(put['oauth_token'], 'ocx-bearer-token');
       expect(tester.takeException(), isNull);
     });
   });
