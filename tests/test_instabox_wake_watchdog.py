@@ -17,6 +17,7 @@ import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = ROOT / "scripts"
@@ -139,12 +140,27 @@ class MockHub:
         return [request["path"] for request in self.requests]
 
 
+LEAKY_ENV_PREFIXES = ("CLAUDE_PEERS_", "PEERS_INSTABOX_")
+
+
 class WatchdogTestCase(unittest.TestCase):
     def setUp(self):
         self._tmpdir = tempfile.TemporaryDirectory()
         self.tmp = pathlib.Path(self._tmpdir.name)
         self.state_path = self.tmp / "state" / "watchdog.json"
         self.addCleanup(self._tmpdir.cleanup)
+
+        # Isolate os.environ: a leaked CLAUDE_PEERS_* / PEERS_INSTABOX_* var from an
+        # earlier test (e.g. tests/test_herdr_bridge.py) or from the developer's
+        # shell would otherwise outrank --env-file (CLI > env > --env-file).
+        cleaned_env = {
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith(LEAKY_ENV_PREFIXES)
+        }
+        patcher = mock.patch.dict(os.environ, cleaned_env, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def make_config(self, **overrides):
         defaults = dict(
@@ -640,6 +656,74 @@ class CliStateTests(WatchdogTestCase):
             self.assertEqual(hub.requests[0]["headers"]["user-agent"], wd.USER_AGENT)
             # Dry-run must not create state, and no token may ever land on disk.
             self.assertFalse(self.state_path.exists())
+
+    def test_env_file_immune_to_leaked_env_but_env_still_wins_when_set(self):
+        """Regression: leaked process env must never shadow --env-file.
+
+        (a) under the clean isolated setUp, --env-file alone reaches hub.url;
+        (b) when a test deliberately sets os.environ, env still outranks --env-file.
+        """
+        for key in os.environ:
+            self.assertFalse(key.startswith(LEAKY_ENV_PREFIXES), "leaked env var: %s" % key)
+
+        token = "env-file-token"
+        with MockHub(
+            {"/list-peers": (200, [{"id": PEER_ID, "status": "offline"}], "application/json")}
+        ) as hub:
+            env_file = self.tmp / "clean.env"
+            env_file.write_text(
+                "CLAUDE_PEERS_BROKER_URL=%s\n" % hub.url
+                + "CLAUDE_PEERS_BROKER_AUTH=%s\n" % token,
+                encoding="utf-8",
+            )
+            code, out, err = self.run_main(
+                [
+                    "--env-file",
+                    str(env_file),
+                    "--state-file",
+                    str(self.state_path),
+                    "--dry-run",
+                    "--json",
+                ]
+            )
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out.strip())["action"], "dry_run")
+            self.assertTrue(hub.requests, "--env-file did not reach hub.url")
+            self.assertEqual(hub.requests[0]["headers"]["authorization"], "Bearer " + token)
+
+        # (b) os.environ takes precedence over --env-file when explicitly patched.
+        env_token = "from-process-env"
+        with MockHub(
+            {"/list-peers": (200, [{"id": PEER_ID, "status": "offline"}], "application/json")}
+        ) as env_hub, MockHub(
+            {"/list-peers": (200, [{"id": PEER_ID, "status": "offline"}], "application/json")}
+        ) as file_hub:
+            env_file = self.tmp / "shadowed.env"
+            env_file.write_text("CLAUDE_PEERS_BROKER_URL=%s\n" % file_hub.url, encoding="utf-8")
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "CLAUDE_PEERS_BROKER_URL": env_hub.url,
+                    "CLAUDE_PEERS_BROKER_AUTH": env_token,
+                },
+            ):
+                code, out, err = self.run_main(
+                    [
+                        "--env-file",
+                        str(env_file),
+                        "--state-file",
+                        str(self.state_path),
+                        "--dry-run",
+                        "--json",
+                    ]
+                )
+            self.assertEqual(code, 0, err)
+            self.assertEqual(json.loads(out.strip())["action"], "dry_run")
+            self.assertTrue(env_hub.requests, "os.environ did not take precedence")
+            self.assertEqual(
+                env_hub.requests[0]["headers"]["authorization"], "Bearer " + env_token
+            )
+            self.assertEqual(file_hub.requests, [])
 
     def test_env_file_raw_token_is_normalized(self):
         env_file = self.tmp / "raw.env"
