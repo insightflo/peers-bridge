@@ -21,7 +21,7 @@ import { randomBytes } from "node:crypto";
 
 export type HubBotAuthType = "none" | "api_key" | "subscription";
 export type HubBotMode = "autonomous" | "builtin_stage1";
-export type HubBotApiStyle = "openai" | "anthropic" | "cli" | "none";
+export type HubBotApiStyle = "openai" | "anthropic" | "gemini" | "cli" | "none";
 
 export interface HubBotProviderSpec {
   id: string;
@@ -35,9 +35,11 @@ export interface HubBotProviderSpec {
   cli_args?: string[];
   supports_paste_code?: boolean;
   allow_hosts?: string[];
+  allow_private_http?: boolean;
 }
 
 export const HUBBOT_PROVIDERS: readonly HubBotProviderSpec[] = [
+  // --- API key & custom providers -----------------------------------------
   {
     id: "openai",
     label: "OpenAI",
@@ -49,10 +51,10 @@ export const HUBBOT_PROVIDERS: readonly HubBotProviderSpec[] = [
   },
   {
     id: "anthropic",
-    label: "Anthropic Claude",
+    label: "Anthropic (Claude)",
     auth_type: "api_key",
     api_style: "anthropic",
-    default_base_url: "https://api.anthropic.com/v1",
+    default_base_url: "https://api.anthropic.com",
     default_model: "claude-sonnet-4-5",
     requires_api_key: true,
   },
@@ -60,9 +62,99 @@ export const HUBBOT_PROVIDERS: readonly HubBotProviderSpec[] = [
     id: "gemini",
     label: "Google Gemini",
     auth_type: "api_key",
-    api_style: "openai",
-    default_base_url: "https://generativelanguage.googleapis.com/v1beta/openai",
+    api_style: "gemini",
+    default_base_url: "https://generativelanguage.googleapis.com",
     default_model: "gemini-2.5-flash",
+    requires_api_key: true,
+  },
+  {
+    id: "zai",
+    label: "Z.AI · GLM Coding Plan",
+    auth_type: "api_key",
+    api_style: "openai",
+    default_base_url: "https://api.z.ai/api/coding/paas/v4",
+    default_model: "glm-5.3",
+    requires_api_key: true,
+  },
+  {
+    id: "zhipu-bigmodel",
+    label: "Zhipu BigModel (CN)",
+    auth_type: "api_key",
+    api_style: "openai",
+    default_base_url: "https://open.bigmodel.cn/api/coding/paas/v4",
+    default_model: "glm-5.3",
+    requires_api_key: true,
+  },
+  {
+    id: "xai",
+    label: "xAI (Grok API)",
+    auth_type: "api_key",
+    api_style: "openai",
+    default_base_url: "https://api.x.ai/v1",
+    default_model: "grok-4",
+    requires_api_key: true,
+  },
+  {
+    id: "deepseek",
+    label: "DeepSeek",
+    auth_type: "api_key",
+    api_style: "openai",
+    default_base_url: "https://api.deepseek.com",
+    default_model: "deepseek-chat",
+    requires_api_key: true,
+  },
+  {
+    id: "moonshot",
+    label: "Moonshot (Kimi API)",
+    auth_type: "api_key",
+    api_style: "openai",
+    default_base_url: "https://api.moonshot.ai/v1",
+    default_model: "kimi-k2",
+    requires_api_key: true,
+  },
+  {
+    id: "kimi-coding",
+    label: "Kimi Coding Plan",
+    auth_type: "api_key",
+    api_style: "openai",
+    default_base_url: "https://api.kimi.com/coding/v1",
+    default_model: "kimi-for-coding",
+    requires_api_key: true,
+  },
+  {
+    id: "qwen-cloud",
+    label: "Qwen · DashScope",
+    auth_type: "api_key",
+    api_style: "openai",
+    default_base_url: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+    default_model: "qwen3-coder-plus",
+    requires_api_key: true,
+  },
+  {
+    id: "minimax",
+    label: "MiniMax",
+    auth_type: "api_key",
+    api_style: "openai",
+    default_base_url: "https://api.minimax.io/v1",
+    default_model: "MiniMax-M1",
+    requires_api_key: true,
+  },
+  {
+    id: "groq",
+    label: "Groq",
+    auth_type: "api_key",
+    api_style: "openai",
+    default_base_url: "https://api.groq.com/openai/v1",
+    default_model: "llama-3.3-70b-versatile",
+    requires_api_key: true,
+  },
+  {
+    id: "cerebras",
+    label: "Cerebras",
+    auth_type: "api_key",
+    api_style: "openai",
+    default_base_url: "https://api.cerebras.ai/v1",
+    default_model: "llama-3.3-70b",
     requires_api_key: true,
   },
   {
@@ -75,14 +167,26 @@ export const HUBBOT_PROVIDERS: readonly HubBotProviderSpec[] = [
     requires_api_key: true,
   },
   {
-    id: "openai-compat",
-    label: "Ollama / vLLM / LiteLLM (OpenAI 호환)",
+    id: "ollama",
+    label: "Ollama / Custom OpenAI 호환",
     auth_type: "api_key",
     api_style: "openai",
     default_base_url: "http://127.0.0.1:11434/v1",
     default_model: "llama3.1",
     requires_api_key: false,
+    allow_private_http: true,
   },
+  {
+    id: "anthropic-compat",
+    label: "Custom Anthropic 호환",
+    auth_type: "api_key",
+    api_style: "anthropic",
+    default_base_url: "https://api.anthropic.com",
+    default_model: "claude-sonnet-4-5",
+    requires_api_key: false,
+    allow_private_http: true,
+  },
+  // --- Subscription / OAuth / CLI & OpenCodex gateway providers -----------
   {
     id: "chatgpt-sub",
     label: "ChatGPT 구독 (Codex Device Auth)",
@@ -121,17 +225,70 @@ export const HUBBOT_PROVIDERS: readonly HubBotProviderSpec[] = [
     allow_hosts: ["x.ai", "grok.com", "accounts.x.ai"],
   },
   {
+    id: "gemini-sub",
+    label: "Gemini 구독 (공식 CLI 로그인)",
+    auth_type: "subscription",
+    api_style: "cli",
+    default_base_url: "",
+    default_model: "gemini-2.5-flash",
+    requires_api_key: false,
+    cli: "gemini",
+    allow_hosts: ["accounts.google.com", "oauth2.googleapis.com"],
+  },
+  {
+    id: "ocx-proxy",
+    label: "OpenCodex (ocx) 로컬 게이트웨이 (Codex·Claude·Kiro·ZCode·Copilot·Kimi·Antigravity 통합)",
+    auth_type: "subscription",
+    api_style: "openai",
+    default_base_url: "http://127.0.0.1:8080/v1",
+    default_model: "glm-zcode/glm-5.3",
+    requires_api_key: false,
+    allow_private_http: true,
+  },
+  {
     id: "oauth-bearer",
-    label: "OAuth / 구독 토큰 직접 연결",
+    label: "OAuth / 구독 토큰 직접 연결 (OpenAI·Z.AI·Kimi·Copilot 등)",
     auth_type: "subscription",
     api_style: "openai",
     default_base_url: "https://api.openai.com/v1",
     default_model: "gpt-4.1-mini",
     requires_api_key: false,
+    allow_private_http: true,
   },
 ];
 
 const PROVIDER_BY_ID = new Map(HUBBOT_PROVIDERS.map((p) => [p.id, p]));
+
+/**
+ * Canonical provider ID resolution (opencodex-inspired alias table).
+ * UIs, mobile clients and old configs have historically used several spellings;
+ * every one of them must resolve to a single canonical catalog entry.
+ */
+export const HUBBOT_PROVIDER_ALIASES: Readonly<Record<string, string>> = Object.freeze({
+  "openai-compat": "ollama",
+  "ollama-compat": "ollama",
+  custom: "ollama",
+  "custom-openai": "ollama",
+  litellm: "ollama",
+  vllm: "ollama",
+  "custom-anthropic": "anthropic-compat",
+  "z.ai": "zai",
+  glm: "zai",
+  "glm-coding": "zai",
+  grok: "xai",
+  kimi: "kimi-coding",
+  qwen: "qwen-cloud",
+  dashscope: "qwen-cloud",
+  ocx: "ocx-proxy",
+  opencodex: "ocx-proxy",
+});
+
+export function normalizeHubBotProviderId(id: string): string {
+  const raw = (id ?? "").trim();
+  if (!raw) return "none";
+  const lower = raw.toLowerCase();
+  return HUBBOT_PROVIDER_ALIASES[lower] ?? lower;
+}
 export const HUBBOT_CONFIG_SETTING_KEY = "hubbot_config";
 export const HUBBOT_CREDENTIALS_FILENAME = "hubbot-credentials.json";
 export const HUBBOT_AUTH_FLOW_TTL_MS = 10 * 60_000;
@@ -152,7 +309,7 @@ export function clampStallThresholdMinutes(value: unknown): number {
 }
 
 export function getHubBotProvider(id: string): HubBotProviderSpec | null {
-  return PROVIDER_BY_ID.get((id ?? "").trim()) ?? null;
+  return PROVIDER_BY_ID.get(normalizeHubBotProviderId(id)) ?? null;
 }
 
 export function isSubscriptionProvider(provider: string): boolean {
@@ -371,7 +528,7 @@ export function loadHubBotConfig(host: HubBotSettingStore): HubBotConfig {
   const env = process.env;
   const stored = readStoredConfig(host);
   const storedCreds = hubBotCredentialStoreFor(host).read().providers;
-  const provider = (stored.provider ?? env.HUBBOT_PROVIDER ?? "none").trim() || "none";
+  const provider = normalizeHubBotProviderId(stored.provider ?? env.HUBBOT_PROVIDER ?? "none");
   const spec = getHubBotProvider(provider);
   const authType = normalizeAuthType(stored.auth_type)
     ?? normalizeAuthType(env.HUBBOT_AUTH_TYPE)
@@ -386,7 +543,7 @@ export function loadHubBotConfig(host: HubBotSettingStore): HubBotConfig {
     provider,
     auth_type: provider === "none" ? "none" : authType,
     model: (stored.model ?? env.HUBBOT_MODEL ?? defaultModel).trim(),
-    base_url: (stored.base_url ?? env.HUBBOT_BASE_URL ?? defaultBase).trim(),
+    base_url: normalizeHubBotBaseUrl((stored.base_url ?? env.HUBBOT_BASE_URL ?? defaultBase).trim()),
     api_key: (stored.api_key ?? env.HUBBOT_API_KEY ?? "").trim(),
     oauth_token: oauthToken.trim(),
     oauth_refresh_token: oauthRefreshToken.trim(),
@@ -408,10 +565,10 @@ export function saveHubBotConfig(host: HubBotSettingStore, patch: Partial<HubBot
   const current = loadHubBotConfig(host);
   const next: HubBotConfig = {
     ...current,
-    ...(typeof patch.provider === "string" ? { provider: patch.provider.trim() || "none" } : {}),
+    ...(typeof patch.provider === "string" ? { provider: normalizeHubBotProviderId(patch.provider) } : {}),
     ...(typeof patch.auth_type === "string" ? { auth_type: patch.auth_type } : {}),
     ...(typeof patch.model === "string" ? { model: patch.model.trim() } : {}),
-    ...(typeof patch.base_url === "string" ? { base_url: patch.base_url.trim() } : {}),
+    ...(typeof patch.base_url === "string" ? { base_url: normalizeHubBotBaseUrl(patch.base_url) } : {}),
     ...(typeof patch.oauth_refresh_url === "string" ? { oauth_refresh_url: patch.oauth_refresh_url.trim() } : {}),
     ...(typeof patch.confirm_before_action === "boolean" ? { confirm_before_action: patch.confirm_before_action } : {}),
     ...(typeof patch.auto_welcome === "boolean" ? { auto_welcome: patch.auto_welcome } : {}),
@@ -434,6 +591,7 @@ export function saveHubBotConfig(host: HubBotSettingStore, patch: Partial<HubBot
     next.auth_type = spec.auth_type;
     if (!next.model) next.model = spec.default_model;
     if (!next.base_url) next.base_url = spec.default_base_url;
+    next.base_url = normalizeHubBotBaseUrl(next.base_url);
     if (typeof patch.api_key === "string" && patch.api_key.trim()) {
       next.api_key = patch.api_key.trim();
     }
@@ -517,6 +675,7 @@ export function publicHubBotConfig(host: HubBotSettingStore): HubBotPublicConfig
   const configured = config.provider !== "none" && (
     Boolean(config.api_key) ||
     Boolean(config.oauth_token) ||
+    Boolean(config.base_url) ||
     Boolean(spec && spec.auth_type === "subscription")
   );
   return {
@@ -551,6 +710,7 @@ export function publicHubBotProviders(): Array<Record<string, unknown>> {
     cli: p.cli ?? null,
     supports_paste_code: Boolean(p.supports_paste_code),
     allow_hosts: p.allow_hosts ?? [],
+    allow_private_http: Boolean(p.allow_private_http),
   }));
 }
 
@@ -558,9 +718,36 @@ export function publicHubBotProviders(): Array<Record<string, unknown>> {
 // SSRF-safe URL validation
 // ---------------------------------------------------------------------------
 
+/**
+ * Normalizes a HubBot base URL without ever touching the hostname:
+ * - trims whitespace and trailing slashes
+ * - strips an exact trailing `/chat/completions` or `/messages` path suffix
+ *   (users routinely paste the full endpoint instead of the API base)
+ * - preserves `/v1`, `/v4`, `/v3`, `/coding/v1`, ... exactly as entered.
+ */
+export function normalizeHubBotBaseUrl(raw: string): string {
+  let value = (raw ?? "").trim();
+  if (!value) return "";
+  value = value.replace(/\/+$/, "");
+  value = value.replace(/\/(chat\/completions|messages)$/i, "");
+  value = value.replace(/\/+$/, "");
+  return value;
+}
+
 function isLoopbackHostname(hostname: string): boolean {
   const h = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
   return h === "127.0.0.1" || h === "localhost" || h === "::1" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+}
+
+function isCloudMetadataOrLinkLocalHost(hostname: string): boolean {
+  const h = hostname.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!h) return false;
+  if (h === "metadata" || h === "metadata.google.internal") return true;
+  if (h === "0.0.0.0" || h === "::") return true;
+  if (h === "fd00:ec2::254") return true;
+  if (/^fe80:/.test(h)) return true;
+  if (/^169\.254\./.test(h)) return true;
+  return false;
 }
 
 function isPrivateIPv4(host: string): boolean {
@@ -570,12 +757,17 @@ function isPrivateIPv4(host: string): boolean {
   if (octets.some((n) => n < 0 || n > 255)) return true;
   const [a, b] = octets;
   if (a === 10 || a === 0) return true;
-  if (a === 127) return false; // explicit loopback is allowed below
+  if (a === 127) return false; // explicit loopback is handled separately
   if (a === 169 && b === 254) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;
   if (a === 100 && b >= 64 && b <= 127) return true;
   return false;
+}
+
+function isPrivateLanHost(host: string): boolean {
+  if (isPrivateIPv4(host)) return true;
+  return host === "host.docker.internal" || host.endsWith(".local");
 }
 
 export interface HubBotUrlValidation {
@@ -584,8 +776,11 @@ export interface HubBotUrlValidation {
   error?: string;
 }
 
-export function validateHubBotUrl(raw: string, opts: { optional?: boolean } = {}): HubBotUrlValidation {
-  const value = (raw ?? "").trim();
+export function validateHubBotUrl(
+  raw: string,
+  opts: { optional?: boolean; provider?: string; allow_private_http?: boolean } = {},
+): HubBotUrlValidation {
+  const value = normalizeHubBotBaseUrl(raw);
   if (!value) return opts.optional ? { ok: true, url: "" } : { ok: false, error: "base_url is required" };
   let parsed: URL;
   try {
@@ -594,13 +789,16 @@ export function validateHubBotUrl(raw: string, opts: { optional?: boolean } = {}
     return { ok: false, error: "base_url must be a valid URL" };
   }
   if (parsed.username || parsed.password) return { ok: false, error: "base_url must not contain credentials" };
-  if (parsed.protocol === "file:" || parsed.protocol === "data:" || parsed.protocol === "ftp:") {
+  // SECURITY (ordering matters): scheme + cloud metadata / link-local / unspecified
+  // hosts are rejected FIRST and unconditionally, BEFORE any allow_private_http
+  // evaluation, so no provider flag can ever whitelist a metadata endpoint.
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     return { ok: false, error: "base_url scheme is not allowed" };
   }
   const host = parsed.hostname.trim().toLowerCase();
   if (!host) return { ok: false, error: "base_url must include a host" };
-  if (host === "169.254.169.254" || host === "metadata.google.internal" || host === "metadata") {
-    return { ok: false, error: "base_url must not target a cloud metadata endpoint" };
+  if (isCloudMetadataOrLinkLocalHost(host)) {
+    return { ok: false, error: "base_url must not target a cloud metadata or link-local endpoint" };
   }
   if (parsed.protocol === "https:") {
     if (isPrivateIPv4(host) || host === "0.0.0.0") {
@@ -608,13 +806,16 @@ export function validateHubBotUrl(raw: string, opts: { optional?: boolean } = {}
     }
     return { ok: true, url: value };
   }
-  if (parsed.protocol === "http:") {
-    if (!isLoopbackHostname(host)) {
-      return { ok: false, error: "http:// base_url is only allowed for loopback (127.0.0.1 / localhost / [::1])" };
-    }
-    return { ok: true, url: value };
+  // http:// — loopback is always fine for local development, everything else
+  // requires an explicit provider opt-in (`allow_private_http: true`).
+  if (isLoopbackHostname(host)) return { ok: true, url: value };
+  const spec = getHubBotProvider(opts.provider ?? "");
+  const allowPrivate = opts.allow_private_http ?? Boolean(spec?.allow_private_http);
+  if (!allowPrivate) {
+    return { ok: false, error: "http:// base_url is only allowed for loopback (127.0.0.1 / localhost / [::1]) or local/compatible providers" };
   }
-  return { ok: false, error: "base_url must use https:// (or loopback http://)" };
+  if (isPrivateLanHost(host)) return { ok: true, url: value };
+  return { ok: false, error: "http:// base_url must target a loopback, private LAN or Docker host" };
 }
 
 // ---------------------------------------------------------------------------
@@ -1246,17 +1447,20 @@ export async function callHubBotLLM(
       return await callCliRunner(config, spec, messages, started, timeoutMs);
     }
     if (spec.api_style === "anthropic") {
-      const validation = validateHubBotUrl(config.base_url || spec.default_base_url);
+      const validation = validateHubBotUrl(config.base_url || spec.default_base_url, { provider: spec.id });
       if (!validation.ok) return fail(validation.error ?? "invalid base_url");
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        "anthropic-version": "2023-06-01",
+      };
+      // Anthropic accepts x-api-key for API keys; OAuth subscriptions use Bearer.
+      if (config.api_key) headers["x-api-key"] = config.api_key;
+      else if (config.oauth_token) headers.Authorization = `Bearer ${config.oauth_token}`;
       const response = await fetchWithTimeout(
         joinUrl(validation.url!, "messages"),
         {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-api-key": config.api_key,
-            "anthropic-version": "2023-06-01",
-          },
+          headers,
           body: JSON.stringify({
             model: config.model || spec.default_model,
             max_tokens: 2048,
@@ -1280,10 +1484,10 @@ export async function callHubBotLLM(
       })).filter((call) => call.name);
       return { ok: true, content: text, tool_calls: toolCalls, latency_ms: Date.now() - started };
     }
-    // OpenAI-compatible providers, including oauth-bearer.
-    const validation = validateHubBotUrl(config.base_url || spec.default_base_url);
+    // OpenAI-compatible providers, including ollama, zai, ocx-proxy and oauth-bearer.
+    const validation = validateHubBotUrl(config.base_url || spec.default_base_url, { provider: spec.id });
     if (!validation.ok) return fail(validation.error ?? "invalid base_url");
-    const token = config.auth_type === "subscription" ? config.oauth_token : config.api_key;
+    const token = config.oauth_token || config.api_key;
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (token) headers.Authorization = `Bearer ${token}`;
     const body: Record<string, unknown> = {
@@ -1338,8 +1542,7 @@ async function callCliRunner(
     ? [spec.cli, "-p", "--output-format", "json"]
     : spec.id === "chatgpt-sub"
       ? [spec.cli, "exec", "--json"]
-      : [spec.cli, "-p", "--output-format", "json"];
-  let proc: ReturnType<typeof Bun.spawn>;
+      : [spec.cli, "-p", "--output-format", "json"];  let proc: ReturnType<typeof Bun.spawn>;
   try {
     proc = Bun.spawn(args, {
       stdin: "pipe",
@@ -1383,7 +1586,7 @@ async function callCliRunner(
 
 export async function testHubBotConnection(
   host: HubBotSettingStore,
-  opts: HubBotLLMOptions = {},
+  opts: HubBotLLMOptions & { overrideConfig?: Partial<HubBotConfig> } = {},
 ): Promise<{
   ok: boolean;
   mode: HubBotMode;
@@ -1393,7 +1596,16 @@ export async function testHubBotConnection(
   latency_ms: number;
   message: string;
 }> {
-  const config = loadHubBotConfig(host);
+  const loaded = loadHubBotConfig(host);
+  const override = opts.overrideConfig ?? {};
+  const config: HubBotConfig = {
+    ...loaded,
+    ...override,
+    provider: normalizeHubBotProviderId(override.provider ?? loaded.provider),
+    base_url: normalizeHubBotBaseUrl(override.base_url ?? loaded.base_url),
+  };
+  const spec = getHubBotProvider(config.provider);
+  if (spec) config.auth_type = spec.auth_type;
   const mode = deriveHubBotMode(config);
   const started = Date.now();
   if (mode === "builtin_stage1") {

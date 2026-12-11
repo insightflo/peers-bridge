@@ -3450,10 +3450,21 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
     <label for="hubbotApiProvider">Provider</label>
     <select id="hubbotApiProvider" name="provider" aria-describedby="hubbotApiProviderHint">
      <option value="openai">OpenAI</option>
-     <option value="anthropic">Anthropic Claude</option>
+     <option value="anthropic">Anthropic (Claude)</option>
      <option value="gemini">Google Gemini</option>
+     <option value="zai">Z.AI · GLM Coding Plan</option>
+     <option value="zhipu-bigmodel">Zhipu BigModel (CN)</option>
+     <option value="xai">xAI (Grok API)</option>
+     <option value="deepseek">DeepSeek</option>
+     <option value="moonshot">Moonshot (Kimi API)</option>
+     <option value="kimi-coding">Kimi Coding Plan</option>
+     <option value="qwen-cloud">Qwen · DashScope</option>
+     <option value="minimax">MiniMax</option>
+     <option value="groq">Groq</option>
+     <option value="cerebras">Cerebras</option>
      <option value="openrouter">OpenRouter</option>
      <option value="ollama">Ollama / Custom OpenAI 호환</option>
+     <option value="anthropic-compat">Custom Anthropic 호환</option>
     </select>
     <span id="hubbotApiProviderHint" class="hubbot-key-hint">선택하면 기본 Base URL과 추천 모델이 자동으로 채워집니다.</span>
     <label for="hubbotApiBaseUrl">Base URL</label>
@@ -28662,17 +28673,78 @@ syncMoreToolsDot();
 // --- HubBot UI helpers (start) ---
 const HUBBOT_ROOM_ID = 'direct:hubbot';
 const HUBBOT_PROVIDER_DEFAULTS = Object.freeze({
- openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
- anthropic: { baseUrl: 'https://api.anthropic.com/v1', model: 'claude-3-5-sonnet-latest' },
- gemini: { baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.0-flash' },
- openrouter: { baseUrl: 'https://openrouter.ai/api/v1', model: 'anthropic/claude-3.5-sonnet' },
- ollama: { baseUrl: 'http://localhost:11434/v1', model: 'llama3.1' },
+ openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4.1-mini' },
+ anthropic: { baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-4-5' },
+ gemini: { baseUrl: 'https://generativelanguage.googleapis.com', model: 'gemini-2.5-flash' },
+ zai: { baseUrl: 'https://api.z.ai/api/coding/paas/v4', model: 'glm-5.3' },
+ 'zhipu-bigmodel': { baseUrl: 'https://open.bigmodel.cn/api/coding/paas/v4', model: 'glm-5.3' },
+ xai: { baseUrl: 'https://api.x.ai/v1', model: 'grok-4' },
+ deepseek: { baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat' },
+ moonshot: { baseUrl: 'https://api.moonshot.ai/v1', model: 'kimi-k2' },
+ 'kimi-coding': { baseUrl: 'https://api.kimi.com/coding/v1', model: 'kimi-for-coding' },
+ 'qwen-cloud': { baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', model: 'qwen3-coder-plus' },
+ minimax: { baseUrl: 'https://api.minimax.io/v1', model: 'MiniMax-M1' },
+ groq: { baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
+ cerebras: { baseUrl: 'https://api.cerebras.ai/v1', model: 'llama-3.3-70b' },
+ openrouter: { baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4.1-mini' },
+ ollama: { baseUrl: 'http://127.0.0.1:11434/v1', model: 'llama3.1' },
+ 'anthropic-compat': { baseUrl: 'https://api.anthropic.com', model: 'claude-sonnet-4-5' },
+ 'ocx-proxy': { baseUrl: 'http://127.0.0.1:8080/v1', model: 'glm-zcode/glm-5.3' },
 });
+const HUBBOT_API_PROVIDER_FALLBACK = Object.freeze([
+ { id: 'openai', label: 'OpenAI' },
+ { id: 'anthropic', label: 'Anthropic (Claude)' },
+ { id: 'gemini', label: 'Google Gemini' },
+ { id: 'zai', label: 'Z.AI · GLM Coding Plan' },
+ { id: 'zhipu-bigmodel', label: 'Zhipu BigModel (CN)' },
+ { id: 'xai', label: 'xAI (Grok API)' },
+ { id: 'deepseek', label: 'DeepSeek' },
+ { id: 'moonshot', label: 'Moonshot (Kimi API)' },
+ { id: 'kimi-coding', label: 'Kimi Coding Plan' },
+ { id: 'qwen-cloud', label: 'Qwen · DashScope' },
+ { id: 'minimax', label: 'MiniMax' },
+ { id: 'groq', label: 'Groq' },
+ { id: 'cerebras', label: 'Cerebras' },
+ { id: 'openrouter', label: 'OpenRouter' },
+ { id: 'ollama', label: 'Ollama / Custom OpenAI 호환' },
+ { id: 'anthropic-compat', label: 'Custom Anthropic 호환' },
+]);
 const HUBBOT_AUTH_PROVIDERS = Object.freeze([
  { id: 'chatgpt-sub', titleKo: 'ChatGPT 구독 (Codex Device Auth)', titleEn: 'ChatGPT Subscription (Codex Device Auth)', descKo: 'Codex CLI 기기 인증으로 ChatGPT 구독을 그대로 사용합니다.', descEn: 'Reuse a ChatGPT subscription through Codex CLI device auth.' },
  { id: 'claude-sub', titleKo: 'Claude 구독 (공식 CLI 로그인)', titleEn: 'Claude Subscription (official CLI login)', descKo: '이미 로그인한 Claude CLI 세션을 감지해 연결합니다.', descEn: 'Detect and reuse an already signed-in Claude CLI session.' },
  { id: 'grok-sub', titleKo: 'Grok 구독 (Device Auth)', titleEn: 'Grok Subscription (Device Auth)', descKo: 'Grok CLI 기기 인증 코드로 구독 세션을 연결합니다.', descEn: 'Connect a subscription with a Grok CLI device-auth code.' },
+ { id: 'gemini-sub', titleKo: 'Gemini 구독 (공식 CLI 로그인)', titleEn: 'Gemini Subscription (official CLI login)', descKo: '공식 Gemini CLI 로그인 세션을 감지해 연결합니다.', descEn: 'Detect and reuse an official Gemini CLI session.' },
+ { id: 'ocx-proxy', preset: true, titleKo: 'OpenCodex (ocx) 로컬 게이트웨이', titleEn: 'OpenCodex (ocx) local gateway', descKo: 'Codex·Claude·Kiro·ZCode·Copilot·Kimi·Antigravity 구독을 하나의 로컬 게이트웨이로 묶어 씁니다.', descEn: 'Route Codex, Claude, Kiro, ZCode, Copilot, Kimi and Antigravity subscriptions through one local gateway.' },
 ]);
+function hubBotProviderCatalog(config) {
+ const raw = config && Array.isArray(config.providers) ? config.providers : [];
+ const api = raw.filter(entry => entry && typeof entry === 'object' && entry.auth_type === 'api_key' && text(entry.id).trim());
+ if (api.length) {
+  return api.map(entry => {
+   const id = text(entry.id).trim();
+   const fallback = HUBBOT_PROVIDER_DEFAULTS[id] || { baseUrl: '', model: '' };
+   return {
+    id,
+    label: text(entry.label).trim() || id,
+    baseUrl: text(entry.default_base_url).trim() || fallback.baseUrl,
+    model: text(entry.default_model).trim() || fallback.model,
+   };
+  });
+ }
+ return HUBBOT_API_PROVIDER_FALLBACK.map(entry => ({
+  id: entry.id,
+  label: entry.label,
+  baseUrl: (HUBBOT_PROVIDER_DEFAULTS[entry.id] || {}).baseUrl || '',
+  model: (HUBBOT_PROVIDER_DEFAULTS[entry.id] || {}).model || '',
+ }));
+}
+function hubBotProviderDefaultsFor(config, providerId) {
+ const id = text(providerId).trim();
+ const fromCatalog = hubBotProviderCatalog(config).find(entry => entry.id === id);
+ if (fromCatalog) return { baseUrl: fromCatalog.baseUrl, model: fromCatalog.model };
+ const def = HUBBOT_PROVIDER_DEFAULTS[id];
+ return def ? { baseUrl: def.baseUrl, model: def.model } : null;
+}
 function normalizeHubBotSnapshot(raw) {
  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
  const id = text(raw.id).trim() || 'hubbot';
@@ -28745,7 +28817,7 @@ function hubBotConfigFromResponse(res) {
 function hubBotSubscriptionCliKeys(providerId) {
  const id = text(providerId).trim();
  if (!id) return [];
- const aliases = { 'chatgpt-sub': 'codex', 'claude-sub': 'claude', 'grok-sub': 'grok' };
+ const aliases = { 'chatgpt-sub': 'codex', 'claude-sub': 'claude', 'grok-sub': 'grok', 'gemini-sub': 'gemini' };
  const alias = aliases[id];
  return alias && alias !== id ? [id, alias] : [id];
 }
@@ -29160,6 +29232,7 @@ function syncHubBotDialog() {
  const cfg = hubBotConfigCache && typeof hubBotConfigCache === 'object' ? hubBotConfigCache : {};
  const summary = $('hubbotSettingsSummary');
  if (summary) summary.textContent = hubBotSettingsSummaryText(cfg, hb);
+ renderHubBotApiProviderOptions();
  const providerSel = $('hubbotApiProvider');
  const provider = text(cfg.provider).trim();
  if (providerSel && provider && Array.from(providerSel.options).some(o => o.value === provider)) providerSel.value = provider;
@@ -29205,9 +29278,15 @@ function renderHubBotSubCards() {
   const btn = el('button', 'primary hubbot-sub-connect');
   btn.type = 'button';
   btn.dataset.provider = p.id;
-  btn.setAttribute('aria-label', t(p.titleKo + ' 구독 연결 시작', 'Start ' + p.titleEn + ' subscription auth'));
-  btn.append(createKubaiIcon('key', { size: 'sm' }), el('span', 'kub-lbl', t('구독 연결 시작', 'Start subscription sign-in')));
-  btn.addEventListener('click', () => { void startHubBotAuth(p.id); });
+  if (p.preset) {
+   btn.setAttribute('aria-label', t(p.titleKo + ' 기본값 불러오기', 'Fill ' + p.titleEn + ' defaults'));
+   btn.append(createKubaiIcon('key', { size: 'sm' }), el('span', 'kub-lbl', t('게이트웨이 설정 불러오기', 'Fill gateway defaults')));
+   btn.addEventListener('click', () => applyHubBotProviderPreset(p.id));
+  } else {
+   btn.setAttribute('aria-label', t(p.titleKo + ' 구독 연결 시작', 'Start ' + p.titleEn + ' subscription auth'));
+   btn.append(createKubaiIcon('key', { size: 'sm' }), el('span', 'kub-lbl', t('구독 연결 시작', 'Start subscription sign-in')));
+   btn.addEventListener('click', () => { void startHubBotAuth(p.id); });
+  }
   card.append(btn);
   host.append(card);
  }
@@ -29777,14 +29856,44 @@ function renderHubBotMissions() {
   host.append(item);
  }
 }
+function renderHubBotApiProviderOptions() {
+ const sel = $('hubbotApiProvider');
+ if (!sel) return;
+ const previous = text(sel.value).trim() || text((hubBotConfigCache || {}).provider).trim();
+ const providers = hubBotProviderCatalog(hubBotConfigCache);
+ sel.replaceChildren();
+ for (const provider of providers) {
+  const option = document.createElement('option');
+  option.value = provider.id;
+  option.textContent = provider.label || provider.id;
+  sel.appendChild(option);
+ }
+ if (previous && !Array.from(sel.options).some(option => option.value === previous)) {
+  const option = document.createElement('option');
+  option.value = previous;
+  option.textContent = previous;
+  sel.appendChild(option);
+ }
+ if (previous && Array.from(sel.options).some(option => option.value === previous)) sel.value = previous;
+}
 function applyHubBotProviderDefaults() {
  const sel = $('hubbotApiProvider');
  if (!sel) return;
- const def = HUBBOT_PROVIDER_DEFAULTS[sel.value];
+ const def = hubBotProviderDefaultsFor(hubBotConfigCache, sel.value);
  if (!def) return;
  const base = $('hubbotApiBaseUrl'), model = $('hubbotApiModel');
  if (base) base.value = def.baseUrl;
  if (model) model.value = def.model;
+}
+function applyHubBotProviderPreset(providerId) {
+ const def = hubBotProviderDefaultsFor(hubBotConfigCache, providerId);
+ if (!def) return;
+ if ($('hubbotOauthBaseUrl')) $('hubbotOauthBaseUrl').value = def.baseUrl;
+ if ($('hubbotOauthModel')) $('hubbotOauthModel').value = def.model;
+ if ($('hubbotOauthToken')) $('hubbotOauthToken').value = '';
+ const tokenInput = $('hubbotOauthToken');
+ if (tokenInput && typeof tokenInput.focus === 'function') tokenInput.focus();
+ setHubBotSettingsStatus(t('ocx 게이트웨이 기본값을 채웠습니다. 실행 중인 ocx Base URL과 토큰을 확인하세요.', 'Filled the ocx gateway defaults. Check the running ocx base URL and token.'), 'success');
 }
 
 if ($('ktmHubBotSettingsBtn')) $('ktmHubBotSettingsBtn').addEventListener('click', () => {

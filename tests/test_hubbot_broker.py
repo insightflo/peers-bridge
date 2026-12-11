@@ -678,28 +678,150 @@ class DualAuthAndSecurityTests(HubBotBrokerTestCase):
         self.assertNotIn("sk-super-secret-key-9876543210", json.dumps(cleared))
 
     def test_ssrf_url_rejection_and_loopback_allow(self) -> None:
+        # Cloud metadata / link-local / unspecified / non-http(s) targets are always
+        # rejected FIRST, even for providers with allow_private_http: true.
         for bad_url in (
             "http://169.254.169.254/latest/meta-data",
+            "http://169.254.170.2/v2/credentials",
+            "http://[fe80::1]/v1",
+            "http://[fd00:ec2::254]/latest/meta-data",
+            "http://0.0.0.0/v1",
+            "http://metadata.google.internal/computeMetadata/v1",
+            "http://metadata/v1",
+            "file:///etc/passwd",
+            "ftp://example.com/v1",
+            "javascript:alert(1)",
+        ):
+            for provider in ("ollama", "ocx-proxy"):
+                with self.subTest(url=bad_url, provider=provider):
+                    status, payload = self.put_config(
+                        {"provider": provider, "base_url": bad_url, "model": "local"}
+                    )
+                    self.assertEqual(status, 400, payload)
+                    self.assertIn("base_url", payload.get("message", ""))
+
+        # Public cloud providers STILL reject private LAN / Docker http:// URLs.
+        for bad_url in (
             "http://192.168.1.20/v1",
             "http://10.0.0.5/v1",
-            "file:///etc/passwd",
+            "http://host.docker.internal:11434/v1",
             "http://example.com/v1",
         ):
             with self.subTest(url=bad_url):
                 status, payload = self.put_config(
-                    {"provider": "openai-compat", "base_url": bad_url, "model": "local"}
+                    {"provider": "openai", "base_url": bad_url, "model": "local", "api_key": "sk-cloud-key-123456"}
                 )
                 self.assertEqual(status, 400, payload)
                 self.assertIn("base_url", payload.get("message", ""))
+
+        # Local / custom / proxy providers explicitly allow private LAN and Docker http://.
+        for provider, good_url in (
+            ("ollama", "http://192.168.1.50:11434/v1"),
+            ("ollama", "http://host.docker.internal:11434/v1"),
+            ("ocx-proxy", "http://192.168.1.50:8080/v1"),
+            ("ocx-proxy", "http://host.docker.internal:8080/v1"),
+        ):
+            with self.subTest(provider=provider, url=good_url):
+                status, payload = self.put_config(
+                    {"provider": provider, "base_url": good_url, "model": "local-model"}
+                )
+                self.assertEqual(status, 200, payload)
+                self.assertEqual(payload["config"]["base_url"], good_url)
+
         status, payload = self.put_config(
             {"provider": "openai-compat", "base_url": "http://127.0.0.1:11434/v1", "model": "llama3.1"}
         )
         self.assertEqual(status, 200, payload)
         self.assertEqual(payload["config"]["mode"], "autonomous")
+        self.assertEqual(payload["config"]["provider"], "ollama")
         status, payload = self.put_config(
             {"provider": "oauth-bearer", "base_url": "http://localhost:9999/v1", "oauth_token": "oauth-token-abc"}
         )
         self.assertEqual(status, 200, payload)
+
+    def test_provider_aliases_never_return_unknown_provider(self) -> None:
+        cases = [
+            ("ollama", "ollama"),
+            ("openai-compat", "ollama"),
+            ("ollama-compat", "ollama"),
+            ("custom", "ollama"),
+            ("custom-openai", "ollama"),
+            ("litellm", "ollama"),
+            ("vllm", "ollama"),
+            ("zai", "zai"),
+            ("z.ai", "zai"),
+            ("glm", "zai"),
+            ("glm-coding", "zai"),
+            ("deepseek", "deepseek"),
+            ("xai", "xai"),
+            ("grok", "xai"),
+            ("moonshot", "moonshot"),
+            ("kimi", "kimi-coding"),
+            ("kimi-coding", "kimi-coding"),
+            ("qwen", "qwen-cloud"),
+            ("dashscope", "qwen-cloud"),
+            ("custom-anthropic", "anthropic-compat"),
+            ("anthropic-compat", "anthropic-compat"),
+            ("ocx", "ocx-proxy"),
+            ("opencodex", "ocx-proxy"),
+            ("ocx-proxy", "ocx-proxy"),
+        ]
+        for requested, canonical in cases:
+            with self.subTest(provider=requested):
+                status, payload = self.put_config({"provider": requested})
+                self.assertEqual(status, 200, payload)
+                self.assertEqual(payload["config"]["provider"], canonical,
+                                 f"{requested} should normalize to {canonical}")
+
+    def test_zai_coding_plan_config_strips_trailing_chat_completions(self) -> None:
+        status, payload = self.put_config(
+            {
+                "provider": "zai",
+                "base_url": "https://api.z.ai/api/coding/paas/v4/chat/completions",
+                "model": "glm-5.3-flash",
+                "api_key": "zai-test-key-123456",
+            }
+        )
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["config"]["provider"], "zai")
+        self.assertEqual(payload["config"]["base_url"], "https://api.z.ai/api/coding/paas/v4")
+        self.assertEqual(payload["config"]["model"], "glm-5.3-flash")
+        self.assertEqual(payload["config"]["mode"], "autonomous")
+        # Trailing /messages suffix is stripped for Anthropic-style providers too.
+        status, payload = self.put_config(
+            {
+                "provider": "custom-anthropic",
+                "base_url": "https://api.anthropic.com/v1/messages/",
+                "model": "claude-sonnet-4-5",
+            }
+        )
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["config"]["provider"], "anthropic-compat")
+        self.assertEqual(payload["config"]["base_url"], "https://api.anthropic.com/v1")
+
+    def test_connection_test_supports_zai_and_ollama_overrides(self) -> None:
+        mock = self.start_mock("openai")
+        base_url = f"{mock.base_url}/api/coding/paas/v4"
+        for provider in ("zai", "ollama"):
+            with self.subTest(provider=provider):
+                mock.requests.clear()
+                status, payload = self.request(
+                    "POST",
+                    "/api/hubbot/test",
+                    {
+                        "provider": provider,
+                        "base_url": base_url,
+                        "model": "glm-5.3-flash",
+                        "api_key": f"{provider}-test-key-123456",
+                    },
+                )
+                self.assertEqual(status, 200, payload)
+                self.assertTrue(payload.get("ok"), payload)
+                self.assertEqual(payload.get("provider"), provider)
+                self.assertEqual(len(mock.requests), 1)
+                request = mock.requests[0]
+                self.assertEqual(request["path"], "/api/coding/paas/v4/chat/completions")
+                self.assertEqual(request["headers"].get("authorization"), f"Bearer {provider}-test-key-123456")
 
     def test_oauth_token_atomic_0600_storage_and_delete_reset(self) -> None:
         status, payload = self.put_config(
