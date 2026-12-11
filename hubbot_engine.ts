@@ -740,6 +740,8 @@ export interface HubBotTurnInput {
   message_id?: number | null;
   config: HubBotConfig;
   mode: "autonomous" | "builtin_stage1";
+  /** True while a voice call is active; switches replies to spoken Korean. */
+  voiceCall?: boolean;
   /** Optional granular progress callback for live "working" presence labels. */
   onProgress?: (detail: string) => void;
 }
@@ -1503,7 +1505,7 @@ export class HubBotEngine {
     };
   }
 
-  private systemPrompt(config: HubBotConfig): string {
+  private systemPrompt(config: HubBotConfig, voiceCall = false): string {
     let skillSection = "";
     try {
       skillSection = this.host.getActiveSkillPromptSection?.() ?? "";
@@ -1523,6 +1525,9 @@ export class HubBotEngine {
       "읽기 도구는 즉시 실행하세요. 변경 도구는 반드시 실제 도구 호출로 실행하고, 확인이 필요한 경우 시스템이 자동으로 미리보기를 반환합니다.",
       "봇 자신(hubbot)을 대상으로 하는 작업은 절대 시도하지 마세요. 봇끼리의 무한 핑퐁도 만들지 마세요.",
       "답변 끝에 후속 선택지가 자연스러우면 '[선택지]' 헤더와 한 줄 선택지 2~4개를 추가하세요.",
+      ...(voiceCall
+        ? ["음성 통화 중입니다: 마크다운·표·코드블록·특수기호 없이 1~3문장의 자연스러운 한국어 구어체로 짧고 즉시 답하세요. 오래 걸리는 작업은 적합한 봇이나 미션에 바로 위임한 뒤 구두로 간결히 안내하세요."]
+        : []),
       "",
       buildDefaultOperatingGuidelinesPrompt(),
       ...(activeMemories ? ["", activeMemories] : []),
@@ -1547,7 +1552,7 @@ export class HubBotEngine {
 
   private async runAutonomous(input: HubBotTurnInput): Promise<HubBotTurnResult> {
     const messages: HubBotLLMMessage[] = [
-      { role: "system", content: this.systemPrompt(input.config) },
+      { role: "system", content: this.systemPrompt(input.config, input.voiceCall === true) },
       ...this.historyMessages(16),
       { role: "user", content: input.text },
     ];

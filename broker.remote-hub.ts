@@ -848,9 +848,28 @@ function mintLiveKitCallToken(body: Record<string, unknown>) {
   if (!rawPeerId) {
     throw new RequestValidationError("peer_id is required to start a voice call");
   }
-  const target = resolveRecipient(rawPeerId) ?? getPeer(rawPeerId);
-  if (!target) {
-    throw new PeerNotFoundError(`Peer ${rawPeerId} not found`);
+  const hubBotTarget = isHubBotTargetAddress(rawPeerId);
+  let target: Pick<PeerWithAlias, "id" | "alias" | "alias_custom" | "host_id" | "agent_id">;
+  if (hubBotTarget) {
+    const hubBotConfig = loadHubBotConfig(hubBotSettingStore);
+    if (deriveHubBotMode(hubBotConfig) !== "autonomous") {
+      return Response.json(
+        {
+          ok: false,
+          error: "hubbot_not_autonomous",
+          message: "허브봇에 AI 두뇌(API 키 또는 구독 인증)를 연결해야 음성 통화를 시작할 수 있습니다.",
+        },
+        { status: 409 },
+      );
+    }
+    target = { id: HUBBOT_ID, alias: HUBBOT_NAME, host_id: null, agent_id: null };
+    hubBotVoiceCallUntil = Date.now() + HUB_BOT_VOICE_CALL_TTL_MS;
+  } else {
+    const resolved = resolveRecipient(rawPeerId) ?? getPeer(rawPeerId);
+    if (!resolved) {
+      throw new PeerNotFoundError(`Peer ${rawPeerId} not found`);
+    }
+    target = resolved;
   }
   const human = resolvePrimaryHumanRecipient();
   const chatRoomId = typeof body.room_id === "string" && body.room_id.trim()
@@ -1350,6 +1369,9 @@ async function handleVoiceTts(body: Record<string, unknown>) {
   }
 
   const reqPeerId = typeof body.peer_id === "string" ? body.peer_id.trim() : "";
+  if (isHubBotTargetAddress(reqPeerId)) {
+    hubBotVoiceCallUntil = Date.now() + HUB_BOT_VOICE_CALL_TTL_MS;
+  }
   const peerRow = reqPeerId
     ? (db.query("SELECT id, voice_id, voice_label, voice_provider FROM peers WHERE id = ?").get(reqPeerId) as {
         id: string; voice_id?: string | null; voice_label?: string | null; voice_provider?: string | null;
@@ -2023,6 +2045,10 @@ const hubBotAuth = new HubBotAuthController(hubBotSettingStore);
 let hubBotActivity: "idle" | "working" = "idle";
 let hubBotActivityDetail = "";
 let hubBotActivityUpdatedAt: number | null = null;
+// Short-lived marker set whenever a voice call starts (or TTS runs) for HubBot so
+// turn-mode replies can switch to spoken-Korean style without extra client flags.
+let hubBotVoiceCallUntil = 0;
+const HUB_BOT_VOICE_CALL_TTL_MS = 30 * 60_000;
 // Ref-counted active HubBot work so nested/concurrent tasks never flip the
 // snapshot back to idle while another task is still running.
 let hubBotWorkDepth = 0;
@@ -2633,6 +2659,7 @@ function handleHubBotSendMessage(input: {
   text: string;
   attachments: AttachmentRef[];
   reply_to_id: number | null;
+  voice_call?: boolean;
 }): { ok: boolean; error?: string; message_id?: number; to_id?: string; to_alias?: string; room_id?: string } {
   if (input.from_id === HUBBOT_ID) {
     return { ok: false, error: "hubbot_virtual_peer: HubBot cannot message itself" };
@@ -2657,12 +2684,13 @@ function handleHubBotSendMessage(input: {
   broadcastDashboardMessage(id);
   broadcastSnapshot();
   const senderId = input.from_id;
-  void processHubBotTurn({ senderId, text, userMessageId: id });
+  void processHubBotTurn({ senderId, text, userMessageId: id, voiceCall: input.voice_call === true });
   return { ok: true, message_id: id, to_id: HUBBOT_ID, to_alias: HUBBOT_NAME, room_id: HUBBOT_ROOM_ID };
 }
 
-async function processHubBotTurn(input: { senderId: string; text: string; userMessageId: number }): Promise<void> {
+async function processHubBotTurn(input: { senderId: string; text: string; userMessageId: number; voiceCall?: boolean }): Promise<void> {
   const done = beginHubBotWork("요청을 분석하고 있어요…");
+  const voiceCall = input.voiceCall === true || hubBotVoiceCallUntil > Date.now();
   try {
     const config = loadHubBotConfig(hubBotSettingStore);
     const mode = deriveHubBotMode(config);
@@ -2672,6 +2700,7 @@ async function processHubBotTurn(input: { senderId: string; text: string; userMe
       message_id: input.userMessageId,
       config,
       mode,
+      voiceCall,
       onProgress: (detail) => updateHubBotWorkDetail(detail),
     });
     const replyText = (result.text ?? "").trim() || "요청을 처리했지만 표시할 내용이 없습니다. 다시 말씀해 주세요.";
@@ -7937,6 +7966,7 @@ function handleSendMessage(
       text: body.text,
       attachments: resolveAttachmentIds(body.attachments),
       reply_to_id: normalizeReplyToId(rawBody.reply_to_id),
+      voice_call: rawBody.voice_call === true,
     });
   }
   let roomId = normalizeRoomId(rawBody.room_id);
@@ -13842,6 +13872,7 @@ async function route(req: Request, url: URL): Promise<Response> {
                 text: typeof body.text === "string" ? body.text : "",
                 attachments,
                 reply_to_id: replyToId,
+                voice_call: body.voice_call === true,
               });
               if (!hubBotResult.ok) {
                 return Response.json({ error: hubBotResult.error }, { status: 400 });
