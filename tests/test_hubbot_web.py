@@ -202,6 +202,41 @@ class HubBotWebStaticTests(unittest.TestCase):
         self.assertIn("ktm-room-working-dot", self.html)
         self.assertIn("hubBotSidebarSignature(hbSidebar)", self.html)
 
+    def test_provider_dropdown_is_dynamic_and_has_expanded_fallback(self) -> None:
+        for token in (
+            "renderHubBotApiProviderOptions",
+            "hubBotProviderCatalog",
+            "HUBBOT_API_PROVIDER_FALLBACK",
+            "document.createElement('option')",
+            "option.textContent",
+            "sel.replaceChildren()",
+            "hubBotProviderDefaultsFor",
+            "applyHubBotProviderPreset",
+            "ocx-proxy",
+            "gemini-sub",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, self.html)
+        for provider_id in (
+            "openai",
+            "anthropic",
+            "gemini",
+            "zai",
+            "deepseek",
+            "xai",
+            "moonshot",
+            "kimi-coding",
+            "qwen-cloud",
+            "groq",
+            "ollama",
+            "anthropic-compat",
+        ):
+            with self.subTest(provider=provider_id):
+                self.assertIn(f"value=\"{provider_id}\"", self.html)
+        # The dynamic builder must never fall back to HTML string writers.
+        for forbidden in FORBIDDEN_HTML_WRITERS:
+            self.assertNotIn(forbidden, self.html)
+
     def test_older_hub_null_tolerance_guards(self) -> None:
         self.assertIn("function hubBotSnapshot()", self.html)
         snapshot_start = self.html.index("function hubBotSnapshot()")
@@ -288,6 +323,42 @@ console.log(JSON.stringify({ flow, terminal: ['succeeded','failed','cancelled','
         self.assertEqual(result["terminal"], [True, True, True, True, False])
         self.assertEqual(result["tabs"], [1, 0, 2, 0, 2])
         self.assertEqual(result["body"], {"provider": "grok-sub"})
+
+    def test_provider_catalog_and_defaults_are_dynamic(self) -> None:
+        result = self._run_helpers(
+            """
+const broker = {
+ providers: [
+  { id: 'zai', label: 'Z.AI', auth_type: 'api_key', default_base_url: 'https://api.z.ai/api/coding/paas/v4', default_model: 'glm-5.3' },
+  { id: 'ollama', label: 'Ollama', auth_type: 'api_key', default_base_url: 'http://127.0.0.1:11434/v1', default_model: 'llama3.1' },
+  { id: 'chatgpt-sub', label: 'ChatGPT', auth_type: 'subscription', default_base_url: '', default_model: 'gpt-5-codex' },
+ ],
+};
+const fallbackCatalog = hubBotProviderCatalog({});
+const brokerCatalog = hubBotProviderCatalog(broker);
+const out = {
+ fallbackIds: fallbackCatalog.map(p => p.id),
+ brokerIds: brokerCatalog.map(p => p.id),
+ zaiFromBroker: hubBotProviderDefaultsFor(broker, 'zai'),
+ ollamaFromBroker: hubBotProviderDefaultsFor(broker, 'ollama'),
+ zaiFallback: hubBotProviderDefaultsFor({}, 'zai'),
+ ollamaFallback: hubBotProviderDefaultsFor({}, 'ollama'),
+ ocxFallback: hubBotProviderDefaultsFor({}, 'ocx-proxy'),
+};
+console.log(JSON.stringify(out));
+"""
+        )
+        self.assertIn("zai", result["fallbackIds"])
+        self.assertIn("ollama", result["fallbackIds"])
+        self.assertIn("anthropic-compat", result["fallbackIds"])
+        self.assertEqual(result["brokerIds"], ["zai", "ollama"])
+        self.assertEqual(result["zaiFromBroker"], {"baseUrl": "https://api.z.ai/api/coding/paas/v4", "model": "glm-5.3"})
+        self.assertEqual(result["ollamaFromBroker"], {"baseUrl": "http://127.0.0.1:11434/v1", "model": "llama3.1"})
+        self.assertEqual(result["zaiFallback"]["baseUrl"], "https://api.z.ai/api/coding/paas/v4")
+        self.assertEqual(result["zaiFallback"]["model"], "glm-5.3")
+        self.assertEqual(result["ollamaFallback"]["baseUrl"], "http://127.0.0.1:11434/v1")
+        self.assertEqual(result["ocxFallback"]["baseUrl"], "http://127.0.0.1:8080/v1")
+        self.assertEqual(result["ocxFallback"]["model"], "glm-zcode/glm-5.3")
 
     def test_provider_status_and_settings_summary(self) -> None:
         result = self._run_helpers(

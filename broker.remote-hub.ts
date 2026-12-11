@@ -33,11 +33,13 @@ import { isIPv6 } from "node:net";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
 import {
-  HUBBOT_PROVIDERS,
   HubBotAuthController,
   deleteHubBotConfig,
   deriveHubBotMode,
+  getHubBotProvider,
   loadHubBotConfig,
+  normalizeHubBotBaseUrl,
+  normalizeHubBotProviderId,
   publicHubBotConfig,
   publicHubBotProviders,
   redactSecrets,
@@ -2543,22 +2545,25 @@ async function handleHubBotRoute(req: Request, url: URL, path: string, method: s
       throw new RequestValidationError("Expected a JSON object");
     }
     const patch = body as Record<string, unknown>;
-    if (typeof patch.provider === "string" && patch.provider.trim() !== "none"
-      && !HUBBOT_PROVIDERS.some((provider) => provider.id === patch.provider)) {
+    // Resolve aliases (openai-compat/custom/z.ai/ocx/...) BEFORE catalog lookup
+    // so legacy UIs and mobile clients never hit `unknown HubBot provider`.
+    const rawProvider = typeof patch.provider === "string" ? patch.provider : "";
+    const provider = rawProvider ? normalizeHubBotProviderId(rawProvider) : "";
+    if (provider && provider !== "none" && !getHubBotProvider(provider)) {
       throw new RequestValidationError("unknown HubBot provider");
     }
     if (typeof patch.base_url === "string" && patch.base_url.trim()) {
-      const validation = validateHubBotUrl(patch.base_url);
+      const validation = validateHubBotUrl(patch.base_url, { provider });
       if (!validation.ok) throw new RequestValidationError(`base_url rejected: ${validation.error}`);
     }
     if (typeof patch.oauth_refresh_url === "string" && patch.oauth_refresh_url.trim()) {
-      const validation = validateHubBotUrl(patch.oauth_refresh_url);
+      const validation = validateHubBotUrl(patch.oauth_refresh_url, { provider });
       if (!validation.ok) throw new RequestValidationError(`oauth_refresh_url rejected: ${validation.error}`);
     }
     saveHubBotConfig(hubBotSettingStore, {
-      ...(typeof patch.provider === "string" ? { provider: patch.provider } : {}),
+      ...(provider ? { provider } : {}),
       ...(typeof patch.model === "string" ? { model: patch.model } : {}),
-      ...(typeof patch.base_url === "string" ? { base_url: patch.base_url } : {}),
+      ...(typeof patch.base_url === "string" ? { base_url: normalizeHubBotBaseUrl(patch.base_url) } : {}),
       ...(typeof patch.api_key === "string" ? { api_key: patch.api_key } : {}),
       ...(typeof patch.oauth_token === "string" ? { oauth_token: patch.oauth_token } : {}),
       ...(typeof patch.oauth_refresh_token === "string" ? { oauth_refresh_token: patch.oauth_refresh_token } : {}),
@@ -2578,8 +2583,27 @@ async function handleHubBotRoute(req: Request, url: URL, path: string, method: s
     return Response.json(await hubBotConfigResponse());
   }
   if (method === "POST" && sub === "/test") {
-    await req.json().catch(() => ({}));
-    return Response.json(await testHubBotConnection(hubBotSettingStore));
+    const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+    const override: Record<string, unknown> = {};
+    if (typeof body.provider === "string" && body.provider.trim()) {
+      const provider = normalizeHubBotProviderId(body.provider);
+      if (!getHubBotProvider(provider)) throw new RequestValidationError("unknown HubBot provider");
+      override.provider = provider;
+    }
+    if (typeof body.base_url === "string" && body.base_url.trim()) {
+      const activeProvider = typeof override.provider === "string"
+        ? override.provider
+        : loadHubBotConfig(hubBotSettingStore).provider;
+      const validation = validateHubBotUrl(body.base_url, { provider: activeProvider });
+      if (!validation.ok) throw new RequestValidationError(`base_url rejected: ${validation.error}`);
+      override.base_url = normalizeHubBotBaseUrl(body.base_url);
+    }
+    if (typeof body.model === "string" && body.model.trim()) override.model = body.model.trim();
+    if (typeof body.api_key === "string" && body.api_key.trim()) override.api_key = body.api_key.trim();
+    if (typeof body.oauth_token === "string" && body.oauth_token.trim()) override.oauth_token = body.oauth_token.trim();
+    return Response.json(await testHubBotConnection(hubBotSettingStore, {
+      overrideConfig: Object.keys(override).length ? override : undefined,
+    }));
   }
   if (method === "POST" && sub === "/auth/start") {
     const body = await req.json().catch(() => ({})) as Record<string, unknown>;
