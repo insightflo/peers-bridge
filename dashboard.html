@@ -973,7 +973,53 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 .ktm-room-working-dot[hidden]{display:none!important}
 @keyframes hubbotWorkingPulse{0%,100%{opacity:.45;transform:scale(.85)}50%{opacity:1;transform:scale(1.1)}}
 @media(prefers-reduced-motion:reduce){.ktm-room-working-dot{animation:none}}
-@media(max-width:560px){#hubbotSettingsDialog{width:calc(100vw - 18px);padding:16px 14px}.hubbot-tabs{flex-wrap:nowrap}.hubbot-tab{flex:1 1 33%;min-height:42px}.hubbot-toggle-row{flex-direction:column}.hubbot-auth-actions button{flex:1 1 40%;min-height:40px}}
+@media(max-width:560px){#hubbotSettingsDialog{width:calc(100vw - 18px);padding:16px 14px}.hubbot-tabs{flex-wrap:nowrap}.hubbot-tab{flex:1 1 20%;min-height:42px;padding:7px 8px}.hubbot-toggle-row{flex-direction:column}.hubbot-auth-actions button{flex:1 1 40%;min-height:40px}}
+/* --- HubBot ops: needs-you strip, shared rules & missions --- */
+.hubbot-needs-bar{flex-shrink:0;display:grid;gap:6px;padding:9px 12px;border-bottom:1px solid var(--border);background:var(--panel-card-head);color:var(--text)}
+.hubbot-needs-bar[hidden]{display:none!important}
+.hubbot-needs-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.hubbot-needs-badge{display:inline-flex;align-items:center;padding:2px 9px;border:1px solid var(--warn-border);border-radius:999px;background:var(--notice-bg);color:var(--notice-text);font-size:11px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.hubbot-needs-badge.is-clear{border-color:var(--ok-border);background:var(--success-bg);color:var(--success-text)}
+.hubbot-needs-summary{flex:1 1 220px;min-width:0;font-size:11.5px;line-height:1.45;color:var(--soft);overflow-wrap:anywhere}
+.hubbot-needs-toggle{flex:0 0 auto;width:26px;height:26px;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--input-bg);color:var(--text);font-size:11px;line-height:1;cursor:pointer}
+.hubbot-needs-toggle:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.hubbot-needs-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.hubbot-needs-bar.is-collapsed .hubbot-needs-acts,.hubbot-needs-bar.is-collapsed .hubbot-needs-summary{display:none}
+.hubbot-needs-pill{display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:4px 10px;border:1px solid var(--border);border-radius:999px;background:var(--input-bg);color:var(--text);font-size:11px;font-weight:700;cursor:pointer}
+.hubbot-needs-pill:hover{border-color:var(--cyan)}
+.hubbot-needs-pill:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.hubbot-needs-pill[disabled]{opacity:.6;cursor:default}
+.hubbot-needs-dismiss{flex:0 0 auto;width:26px;height:26px;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--input-bg);color:var(--text);font-size:14px;line-height:1;cursor:pointer}
+.hubbot-needs-dismiss:hover{border-color:var(--rose);color:var(--rose)}
+.hubbot-needs-dismiss:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.ktm-hubbot-needs-pill{margin-left:6px;padding:1px 6px;border:1px solid var(--warn-border);border-radius:999px;background:var(--notice-bg);color:var(--notice-text);font-size:9.5px;font-weight:700;line-height:1.5;white-space:nowrap;font-variant-numeric:tabular-nums}
+.hubbot-ops-form{display:grid;gap:7px;border:1px solid var(--border);border-radius:12px;background:var(--panel-card-head);padding:12px}
+.hubbot-ops-form textarea{min-height:64px;resize:vertical}
+.hubbot-ops-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hubbot-ops-actions button{flex:0 1 auto}
+.hubbot-ops-list{display:grid;gap:8px}
+.hubbot-ops-item{display:grid;gap:6px;border:1px solid var(--border);border-radius:10px;background:var(--input-bg);padding:10px}
+.hubbot-ops-item.is-inactive{opacity:.72}
+.hubbot-ops-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.hubbot-ops-name{font-size:12.5px;font-weight:700;color:var(--text);overflow-wrap:anywhere}
+.hubbot-ops-rule{margin:0;font-size:11.5px;line-height:1.5;color:var(--soft);overflow-wrap:anywhere;white-space:pre-wrap}
+.hubbot-ops-badges{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.hubbot-ops-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border:1px solid var(--border);border-radius:999px;background:var(--panel-card-head);color:var(--text);font-size:10px;font-weight:700;white-space:nowrap}
+.hubbot-ops-badge.is-active{border-color:var(--ok-border);color:var(--success-text)}
+.hubbot-ops-badge.is-muted{border-color:var(--border-subtle);color:var(--soft)}
+.hubbot-ops-badge.st-draft{border-color:var(--border);color:var(--soft)}
+.hubbot-ops-badge.st-running{border-color:var(--work-stroke);color:var(--work-text)}
+.hubbot-ops-badge.st-done{border-color:var(--ok-border);color:var(--success-text)}
+.hubbot-ops-badge.st-cancelled{border-color:var(--danger-border);color:var(--error-text)}
+.hubbot-ops-steps{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.hubbot-ops-step{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px;line-height:1.45;color:var(--soft)}
+.hubbot-ops-step-bot{padding:1px 7px;border:1px solid var(--border);border-radius:999px;background:var(--panel-card-head);color:var(--text);font-size:10px;font-weight:700;white-space:nowrap}
+.hubbot-ops-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.hubbot-ops-acts button{flex:0 1 auto;padding:5px 10px;font-size:11px;min-height:28px}
+.hubbot-ops-empty{margin:0;padding:10px;border:1px dashed var(--border);border-radius:10px;background:var(--input-bg);color:var(--soft);font-size:11.5px;line-height:1.5}
+.hubbot-stall-input{width:88px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--input-bg);color:var(--text);font-size:12px;font-variant-numeric:tabular-nums}
+.hubbot-stall-input:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.hubbot-needs-bar{transition:none}}
 
 /* --- R1 UX Polish: W1 Command Palette & Shortcuts, W2 Triage Sidebar, W3 Board Quick-Add, W4 Search/Divider/Code-Copy, W5 Optimistic/Empty/Toast --- */
 .unread-dot,.board-col-cnt,.ktm-room-cnt,.ktm-room-search-count,.ktm-room-sec-triage{font-variant-numeric:tabular-nums}
@@ -3344,6 +3390,8 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   <button type="button" id="hubbotTabSub" class="hubbot-tab" role="tab" aria-selected="true" tabindex="0" aria-controls="hubbotPanelSub">구독 인증</button>
   <button type="button" id="hubbotTabKey" class="hubbot-tab" role="tab" aria-selected="false" tabindex="-1" aria-controls="hubbotPanelKey">LLM API 키</button>
   <button type="button" id="hubbotTabOps" class="hubbot-tab" role="tab" aria-selected="false" tabindex="-1" aria-controls="hubbotPanelOps">운영 동작</button>
+  <button type="button" id="hubbotTabMemories" class="hubbot-tab hubbot-tab-extra" role="tab" aria-selected="false" tabindex="-1" aria-controls="hubbotPanelMemories">공유 규칙</button>
+  <button type="button" id="hubbotTabMissions" class="hubbot-tab hubbot-tab-extra" role="tab" aria-selected="false" tabindex="-1" aria-controls="hubbotPanelMissions">미션</button>
  </div>
  <form id="hubbotSettingsForm" class="form" novalidate>
   <div id="hubbotPanelSub" class="hubbot-panel" role="tabpanel" aria-labelledby="hubbotTabSub" tabindex="0">
@@ -3415,6 +3463,37 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <label class="hubbot-toggle-row" for="hubbotSystemPromptExtra"><span><strong id="hubbotSystemPromptExtraLabel">추가 지시사항 (선택)</strong><br><span class="hubbot-key-hint">팀 이름 규칙, 우선순위, 말투 등 허브봇이 항상 기억할 내용을 적어두세요.</span></span></label>
    <textarea id="hubbotSystemPromptExtra" name="system_prompt_extra" rows="4" aria-describedby="hubbotSystemPromptHint" placeholder="예: 팀은 '운영 · 리서치 · 빌드' 세 이름으로 부르고, 긴급 업무는 먼저 확인을 받아 주세요."></textarea>
    <span id="hubbotSystemPromptHint" class="hubbot-key-hint">비워두면 기본 운영 지침만 사용합니다.</span>
+   <label class="hubbot-toggle-row" for="hubbotProactiveWatchdog"><span><strong id="hubbotProactiveWatchdogLabel">능동 멈춤·장애 감지</strong><br><span class="hubbot-key-hint">허브봇이 스스로 멈춘 업무와 끊긴 봇을 찾아 대화방에 알립니다.</span></span><input id="hubbotProactiveWatchdog" name="proactive_watchdog" type="checkbox" checked></label>
+   <label class="hubbot-toggle-row" for="hubbotStallMinutes"><span><strong id="hubbotStallMinutesLabel">멈춤 감지 기준 (분)</strong><br><span class="hubbot-key-hint">이 시간 동안 진짜 변화가 없으면 멈춘 업무로 판단합니다. 5~240분 사이로 설정하세요.</span></span><input id="hubbotStallMinutes" class="hubbot-stall-input" name="stall_threshold_minutes" type="number" min="5" max="240" step="5" value="15" inputmode="numeric" aria-describedby="hubbotStallMinutesHint"></label>
+   <span id="hubbotStallMinutesHint" class="hubbot-key-hint">기본값은 15분입니다.</span>
+  </div>
+  <div id="hubbotPanelMemories" class="hubbot-panel" role="tabpanel" aria-labelledby="hubbotTabMemories" tabindex="0" hidden>
+   <p class="hubbot-card-note" id="hubbotMemIntro">여기에 저장한 공유 규칙은 봇 제조사와 상관없이 모든 봇·업무 배분 요청에 자동으로 주입됩니다.</p>
+   <div class="hubbot-ops-form">
+    <label for="hubbotMemTitle"><span id="hubbotMemTitleLabel">제목</span></label>
+    <input id="hubbotMemTitle" name="mem_title" type="text" maxlength="120" autocomplete="off" placeholder="예: 배포 전 승인 규칙" aria-describedby="hubbotMemTitleHint">
+    <span id="hubbotMemTitleHint" class="hubbot-key-hint">규칙을 한눈에 구분할 짧은 제목입니다.</span>
+    <label for="hubbotMemRule"><span id="hubbotMemRuleLabel">규칙 내용</span></label>
+    <textarea id="hubbotMemRule" name="mem_rule" rows="3" placeholder="예: 프로덕션 배포 전에는 항상 대표님 승인을 받는다."></textarea>
+    <label for="hubbotMemScope"><span id="hubbotMemScopeLabel">범위</span></label>
+    <select id="hubbotMemScope" name="mem_scope" aria-describedby="hubbotMemScopeHint">
+     <option value="global">전체 (global)</option>
+     <option value="tasks">업무 (tasks)</option>
+     <option value="bots">봇 (bots)</option>
+    </select>
+    <span id="hubbotMemScopeHint" class="hubbot-key-hint">전체는 모든 업무에, 업무·봇은 해당 디스패치에만 적용됩니다.</span>
+    <div class="hubbot-ops-actions"><button type="button" id="hubbotMemAddBtn" class="primary"><span class="kub-ico-slot" data-kub-ico="plus" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">규칙 추가</span></button><span id="hubbotMemStatus" class="inline-status" role="status" aria-live="polite" hidden></span></div>
+   </div>
+   <div id="hubbotMemList" class="hubbot-ops-list" role="list" aria-live="polite"></div>
+  </div>
+  <div id="hubbotPanelMissions" class="hubbot-panel" role="tabpanel" aria-labelledby="hubbotTabMissions" tabindex="0" hidden>
+   <p class="hubbot-card-note" id="hubbotMissionIntro">목표를 입력하면 허브봇이 실행 단계와 담당 봇을 포함한 미션 계획을 만듭니다.</p>
+   <div class="hubbot-ops-form">
+    <label for="hubbotMissionGoal"><span id="hubbotMissionGoalLabel">목표</span></label>
+    <input id="hubbotMissionGoal" name="mission_goal" type="text" maxlength="200" autocomplete="off" placeholder="예: 이번 주 랜딩 페이지 리뉴얼 배포까지 끝내기">
+    <div class="hubbot-ops-actions"><button type="button" id="hubbotMissionPlanBtn" class="primary"><span class="kub-ico-slot" data-kub-ico="rocket" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">미션 계획 만들기</span></button><span id="hubbotMissionStatus" class="inline-status" role="status" aria-live="polite" hidden></span></div>
+   </div>
+   <div id="hubbotMissionList" class="hubbot-ops-list" role="list" aria-live="polite"></div>
   </div>
   <div id="hubbotSettingsStatus" class="inline-status" role="status" aria-live="polite" hidden></div>
   <div class="svc-guide-foot">
@@ -3588,6 +3667,19 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    </div>
   </div>
   <div id="ktmApprovalBanner" class="ktm-approval-banner" hidden></div>
+  <div id="hubbotNeedsYouBar" class="hubbot-needs-bar" role="region" aria-label="허브봇 확인 필요 요약" hidden>
+   <div class="hubbot-needs-head">
+    <span id="hubbotNeedsYouBadge" class="hubbot-needs-badge">확인 필요 0건</span>
+    <span id="hubbotNeedsYouSummary" class="hubbot-needs-summary">모든 봇 정상</span>
+    <button type="button" id="hubbotNeedsYouToggle" class="hubbot-needs-toggle" aria-expanded="true" aria-controls="hubbotNeedsYouActs" aria-label="확인 필요 요약 접기" title="확인 필요 요약 접기">▴</button>
+   </div>
+   <div id="hubbotNeedsYouActs" class="hubbot-needs-acts">
+    <button type="button" id="hubbotNeedsYouScanBtn" class="hubbot-needs-pill"><span class="kub-ico-slot" data-kub-ico="refresh" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">지금 점검</span></button>
+    <button type="button" id="hubbotNeedsYouMemBtn" class="hubbot-needs-pill"><span class="kub-ico-slot" data-kub-ico="board" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">공유 규칙 (0)</span></button>
+    <button type="button" id="hubbotNeedsYouMissionBtn" class="hubbot-needs-pill"><span class="kub-ico-slot" data-kub-ico="rocket" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">미션 (0)</span></button>
+    <button type="button" id="hubbotNeedsYouDismissBtn" class="hubbot-needs-dismiss" aria-label="확인 필요 요약 닫기" title="확인 필요 요약 닫기">×</button>
+   </div>
+  </div>
   <div class="ktm-log-wrap">
    <div id="ktmLog" class="ktm-log kt-chat"></div>
    <button type="button" id="ktmScrollBottomBtn" class="ktm-scroll-bottom-btn" aria-label="최신 메시지로 이동" title="최신 메시지로 이동" hidden>↓<span id="ktmScrollBottomBadge" class="ktm-scroll-bottom-badge" hidden></span></button>
@@ -14210,6 +14302,28 @@ function applyStaticLang() {
  setTxt('#hubbotTabSub', '구독 인증', 'Subscription Auth');
  setTxt('#hubbotTabKey', 'LLM API 키', 'LLM API Key');
  setTxt('#hubbotTabOps', '운영 동작', 'Operations');
+ setTxt('#hubbotTabMemories', '공유 규칙', 'Shared Rules');
+ setTxt('#hubbotTabMissions', '미션', 'Missions');
+ setTxt('#hubbotNeedsYouScanBtn .kub-lbl', '지금 점검', 'Scan now');
+ setTxt('#hubbotNeedsYouMemBtn .kub-lbl', '공유 규칙 (0)', 'Rules (0)');
+ setTxt('#hubbotNeedsYouMissionBtn .kub-lbl', '미션 (0)', 'Missions (0)');
+ setTxt('#hubbotNeedsYouBadge', '확인 필요 0건', '0 need you');
+ setTxt('#hubbotNeedsYouSummary', '모든 봇 정상', 'All bots healthy');
+ setTxt('#hubbotProactiveWatchdogLabel', '능동 멈춤·장애 감지', 'Proactive stall & failure watchdog');
+ setTxt('#hubbotStallMinutesLabel', '멈춤 감지 기준 (분)', 'Stall threshold (minutes)');
+ setTxt('#hubbotStallMinutesHint', '기본값은 15분입니다.', 'The default is 15 minutes.');
+ setTxt('#hubbotMemIntro', '여기에 저장한 공유 규칙은 봇 제조사와 상관없이 모든 봇·업무 배분 요청에 자동으로 주입됩니다.', 'Rules saved here are injected into every bot and task dispatch regardless of bot vendor.');
+ setTxt('#hubbotMemTitleLabel', '제목', 'Title');
+ setTxt('#hubbotMemTitleHint', '규칙을 한눈에 구분할 짧은 제목입니다.', 'A short title so the rule is easy to recognize.');
+ setTxt('#hubbotMemRuleLabel', '규칙 내용', 'Rule');
+ setTxt('#hubbotMemScopeLabel', '범위', 'Scope');
+ setTxt('#hubbotMemScopeHint', '전체는 모든 업무에, 업무·봇은 해당 디스패치에만 적용됩니다.', 'Global applies to every dispatch; tasks and bots apply only to those dispatches.');
+ setTxt('#hubbotMemAddBtn .kub-lbl', '규칙 추가', 'Add rule');
+ setTxt('#hubbotMissionIntro', '목표를 입력하면 허브봇이 실행 단계와 담당 봇을 포함한 미션 계획을 만듭니다.', 'Enter a goal and HubBot builds a mission plan with steps and assigned bots.');
+ setTxt('#hubbotMissionGoalLabel', '목표', 'Goal');
+ setTxt('#hubbotMissionPlanBtn .kub-lbl', '미션 계획 만들기', 'Plan mission');
+ if ($('hubbotNeedsYouBar')) $('hubbotNeedsYouBar').setAttribute('aria-label', t('허브봇 확인 필요 요약', 'HubBot needs-you summary'));
+ if ($('hubbotNeedsYouDismissBtn')) $('hubbotNeedsYouDismissBtn').setAttribute('aria-label', t('확인 필요 요약 닫기', 'Dismiss the needs-you summary'));
  setTxt('#hubbotSubIntro', '이미 로그인한 공식 CLI가 있으면 재로그인 없이 그대로 연결됩니다. 설치 여부를 자동으로 감지합니다.', 'If an official CLI is already signed in, HubBot reuses that session without another login. Installation status is detected automatically.');
  setTxt('#hubbotOauthState', '선택 사항', 'Optional');
  setTxt('label[for="hubbotOauthBaseUrl"]', 'Base URL', 'Base URL');
@@ -16287,6 +16401,12 @@ function renderMessengerSidebar() {
    apBadge.title = t('승인 대기 요청 ' + apCnt + '건', apCnt + ' pending approvals');
    nameWrap.append(document.createTextNode(' '), apBadge);
   }
+  if (entry.needsYouCount > 0) {
+   const needsPill = el('span','ktm-hubbot-needs-pill',t('확인 ' + entry.needsYouCount,'Check ' + entry.needsYouCount));
+   needsPill.title = t('허브봇 확인 필요 ' + entry.needsYouCount + '건', entry.needsYouCount + ' items need you');
+   needsPill.setAttribute('aria-label', needsPill.title);
+   nameWrap.append(document.createTextNode(' '), needsPill);
+  }
   if (isDegraded) {
    const degPill = el('span','ktm-degraded-badge',t('API 끊김','API Degraded'));
    const degErr = peerBackendError(bot);
@@ -16388,6 +16508,7 @@ function renderMessengerSidebar() {
    activityState: working ? 'working' : '', typingList: null, notifyMuted: false, bot: hbPeer,
    pendingApprovals: 0, unansweredCount: 0, hasDraft: draftStore.has(HUBBOT_ROOM_ID),
    modeBadge: hubBotModeLabel(hbSidebar), liveWorkingDot: working,
+   needsYouCount: hubBotNeedsCount(hbSidebar),
    haystack: (hbSidebar.display_name + ' hubbot 허브봇 ' + hbSub).toLowerCase(),
   });
  }
@@ -16939,6 +17060,8 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
   else delete roomUnreadDividerId[cfg.id];
  }
  if (!isHistory) markIncomingRead(raw);
+ renderHubBotNeedsYouBar();
+ if (hbRoom) void loadHubBotBriefing();
  const timeline = groupRoomTimeline(raw,cfg,roomIdx.map);
  const threadIndex = buildReplyThreadsIndex(timeline);
  lastRenderedRoomTimeline = timeline;
@@ -28502,7 +28625,7 @@ function hubBotActivityLine(hb) {
 function hubBotSidebarSignature(hb) {
  if (!hb) return 'hb:none';
  const last = hb.last_message || {};
- return ['hb', hb.mode, hb.activity, text(hb.activity_detail), text(hb.summary), text(last.id), text(last.text), text(last.created_at), hb.online ? 1 : 0].join(':');
+ return ['hb', hb.mode, hb.activity, text(hb.activity_detail), text(hb.summary), text(last.id), text(last.text), text(last.created_at), hb.online ? 1 : 0, hubBotNeedsCount(hb), hubBotCount(hb.active_memories_count), hubBotCount(hb.running_missions_count)].join(':');
 }
 function hubBotPlainObject(value) {
  return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
@@ -28591,6 +28714,8 @@ function buildHubBotConfigPayload(values = {}, existing = {}) {
   model: isOauth ? (oauthModel || model) : model,
   confirm_before_action: v.confirmBeforeAction !== false,
   auto_welcome: v.autoWelcome !== false,
+  proactive_watchdog: v.proactiveWatchdog !== false,
+  stall_threshold_minutes: hubBotClampStallMinutes(v.stallThresholdMinutes),
   system_prompt_extra: text(v.systemPromptExtra).trim(),
  };
  if (isOauth) {
@@ -28644,6 +28769,121 @@ function hubBotSettingsSummaryText(cfg, hb) {
  if (mode === 'autonomous') return t('현재: AI 자율 운영', 'Current: AI autonomous') + (brain ? ' · ' + brain : '');
  return t('현재: 1단계 기본 모드', 'Current: Stage 1 basic mode') + (brain ? ' · ' + brain : '');
 }
+// --- HubBot ops helpers (briefing / shared rules / missions) ---
+const HUBBOT_MEMORY_SCOPES = Object.freeze(['global', 'tasks', 'bots']);
+const HUBBOT_MISSION_STATUS_ALIASES = Object.freeze({
+ draft: 'draft', planned: 'draft', pending: 'draft', queued: 'draft',
+ running: 'running', in_progress: 'running', started: 'running', active: 'running',
+ done: 'done', completed: 'done', complete: 'done', finished: 'done', succeeded: 'done',
+ cancelled: 'cancelled', canceled: 'cancelled', aborted: 'cancelled', stopped: 'cancelled',
+});
+function hubBotCount(value) {
+ const n = Number(value);
+ return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+function hubBotClampStallMinutes(value) {
+ const n = Number(value);
+ if (!Number.isFinite(n) || n <= 0) return 15;
+ return Math.min(240, Math.max(5, Math.round(n)));
+}
+function hubBotWatchdogEnabled(cfg) {
+ const src = hubBotPlainObject(cfg) || {};
+ return src.proactive_watchdog !== false && src.proactiveWatchdog !== false;
+}
+function hubBotNeedsCount(hb) {
+ const src = hubBotPlainObject(hb) || {};
+ return hubBotCount(src.needs_you_count);
+}
+function normalizeHubBotBriefing(raw) {
+ const outer = hubBotPlainObject(raw) || {};
+ const src = hubBotPlainObject(outer.briefing) || outer;
+ return {
+  generated_at: text(src.generated_at).trim(),
+  needs_you_count: hubBotCount(src.needs_you_count),
+  summary: text(src.summary).trim(),
+  pending_approvals: hubBotCount(src.pending_approvals),
+  stalled_tasks: hubBotCount(src.stalled_tasks),
+  degraded_bots: hubBotCount(src.degraded_bots),
+  unanswered_rooms: hubBotCount(src.unanswered_rooms),
+  idle_bots: hubBotCount(src.idle_bots),
+ };
+}
+function normalizeHubBotMemory(raw, fallbackId = '') {
+ const src = hubBotPlainObject(raw) || {};
+ const scopeRaw = text(src.scope).trim().toLowerCase();
+ return {
+  id: text(src.id || src.memory_id || src.memoryId || fallbackId).trim(),
+  title: text(src.title || src.name).trim(),
+  rule: text(src.rule || src.content || src.text).trim(),
+  scope: HUBBOT_MEMORY_SCOPES.indexOf(scopeRaw) >= 0 ? scopeRaw : 'global',
+  active: src.active !== false && src.enabled !== false,
+  created_at: text(src.created_at || src.createdAt).trim(),
+ };
+}
+function hubBotMemoryList(res) {
+ const src = hubBotPlainObject(res);
+ const list = Array.isArray(res) ? res : (src ? (Array.isArray(src.memories) ? src.memories : (Array.isArray(src.items) ? src.items : (Array.isArray(src.data) ? src.data : []))) : []);
+ return list.map((m, i) => normalizeHubBotMemory(m, 'mem-' + i)).filter(m => m.id || m.title || m.rule);
+}
+function normalizeHubBotMissionStep(raw, idx = 0) {
+ const src = hubBotPlainObject(raw) || {};
+ return {
+  id: text(src.id || src.step_id || ('step-' + idx)).trim(),
+  title: text(src.title || src.goal || src.summary || src.label).trim(),
+  bot_id: text(src.bot_id || src.bot || src.assignee || src.owner || src.bot_name).trim(),
+  status: text(src.status).trim().toLowerCase(),
+ };
+}
+function normalizeHubBotMissionStatus(value) {
+ const key = text(value).trim().toLowerCase();
+ return HUBBOT_MISSION_STATUS_ALIASES[key] || 'draft';
+}
+function normalizeHubBotMission(raw, fallbackId = '') {
+ const src = hubBotPlainObject(raw) || {};
+ const stepsRaw = Array.isArray(src.steps) ? src.steps : (Array.isArray(src.plan) ? src.plan : (Array.isArray(src.tasks) ? src.tasks : []));
+ const steps = stepsRaw.map(normalizeHubBotMissionStep);
+ const doneFromSteps = steps.filter(s => s.status === 'done' || s.status === 'completed' || s.status === 'succeeded').length;
+ const total = hubBotCount(src.total_steps || src.total_count || src.step_count) || steps.length;
+ const done = Math.min(total || doneFromSteps, hubBotCount(src.done_steps || src.done_count) || doneFromSteps);
+ return {
+  id: text(src.id || src.mission_id || fallbackId).trim(),
+  goal: text(src.goal || src.title || src.objective).trim(),
+  status: normalizeHubBotMissionStatus(src.status),
+  steps,
+  done_count: done,
+  total_count: total,
+  created_at: text(src.created_at || src.createdAt).trim(),
+ };
+}
+function hubBotMissionList(res) {
+ const src = hubBotPlainObject(res);
+ const list = Array.isArray(res) ? res : (src ? (Array.isArray(src.missions) ? src.missions : (Array.isArray(src.items) ? src.items : (Array.isArray(src.data) ? src.data : []))) : []);
+ return list.map((m, i) => normalizeHubBotMission(m, 'mission-' + i)).filter(m => m.id || m.goal);
+}
+function hubBotMissionStatusLabel(status) {
+ const st = normalizeHubBotMissionStatus(status);
+ if (st === 'running') return t('진행 중', 'Running');
+ if (st === 'done') return t('완료', 'Done');
+ if (st === 'cancelled') return t('취소됨', 'Cancelled');
+ return t('초안', 'Draft');
+}
+function hubBotMemoryScopeLabel(scope) {
+ const sc = HUBBOT_MEMORY_SCOPES.indexOf(text(scope).trim().toLowerCase()) >= 0 ? text(scope).trim().toLowerCase() : 'global';
+ if (sc === 'tasks') return t('업무', 'Tasks');
+ if (sc === 'bots') return t('봇', 'Bots');
+ return t('전체', 'Global');
+}
+function hubBotBriefingSummaryText(briefing) {
+ const b = normalizeHubBotBriefing(briefing);
+ const parts = [];
+ if (b.pending_approvals) parts.push(t('승인 대기 ' + b.pending_approvals, b.pending_approvals + ' approvals'));
+ if (b.stalled_tasks) parts.push(t('멈춘 업무 ' + b.stalled_tasks, b.stalled_tasks + ' stalled'));
+ if (b.degraded_bots) parts.push(t('연결 끊김 ' + b.degraded_bots, b.degraded_bots + ' degraded'));
+ if (b.unanswered_rooms) parts.push(t('답장 대기 방 ' + b.unanswered_rooms, b.unanswered_rooms + ' unanswered'));
+ if (parts.length) return parts.join(' · ');
+ if (b.summary) return b.summary;
+ return t('모든 봇 정상', 'All bots healthy');
+}
 // --- HubBot UI helpers (end) ---
 
 let hubBotConfigCache = null;
@@ -28651,8 +28891,8 @@ let hubBotAuthFlow = null;
 let hubBotAuthTimer = null;
 let hubBotSettingsReturnFocus = null;
 let hubBotWelcomeAttempted = false;
-const HUBBOT_TAB_IDS = ['hubbotTabSub', 'hubbotTabKey', 'hubbotTabOps'];
-const HUBBOT_PANEL_IDS = ['hubbotPanelSub', 'hubbotPanelKey', 'hubbotPanelOps'];
+const HUBBOT_TAB_IDS = ['hubbotTabSub', 'hubbotTabKey', 'hubbotTabOps', 'hubbotTabMemories', 'hubbotTabMissions'];
+const HUBBOT_PANEL_IDS = ['hubbotPanelSub', 'hubbotPanelKey', 'hubbotPanelOps', 'hubbotPanelMemories', 'hubbotPanelMissions'];
 
 function hubBotSnapshot() {
  const fromDisplayed = displayed && displayed.hubbot ? displayed.hubbot : null;
@@ -28844,6 +29084,8 @@ function syncHubBotDialog() {
  if ($('hubbotOauthRefreshToken')) $('hubbotOauthRefreshToken').value = '';
  if ($('hubbotConfirmBeforeAction')) $('hubbotConfirmBeforeAction').checked = cfg.confirm_before_action !== false;
  if ($('hubbotAutoWelcome')) $('hubbotAutoWelcome').checked = cfg.auto_welcome !== false;
+ if ($('hubbotProactiveWatchdog')) $('hubbotProactiveWatchdog').checked = hubBotWatchdogEnabled(cfg);
+ if ($('hubbotStallMinutes')) $('hubbotStallMinutes').value = String(hubBotClampStallMinutes(cfg.stall_threshold_minutes));
  if ($('hubbotSystemPromptExtra')) $('hubbotSystemPromptExtra').value = text(cfg.system_prompt_extra);
  const keyHint = $('hubbotApiKeyHint');
  if (keyHint) {
@@ -28854,6 +29096,8 @@ function syncHubBotDialog() {
  if (oauthState) oauthState.textContent = text(cfg.oauth_connected) === 'true' || cfg.oauth_connected === true ? t('연결됨', 'Connected') : t('선택 사항', 'Optional');
  renderHubBotSubCards();
  renderHubBotAuthCard();
+ renderHubBotMemories();
+ renderHubBotMissions();
 }
 function renderHubBotSubCards() {
  const host = $('hubbotSubCards');
@@ -28922,23 +29166,28 @@ function renderHubBotAuthCard() {
  const signOutBtn = $('hubbotAuthSignOutBtn');
  if (signOutBtn) signOutBtn.dataset.provider = text(flow.provider).trim();
 }
-async function openHubBotSettingsDialog(trigger = null) {
+async function openHubBotSettingsDialog(trigger = null, tabId = 'hubbotTabSub') {
  const dlg = $('hubbotSettingsDialog');
  if (!dlg) return;
  if (!hubBotSnapshot()) return;
  hubBotSettingsReturnFocus = trigger || document.activeElement;
  setHubBotSettingsStatus('', 'success');
  setHubBotAuthStatus('', 'success');
- activateHubBotTab('hubbotTabSub', false);
+ activateHubBotTab(tabId, false);
  if (!dlg.open) dlg.showModal();
  renderHubBotSubCards();
  renderHubBotAuthCard();
+ renderHubBotMemories();
+ renderHubBotMissions();
  try {
   await loadHubBotConfig(true);
   syncHubBotDialog();
  } catch (error) {
   setHubBotSettingsStatus(error && error.message ? error.message : t('설정을 불러오지 못했습니다.', 'Could not load settings.'), 'error');
  }
+ void loadHubBotMemories(true);
+ void loadHubBotMissions(true);
+ void loadHubBotBriefing(true);
 }
 function closeHubBotSettingsDialog() {
  const dlg = $('hubbotSettingsDialog');
@@ -29051,6 +29300,8 @@ function collectHubBotConfigFormValues() {
   oauthRefreshToken: $('hubbotOauthRefreshToken') ? $('hubbotOauthRefreshToken').value : '',
   confirmBeforeAction: Boolean($('hubbotConfirmBeforeAction') && $('hubbotConfirmBeforeAction').checked),
   autoWelcome: Boolean($('hubbotAutoWelcome') && $('hubbotAutoWelcome').checked),
+  proactiveWatchdog: $('hubbotProactiveWatchdog') ? Boolean($('hubbotProactiveWatchdog').checked) : true,
+  stallThresholdMinutes: $('hubbotStallMinutes') ? $('hubbotStallMinutes').value : 15,
   systemPromptExtra: $('hubbotSystemPromptExtra') ? $('hubbotSystemPromptExtra').value : '',
  };
 }
@@ -29104,6 +29355,337 @@ async function resetHubBotConfig() {
   if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
  }
 }
+const HUBBOT_NEEDS_BAR_SESSION_KEY = 'peers_bridge.hubbotNeedsBarDismissed';
+let hubBotBriefingCache = null;
+let hubBotBriefingAt = 0;
+let hubBotBriefingLoading = false;
+let hubBotMemoriesCache = [];
+let hubBotMissionsCache = [];
+let hubBotMemoriesAvailable = true;
+let hubBotMissionsAvailable = true;
+let hubBotMemoriesLoading = false;
+let hubBotMissionsLoading = false;
+let hubBotNeedsBarDismissed = false;
+try { hubBotNeedsBarDismissed = sessionStorage.getItem(HUBBOT_NEEDS_BAR_SESSION_KEY) === '1'; } catch {}
+function hubBotApiStatus(error) {
+ const code = error && typeof error === 'object' ? Number(error.status) : NaN;
+ return Number.isFinite(code) ? code : 0;
+}
+function isHubBotEndpointMissing(error) {
+ const code = hubBotApiStatus(error);
+ return code === 404 || code === 405 || code === 501;
+}
+async function hubBotOptionalGet(path) {
+ try { return await api(path, { method: 'GET' }); }
+ catch (error) { if (isHubBotEndpointMissing(error)) return null; throw error; }
+}
+function hubBotSnapshotNumber(name) {
+ const hb = hubBotSnapshot();
+ return hb ? hubBotCount(hb[name]) : 0;
+}
+function hubBotNeedsBarVisible() {
+ return Boolean(hubBotSnapshot()) && activeRoomId === HUBBOT_ROOM_ID && !hubBotNeedsBarDismissed;
+}
+function renderHubBotNeedsYouBar() {
+ const bar = $('hubbotNeedsYouBar');
+ if (!bar) return;
+ const show = hubBotNeedsBarVisible();
+ bar.hidden = !show;
+ if (!show) return;
+ const briefing = normalizeHubBotBriefing(hubBotBriefingCache || { needs_you_count: hubBotSnapshotNumber('needs_you_count') });
+ const count = briefing.needs_you_count || hubBotSnapshotNumber('needs_you_count');
+ const badge = $('hubbotNeedsYouBadge');
+ if (badge) {
+  badge.textContent = count > 0 ? t('확인 필요 ' + count + '건', count + ' need you') : t('모든 봇 정상', 'All bots healthy');
+  badge.classList.toggle('is-clear', count === 0);
+ }
+ const summary = $('hubbotNeedsYouSummary');
+ if (summary) summary.textContent = hubBotBriefingSummaryText(briefing);
+ const memCount = hubBotSnapshotNumber('active_memories_count') || hubBotMemoriesCache.filter(m => m.active).length;
+ const missionCount = hubBotSnapshotNumber('running_missions_count') || hubBotMissionsCache.filter(m => m.status === 'running').length;
+ setKubBtnLabel('hubbotNeedsYouScanBtn', t('지금 점검', 'Scan now'));
+ setKubBtnLabel('hubbotNeedsYouMemBtn', t('공유 규칙 (' + memCount + ')', 'Rules (' + memCount + ')'));
+ setKubBtnLabel('hubbotNeedsYouMissionBtn', t('미션 (' + missionCount + ')', 'Missions (' + missionCount + ')'));
+ const toggle = $('hubbotNeedsYouToggle');
+ if (toggle) {
+  const expanded = !bar.classList.contains('is-collapsed');
+  toggle.setAttribute('aria-expanded', String(expanded));
+  toggle.textContent = expanded ? '▴' : '▾';
+  const lbl = expanded ? t('확인 필요 요약 접기', 'Collapse the needs-you summary') : t('확인 필요 요약 펼치기', 'Expand the needs-you summary');
+  toggle.setAttribute('aria-label', lbl);
+  toggle.title = lbl;
+ }
+}
+async function loadHubBotBriefing(force = false) {
+ if (!hubBotSnapshot()) return null;
+ if (hubBotBriefingLoading) return hubBotBriefingCache;
+ if (!force && hubBotBriefingCache && (Date.now() - hubBotBriefingAt) < 60000) return hubBotBriefingCache;
+ hubBotBriefingLoading = true;
+ try {
+  const res = await hubBotOptionalGet('/api/hubbot/briefing');
+  if (res) hubBotBriefingCache = normalizeHubBotBriefing(res);
+  hubBotBriefingAt = Date.now();
+ } catch {} finally {
+  hubBotBriefingLoading = false;
+ }
+ renderHubBotNeedsYouBar();
+ return hubBotBriefingCache;
+}
+async function scanHubBotWatchdog() {
+ const btn = $('hubbotNeedsYouScanBtn');
+ if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
+ try {
+  let res = null;
+  try {
+   res = await api('/api/hubbot/watchdog/scan', { method: 'POST', body: JSON.stringify({ post_to_chat: true, force: true }) });
+  } catch (error) {
+   if (!isHubBotEndpointMissing(error)) throw error;
+  }
+  if (res) {
+   hubBotBriefingCache = normalizeHubBotBriefing(res.briefing || res);
+   hubBotBriefingAt = Date.now();
+   showToast(text(res.message).trim() || t('점검을 마쳤습니다.', 'Scan complete.'), 'success');
+   await refresh();
+  } else {
+   showToast(t('이 허브는 능동 점검을 지원하지 않습니다.', 'This hub does not support proactive scans.'), 'warn');
+  }
+  renderHubBotNeedsYouBar();
+ } catch (error) {
+  showToast(error && error.message ? error.message : t('점검하지 못했습니다.', 'Could not scan.'), 'error');
+ } finally {
+  if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+ }
+}
+async function loadHubBotMemories(force = false) {
+ if (!hubBotSnapshot()) return;
+ if (hubBotMemoriesLoading) return;
+ if (!force && hubBotMemoriesCache.length) return;
+ hubBotMemoriesLoading = true;
+ try {
+  const res = await hubBotOptionalGet('/api/hubbot/memories');
+  hubBotMemoriesAvailable = res != null;
+  if (res != null) hubBotMemoriesCache = hubBotMemoryList(res);
+ } catch {} finally {
+  hubBotMemoriesLoading = false;
+ }
+ renderHubBotMemories();
+ renderHubBotNeedsYouBar();
+}
+async function addHubBotMemory() {
+ const titleEl = $('hubbotMemTitle'), ruleEl = $('hubbotMemRule'), scopeEl = $('hubbotMemScope');
+ const title = titleEl ? titleEl.value.trim() : '';
+ const rule = ruleEl ? ruleEl.value.trim() : '';
+ const scope = scopeEl ? text(scopeEl.value).trim() || 'global' : 'global';
+ if (!rule) {
+  status('hubbotMemStatus', t('규칙 내용을 입력해 주세요.', 'Enter the rule text.'), 'error');
+  return;
+ }
+ const btn = $('hubbotMemAddBtn');
+ if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
+ status('hubbotMemStatus', '', 'success');
+ try {
+  await api('/api/hubbot/memories', { method: 'POST', body: JSON.stringify({ title: title || rule.slice(0, 40), rule, scope, active: true }) });
+  if (titleEl) titleEl.value = '';
+  if (ruleEl) ruleEl.value = '';
+  if (scopeEl) scopeEl.value = 'global';
+  hubBotMemoriesCache = [];
+  await loadHubBotMemories(true);
+  status('hubbotMemStatus', t('규칙을 추가했습니다.', 'Rule added.'), 'success');
+  if (titleEl && typeof titleEl.focus === 'function') titleEl.focus();
+ } catch (error) {
+  if (isHubBotEndpointMissing(error)) {
+   hubBotMemoriesAvailable = false;
+   renderHubBotMemories();
+   status('hubbotMemStatus', t('이 허브는 공유 규칙을 지원하지 않습니다.', 'This hub does not support shared rules.'), 'error');
+  } else {
+   status('hubbotMemStatus', error && error.message ? error.message : t('규칙을 추가하지 못했습니다.', 'Could not add the rule.'), 'error');
+  }
+ } finally {
+  if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+ }
+}
+async function toggleHubBotMemory(mem, btn, item) {
+ if (!mem || !mem.id) return;
+ const next = !mem.active;
+ if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
+ try {
+  await api('/api/hubbot/memories/' + encodeURIComponent(mem.id), { method: 'PATCH', body: JSON.stringify({ active: next }) });
+  mem.active = next;
+  if (btn) {
+   btn.setAttribute('aria-pressed', String(next));
+   btn.classList.toggle('is-active', next);
+   btn.classList.toggle('is-muted', !next);
+   btn.textContent = next ? t('사용 중', 'Active') : t('꺼짐', 'Off');
+  }
+  if (item) item.classList.toggle('is-inactive', !next);
+  status('hubbotMemStatus', '', 'success');
+  renderHubBotNeedsYouBar();
+ } catch (error) {
+  status('hubbotMemStatus', error && error.message ? error.message : t('규칙을 바꾸지 못했습니다.', 'Could not update the rule.'), 'error');
+ } finally {
+  if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+ }
+}
+async function deleteHubBotMemory(mem) {
+ if (!mem || !mem.id) return;
+ try {
+  await api('/api/hubbot/memories/' + encodeURIComponent(mem.id), { method: 'DELETE' });
+  hubBotMemoriesCache = hubBotMemoriesCache.filter(m => m.id !== mem.id);
+  renderHubBotMemories();
+  renderHubBotNeedsYouBar();
+  status('hubbotMemStatus', t('규칙을 삭제했습니다.', 'Rule deleted.'), 'success');
+ } catch (error) {
+  status('hubbotMemStatus', error && error.message ? error.message : t('규칙을 삭제하지 못했습니다.', 'Could not delete the rule.'), 'error');
+ }
+}
+function renderHubBotMemories() {
+ const host = $('hubbotMemList');
+ if (!host) return;
+ host.replaceChildren();
+ if (!hubBotMemoriesAvailable) {
+  host.append(el('p', 'hubbot-ops-empty', t('이 허브는 공유 규칙을 지원하지 않습니다. 연결된 허브를 업데이트하면 사용할 수 있습니다.', 'This hub does not support shared rules. Update the connected hub to use them.')));
+  return;
+ }
+ if (!hubBotMemoriesCache.length) {
+  host.append(el('p', 'hubbot-ops-empty', t('아직 공유 규칙이 없습니다. 위에서 첫 규칙을 추가해 보세요.', 'No shared rules yet. Add the first rule above.')));
+  return;
+ }
+ for (const mem of hubBotMemoriesCache) {
+  const item = el('div', 'hubbot-ops-item' + (mem.active ? '' : ' is-inactive'));
+  item.setAttribute('role', 'listitem');
+  const head = el('div', 'hubbot-ops-head');
+  head.append(el('span', 'hubbot-ops-name', mem.title || clipText(mem.rule, 40) || mem.id));
+  const badges = el('div', 'hubbot-ops-badges');
+  badges.append(el('span', 'hubbot-ops-badge', hubBotMemoryScopeLabel(mem.scope)));
+  head.append(badges);
+  item.append(head);
+  if (mem.rule) item.append(el('p', 'hubbot-ops-rule', mem.rule));
+  const acts = el('div', 'hubbot-ops-acts');
+  const toggle = el('button', 'hubbot-ops-badge ' + (mem.active ? 'is-active' : 'is-muted'), mem.active ? t('사용 중', 'Active') : t('꺼짐', 'Off'));
+  toggle.type = 'button';
+  toggle.setAttribute('aria-pressed', String(mem.active));
+  toggle.setAttribute('aria-label', t('이 규칙 사용 여부 바꾸기', 'Toggle this rule'));
+  toggle.addEventListener('click', () => { void toggleHubBotMemory(mem, toggle, item); });
+  acts.append(toggle);
+  const del = el('button', 'danger');
+  del.type = 'button';
+  del.setAttribute('aria-label', t('이 규칙 삭제', 'Delete this rule'));
+  del.append(createKubaiIcon('trash', { size: 'sm' }), el('span', 'kub-lbl', t('삭제', 'Delete')));
+  del.addEventListener('click', () => { void deleteHubBotMemory(mem); });
+  acts.append(del);
+  item.append(acts);
+  host.append(item);
+ }
+}
+async function loadHubBotMissions(force = false) {
+ if (!hubBotSnapshot()) return;
+ if (hubBotMissionsLoading) return;
+ if (!force && hubBotMissionsCache.length) return;
+ hubBotMissionsLoading = true;
+ try {
+  const res = await hubBotOptionalGet('/api/hubbot/missions');
+  hubBotMissionsAvailable = res != null;
+  if (res != null) hubBotMissionsCache = hubBotMissionList(res);
+ } catch {} finally {
+  hubBotMissionsLoading = false;
+ }
+ renderHubBotMissions();
+ renderHubBotNeedsYouBar();
+}
+async function planHubBotMission() {
+ const goalEl = $('hubbotMissionGoal');
+ const goal = goalEl ? goalEl.value.trim() : '';
+ if (!goal) {
+  status('hubbotMissionStatus', t('목표를 입력해 주세요.', 'Enter a goal.'), 'error');
+  return;
+ }
+ const btn = $('hubbotMissionPlanBtn');
+ if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
+ status('hubbotMissionStatus', t('계획을 만드는 중…', 'Planning…'), 'success');
+ try {
+  await api('/api/hubbot/missions', { method: 'POST', body: JSON.stringify({ goal, auto_plan: true }) });
+  if (goalEl) goalEl.value = '';
+  hubBotMissionsCache = [];
+  await loadHubBotMissions(true);
+  status('hubbotMissionStatus', t('미션 계획을 만들었습니다.', 'Mission plan created.'), 'success');
+ } catch (error) {
+  if (isHubBotEndpointMissing(error)) {
+   hubBotMissionsAvailable = false;
+   renderHubBotMissions();
+   status('hubbotMissionStatus', t('이 허브는 미션을 지원하지 않습니다.', 'This hub does not support missions.'), 'error');
+  } else {
+   status('hubbotMissionStatus', error && error.message ? error.message : t('미션 계획을 만들지 못했습니다.', 'Could not create the mission plan.'), 'error');
+  }
+ } finally {
+  if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+ }
+}
+async function runHubBotMissionAction(mem, action) {
+ if (!mem || !mem.id) return;
+ const path = '/api/hubbot/missions/' + encodeURIComponent(mem.id) + '/' + action;
+ try {
+  await api(path, { method: 'POST', body: '{}' });
+  hubBotMissionsCache = [];
+  await loadHubBotMissions(true);
+  status('hubbotMissionStatus', action === 'launch' ? t('미션을 실행했습니다.', 'Mission launched.') : t('미션을 취소했습니다.', 'Mission cancelled.'), 'success');
+ } catch (error) {
+  status('hubbotMissionStatus', error && error.message ? error.message : t('미션을 바꾸지 못했습니다.', 'Could not update the mission.'), 'error');
+ }
+}
+function renderHubBotMissions() {
+ const host = $('hubbotMissionList');
+ if (!host) return;
+ host.replaceChildren();
+ if (!hubBotMissionsAvailable) {
+  host.append(el('p', 'hubbot-ops-empty', t('이 허브는 미션을 지원하지 않습니다. 연결된 허브를 업데이트하면 사용할 수 있습니다.', 'This hub does not support missions. Update the connected hub to use them.')));
+  return;
+ }
+ if (!hubBotMissionsCache.length) {
+  host.append(el('p', 'hubbot-ops-empty', t('아직 미션이 없습니다. 목표를 입력해 첫 미션을 계획해 보세요.', 'No missions yet. Enter a goal to plan the first mission.')));
+  return;
+ }
+ for (const mission of hubBotMissionsCache) {
+  const item = el('div', 'hubbot-ops-item');
+  item.setAttribute('role', 'listitem');
+  const head = el('div', 'hubbot-ops-head');
+  head.append(el('span', 'hubbot-ops-name', mission.goal || mission.id));
+  const badges = el('div', 'hubbot-ops-badges');
+  badges.append(el('span', 'hubbot-ops-badge st-' + mission.status, hubBotMissionStatusLabel(mission.status)));
+  if (mission.total_count || mission.steps.length) {
+   badges.append(el('span', 'hubbot-ops-badge', t('진행 ' + mission.done_count + '/' + (mission.total_count || mission.steps.length), mission.done_count + '/' + (mission.total_count || mission.steps.length) + ' done')));
+  }
+  head.append(badges);
+  item.append(head);
+  if (mission.steps.length) {
+   const list = el('ul', 'hubbot-ops-steps');
+   for (const step of mission.steps) {
+    const li = el('li', 'hubbot-ops-step');
+    li.append(el('span', 'hubbot-ops-step-title', step.title || step.id));
+    if (step.bot_id) li.append(el('span', 'hubbot-ops-step-bot', step.bot_id));
+    if (step.status) li.append(el('span', 'hubbot-ops-badge is-muted', hubBotMissionStatusLabel(step.status)));
+    list.append(li);
+   }
+   item.append(list);
+  }
+  const acts = el('div', 'hubbot-ops-acts');
+  if (mission.status === 'draft') {
+   const launch = el('button', 'primary');
+   launch.type = 'button';
+   launch.append(createKubaiIcon('play', { size: 'sm' }), el('span', 'kub-lbl', t('실행', 'Launch')));
+   launch.addEventListener('click', () => { launch.disabled = true; void runHubBotMissionAction(mission, 'launch'); });
+   acts.append(launch);
+  }
+  if (mission.status === 'draft' || mission.status === 'running') {
+   const cancel = el('button', 'danger');
+   cancel.type = 'button';
+   cancel.append(createKubaiIcon('stop', { size: 'sm' }), el('span', 'kub-lbl', t('취소', 'Cancel')));
+   cancel.addEventListener('click', () => { cancel.disabled = true; void runHubBotMissionAction(mission, 'cancel'); });
+   acts.append(cancel);
+  }
+  if (acts.childNodes.length) item.append(acts);
+  host.append(item);
+ }
+}
 function applyHubBotProviderDefaults() {
  const sel = $('hubbotApiProvider');
  if (!sel) return;
@@ -29155,6 +29737,36 @@ if ($('hubbotAuthCopyCodeBtn')) $('hubbotAuthCopyCodeBtn').addEventListener('cli
  const code = hubBotAuthFlow ? text(hubBotAuthFlow.user_code).trim() : '';
  if (!code) return;
  try { await navigator.clipboard.writeText(code); showToast(t('인증 코드를 복사했습니다.', 'Authorization code copied.'), 'success'); } catch {}
+});
+if ($('hubbotNeedsYouScanBtn')) $('hubbotNeedsYouScanBtn').addEventListener('click', () => { void scanHubBotWatchdog(); });
+if ($('hubbotNeedsYouMemBtn')) $('hubbotNeedsYouMemBtn').addEventListener('click', () => { void openHubBotSettingsDialog($('hubbotNeedsYouMemBtn'), 'hubbotTabMemories'); });
+if ($('hubbotNeedsYouMissionBtn')) $('hubbotNeedsYouMissionBtn').addEventListener('click', () => { void openHubBotSettingsDialog($('hubbotNeedsYouMissionBtn'), 'hubbotTabMissions'); });
+if ($('hubbotNeedsYouToggle')) $('hubbotNeedsYouToggle').addEventListener('click', () => {
+ const bar = $('hubbotNeedsYouBar');
+ if (!bar) return;
+ bar.classList.toggle('is-collapsed');
+ renderHubBotNeedsYouBar();
+});
+if ($('hubbotNeedsYouDismissBtn')) $('hubbotNeedsYouDismissBtn').addEventListener('click', () => {
+ hubBotNeedsBarDismissed = true;
+ try { sessionStorage.setItem(HUBBOT_NEEDS_BAR_SESSION_KEY, '1'); } catch {}
+ renderHubBotNeedsYouBar();
+});
+if ($('hubbotMemAddBtn')) $('hubbotMemAddBtn').addEventListener('click', () => { void addHubBotMemory(); });
+if ($('hubbotMemTitle')) $('hubbotMemTitle').addEventListener('keydown', event => {
+ if (event.key !== 'Enter') return;
+ event.preventDefault();
+ void addHubBotMemory();
+});
+if ($('hubbotMissionPlanBtn')) $('hubbotMissionPlanBtn').addEventListener('click', () => { void planHubBotMission(); });
+if ($('hubbotMissionGoal')) $('hubbotMissionGoal').addEventListener('keydown', event => {
+ if (event.key !== 'Enter') return;
+ event.preventDefault();
+ void planHubBotMission();
+});
+if ($('hubbotStallMinutes')) $('hubbotStallMinutes').addEventListener('change', () => {
+ const input = $('hubbotStallMinutes');
+ if (input) input.value = String(hubBotClampStallMinutes(input.value));
 });
 
 hydrateKubaiIconSlots(document);
