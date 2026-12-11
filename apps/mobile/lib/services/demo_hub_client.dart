@@ -157,6 +157,8 @@ class DemoHubApiClient extends HubApiClient {
   final List<ChatRoomInfo> _rooms = <ChatRoomInfo>[];
   final List<ChatMessage> _messages = <ChatMessage>[];
   final List<TaskItem> _tasks = <TaskItem>[];
+  final Set<String> _hiddenTaskRoomIds = <String>{};
+  bool _autoHideCompletedTaskRooms = false;
   final List<HumanApproval> _approvals = <HumanApproval>[];
   final Map<String, MessageAttachment> _attachmentsById =
       <String, MessageAttachment>{};
@@ -2252,6 +2254,46 @@ class DemoHubApiClient extends HubApiClient {
   @override
   Future<HubBotMission> cancelHubBotMission(int id) async {
     return _setMissionStatus(id, 'cancelled');
+  }
+
+  Set<String> _completedTaskRoomIds() => <String>{
+    for (final task in _tasks)
+      if (task.status.toLowerCase() == 'done' ||
+          task.status.toLowerCase() == 'completed')
+        'task:${task.id}',
+  };
+
+  HiddenTaskRoomPrefs _hiddenTaskPrefs() => HiddenTaskRoomPrefs(
+    hiddenRoomIds: Set<String>.unmodifiable(_hiddenTaskRoomIds),
+    autoHideCompleted: _autoHideCompletedTaskRooms,
+  );
+
+  @override
+  Future<HiddenTaskRoomPrefs?> fetchHiddenTaskRooms() async =>
+      _hiddenTaskPrefs();
+
+  @override
+  Future<HiddenTaskRoomPrefs?> saveHiddenTaskRooms({
+    Set<String>? hiddenRoomIds,
+    bool? autoHideCompleted,
+  }) async {
+    if (hiddenRoomIds != null) {
+      _hiddenTaskRoomIds
+        ..clear()
+        ..addAll(
+          hiddenRoomIds.map((id) => id.trim()).where((id) => id.isNotEmpty),
+        );
+    }
+    if (autoHideCompleted != null) {
+      _autoHideCompletedTaskRooms = autoHideCompleted;
+    }
+    return _hiddenTaskPrefs();
+  }
+
+  @override
+  Future<HiddenTaskRoomPrefs?> hideAllCompletedTaskRooms() async {
+    _hiddenTaskRoomIds.addAll(_completedTaskRoomIds());
+    return _hiddenTaskPrefs();
   }
 
   @override

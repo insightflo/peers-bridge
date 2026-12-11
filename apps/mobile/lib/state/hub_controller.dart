@@ -182,6 +182,7 @@ class HubController extends ChangeNotifier {
   static const _kBgAlertsEnabledKey = 'peers_bridge.bg_alerts_enabled.v1';
   static const _kVoiceEnginePrefKey = 'peers_bridge.voice_engine.v1';
   static const _kAutoReadTtsKey = 'peers_bridge.auto_read_tts.v1';
+  static const _kHiddenTaskRoomsKey = 'peers_bridge.hiddenTaskRooms';
   static const _kReadMapPrefix = 'peers_bridge.read_map.';
   static const _kGithubStarStateKey = 'peers_bridge.github_star_state.v1';
   static const _kGithubStarSnoozeUntilKey =
@@ -444,6 +445,16 @@ class HubController extends ChangeNotifier {
   List<TaskItem> _tasks = const [];
   List<TaskItem> get tasks => _tasks;
 
+  Set<String> _hiddenTaskRoomIds = <String>{};
+  bool _autoHideCompletedTaskRooms = false;
+
+  /// Completed `task:<id>` rooms the user explicitly hid from the chat list.
+  Set<String> get hiddenTaskRoomIds =>
+      Set<String>.unmodifiable(_hiddenTaskRoomIds);
+
+  /// When true every completed `task:<id>` room is hidden automatically.
+  bool get autoHideCompletedTaskRooms => _autoHideCompletedTaskRooms;
+
   List<HumanApproval> _approvals = const [];
   List<HumanApproval> get approvals => _approvals;
 
@@ -604,7 +615,11 @@ class HubController extends ChangeNotifier {
       if (!ids.contains(r.id)) ids.add(r.id);
     }
     for (final rid in _roomMessages.keys) {
-      if (rid.startsWith('task:') && !ids.contains(rid)) {
+      // Never resurrect `task:<id>` rooms whose task was deleted; keep active and
+      // completed tasks cleanly listed (ChatsTab filters completed rooms).
+      if (rid.startsWith('task:') &&
+          taskForRoom(rid) != null &&
+          !ids.contains(rid)) {
         ids.add(rid);
       }
     }
@@ -613,6 +628,150 @@ class HubController extends ChangeNotifier {
       if (!ids.contains(did)) ids.add(did);
     }
     return ids;
+  }
+
+  /// True when [roomId] belongs to a finished (`done`/`completed`) task.
+  bool isCompletedTaskRoom(String roomId) {
+    if (!roomId.trim().startsWith('task:')) return false;
+    final status = taskForRoom(roomId)?.status.trim().toLowerCase() ?? '';
+    return status == 'done' || status == 'completed';
+  }
+
+  /// True when a completed task room is hidden (explicitly or auto).
+  bool isTaskRoomHidden(String roomId) {
+    final id = roomId.trim();
+    if (!isCompletedTaskRoom(id)) return false;
+    return _autoHideCompletedTaskRooms || _hiddenTaskRoomIds.contains(id);
+  }
+
+  /// Hides one completed task room from the chat list.
+  Future<void> hideTaskRoom(String roomId) async {
+    final id = roomId.trim();
+    if (!isCompletedTaskRoom(id)) return;
+    _hiddenTaskRoomIds.add(id);
+    notifyListeners();
+    await _saveHiddenTaskRoomPrefs();
+    unawaited(_syncHiddenTaskRoomsToServer());
+  }
+
+  /// Restores one completed task room.
+  ///
+  /// When auto-hide is enabled, disabling it would normally reveal every
+  /// completed room. Instead we pin every OTHER completed task room into
+  /// [hiddenTaskRoomIds] first so only the restored room reappears.
+  Future<void> restoreTaskRoom(String roomId) async {
+    final id = roomId.trim();
+    if (!isCompletedTaskRoom(id)) return;
+    if (_autoHideCompletedTaskRooms) {
+      final others = _completedTaskRoomIds()..remove(id);
+      _hiddenTaskRoomIds
+        ..addAll(others)
+        ..remove(id);
+      _autoHideCompletedTaskRooms = false;
+    } else {
+      _hiddenTaskRoomIds.remove(id);
+    }
+    notifyListeners();
+    await _saveHiddenTaskRoomPrefs();
+    unawaited(_syncHiddenTaskRoomsToServer());
+  }
+
+  /// Hides every currently visible completed task room.
+  ///
+  /// Returns the number of rooms newly hidden.
+  Future<int> hideAllCompletedTaskRooms() async {
+    final visible = _completedTaskRoomIds()
+        .where((id) => !isTaskRoomHidden(id))
+        .toList();
+    if (visible.isEmpty) return 0;
+    _hiddenTaskRoomIds.addAll(visible);
+    notifyListeners();
+    await _saveHiddenTaskRoomPrefs();
+    unawaited(_syncHiddenTaskRoomsToServer());
+    return visible.length;
+  }
+
+  /// Toggles automatic hiding of all completed task rooms.
+  Future<void> setAutoHideCompletedTaskRooms(bool enabled) async {
+    if (_autoHideCompletedTaskRooms == enabled) return;
+    _autoHideCompletedTaskRooms = enabled;
+    notifyListeners();
+    await _saveHiddenTaskRoomPrefs();
+    unawaited(_syncHiddenTaskRoomsToServer());
+  }
+
+  /// Reveals every hidden completed task room.
+  Future<void> restoreAllHiddenTaskRooms() async {
+    if (!_autoHideCompletedTaskRooms && _hiddenTaskRoomIds.isEmpty) return;
+    _autoHideCompletedTaskRooms = false;
+    _hiddenTaskRoomIds.clear();
+    notifyListeners();
+    await _saveHiddenTaskRoomPrefs();
+    unawaited(_syncHiddenTaskRoomsToServer());
+  }
+
+  Set<String> _completedTaskRoomIds() => <String>{
+    for (final task in _tasks)
+      if (task.status.trim().toLowerCase() == 'done' ||
+          task.status.trim().toLowerCase() == 'completed')
+        'task:${task.id}',
+  };
+
+  void _loadHiddenTaskRoomPrefs(SharedPreferences prefs) {
+    _hiddenTaskRoomIds = <String>{};
+    _autoHideCompletedTaskRooms = false;
+    final raw = prefs.getString(_kHiddenTaskRoomsKey);
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return;
+      final prefsModel = HiddenTaskRoomPrefs.fromJson(decoded);
+      _hiddenTaskRoomIds = prefsModel.hiddenRoomIds.toSet();
+      _autoHideCompletedTaskRooms = prefsModel.autoHideCompleted;
+    } catch (_) {}
+  }
+
+  Future<void> _saveHiddenTaskRoomPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _kHiddenTaskRoomsKey,
+        jsonEncode(
+          HiddenTaskRoomPrefs(
+            hiddenRoomIds: _hiddenTaskRoomIds,
+            autoHideCompleted: _autoHideCompletedTaskRooms,
+          ).toJson(),
+        ),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _syncHiddenTaskRoomsToServer() async {
+    final c = _client;
+    if (c == null) return;
+    try {
+      await c.saveHiddenTaskRooms(
+        hiddenRoomIds: _hiddenTaskRoomIds,
+        autoHideCompleted: _autoHideCompletedTaskRooms,
+      );
+    } catch (_) {
+      // Older hubs return null; network failures must never surface a SnackBar.
+    }
+  }
+
+  Future<void> _reconcileHiddenTaskRooms() async {
+    final c = _client;
+    if (c == null) return;
+    try {
+      final remote = await c.fetchHiddenTaskRooms();
+      if (remote == null) return;
+      _hiddenTaskRoomIds = remote.hiddenRoomIds.toSet();
+      _autoHideCompletedTaskRooms = remote.autoHideCompleted;
+      notifyListeners();
+      await _saveHiddenTaskRoomPrefs();
+    } catch (_) {
+      // Preserve the local cache when the hub predates the route.
+    }
   }
 
   static int? parseTaskRoomId(String roomId) {
@@ -1533,6 +1692,7 @@ class HubController extends ChangeNotifier {
     _chatDensity = rawDensity == 'compact' ? 'compact' : 'comfortable';
     _loadQuietHoursFromPrefs(prefs);
     _loadOutboxFromPrefs(prefs);
+    _loadHiddenTaskRoomPrefs(prefs);
     _appLanguage = parseAppLanguage(
       prefs.getString(_kLanguageKey),
       fallback: defaultLanguage,
@@ -1858,6 +2018,7 @@ class HubController extends ChangeNotifier {
     final rawDensity = prefs.getString(_kChatDensityKey);
     _chatDensity = rawDensity == 'compact' ? 'compact' : 'comfortable';
     _loadQuietHoursFromPrefs(prefs);
+    _loadHiddenTaskRoomPrefs(prefs);
     _appLanguage = parseAppLanguage(
       prefs.getString(_kLanguageKey),
       fallback: defaultLanguage,
@@ -3407,6 +3568,7 @@ class HubController extends ChangeNotifier {
       }
       unawaited(_syncBackgroundAlerts());
       _startSse(epoch);
+      unawaited(_reconcileHiddenTaskRooms());
       // Non-blocking: the update check runs in the background and must never
       // delay or break the SSE hookup above.
       unawaited(checkForUpdates());

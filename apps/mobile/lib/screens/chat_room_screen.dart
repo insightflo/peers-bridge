@@ -6670,6 +6670,35 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
   }
 
+  Future<void> _toggleHiddenTaskRoom(AppStrings s) async {
+    final roomId = widget.roomId;
+    final wasHidden = widget.controller.isTaskRoomHidden(roomId);
+    if (wasHidden) {
+      await widget.controller.restoreTaskRoom(roomId);
+    } else {
+      await widget.controller.hideTaskRoom(roomId);
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(
+            wasHidden
+                ? s.t(
+                    '이 업무방을 목록에 다시 표시합니다.',
+                    'Showing this task room in the list again.',
+                  )
+                : s.t(
+                    '이 업무방을 목록에서 숨겼습니다.',
+                    'Hid this task room from the list.',
+                  ),
+          ),
+        ),
+      );
+  }
+
   PreferredSizeWidget _buildSelectionAppBar({
     required AppStrings s,
     required bool isDark,
@@ -7572,6 +7601,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     );
                   case 'split_topic':
                     unawaited(_showSplitTopicRoomSheet(context));
+                  case 'toggle_hide_task':
+                    unawaited(_toggleHiddenTaskRoom(s));
                   case 'room_goal':
                     unawaited(_showRoomGoalDialog(s));
                   case 'copy_transcript':
@@ -7727,6 +7758,26 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         icon: KubaiIconName.board,
                         color: accentColor,
                         label: s.t('업무 주제로 분리', 'Split to Topic Room'),
+                      ),
+                    ),
+                  );
+                }
+                if (isTaskTopic &&
+                    widget.controller.isCompletedTaskRoom(widget.roomId)) {
+                  final hidden = widget.controller.isTaskRoomHidden(
+                    widget.roomId,
+                  );
+                  items.add(
+                    PopupMenuItem(
+                      key: const ValueKey('room-menu-toggle-hide-task'),
+                      value: 'toggle_hide_task',
+                      child: KubaiPopupMenuRow(
+                        icon: KubaiIconName.eye,
+                        color: accentColor,
+                        active: hidden,
+                        label: hidden
+                            ? s.t('목록에 다시 보이기', 'Show in list again')
+                            : s.t('목록에서 숨기기', 'Hide from list'),
                       ),
                     ),
                   );
