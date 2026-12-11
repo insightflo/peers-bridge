@@ -888,3 +888,206 @@ func TestAgyStickySawLocalUserInputAcrossPeersBridgeFormattedInput(t *testing.T)
 		}
 	}
 }
+
+func TestAgyAutomatedSystemUserInputDoesNotTriggerLocalDisarm(t *testing.T) {
+	automated := []string{
+		"<hc>t8q8 worker exited with code 0</hc>",
+		"<USER_REQUEST>\n<hc from=\"worker-1\">finished</hc>\n</USER_REQUEST>",
+		"[dgate 병렬 배차 깨우기]\n작업 완료",
+		"<USER_REQUEST>\n[dgate 자동 깨우기] 확인해줘\n</USER_REQUEST>",
+		"[dgate 병렬 배차 요청] 다음 단계",
+		"<USER_REQUEST>\n<SYSTEM_MESSAGE>task finished</SYSTEM_MESSAGE>\n</USER_REQUEST>",
+	}
+	for _, s := range automated {
+		if !isAutomatedSystemUserInput(s) {
+			t.Errorf("isAutomatedSystemUserInput(%q) = false, want true", s)
+		}
+	}
+
+	human := []string{
+		"로컬 터미널 비공개 질문",
+		"<USER_REQUEST>\n로컬에서 직접 입력\n</USER_REQUEST>",
+		"what does <hc> mean in this repo?",
+		"dgate 설정 어떻게 바꿔?",
+		"[peers-bridge · CEO] 원격 메시지",
+		"",
+	}
+	for _, s := range human {
+		if isAutomatedSystemUserInput(s) {
+			t.Errorf("isAutomatedSystemUserInput(%q) = true, want false", s)
+		}
+	}
+
+	home := t.TempDir()
+	cid := "conv-auto-sys"
+	tx := filepath.Join(home, ".gemini", "antigravity-cli", "brain", cid, ".system_generated", "logs", "transcript.jsonl")
+	writeJSONL(t, tx, []map[string]any{
+		{"step_index": 1, "type": "USER_INPUT", "content": "<USER_REQUEST>\n[peers-bridge · CEO] 병렬 작업 시작\n</USER_REQUEST>"},
+		{"step_index": 2, "type": "PLANNER_RESPONSE", "content": "시작했습니다"},
+	})
+
+	tracker := &Tracker{HomeDir: home}
+	cur := tracker.SnapshotCursor("agy", "", cid)
+
+	appendJSONL(t, tx, []map[string]any{
+		{"step_index": 3, "type": "USER_INPUT", "content": "<USER_REQUEST>\n<hc>t8q8 exited with code 0</hc>\n</USER_REQUEST>"},
+		{"step_index": 4, "type": "PLANNER_RESPONSE", "content": "워커 t8q8 작업 완료 보고"},
+	})
+
+	st := tracker.Poll(cur, "")
+	if !st.Found || st.IsWorking {
+		t.Fatalf("expected completed state after <hc> wakeup, got %+v", st)
+	}
+	if st.SawLocalUserInput || st.LocalUserInput || st.SawUserInput || st.UserInputCount != 0 || st.LastUserPrompt != "" {
+		t.Fatalf("automated <hc> USER_INPUT must not set local/user flags: %+v", st)
+	}
+	if st.FinalReply != "워커 t8q8 작업 완료 보고" {
+		t.Fatalf("FinalReply = %q, want 워커 t8q8 작업 완료 보고", st.FinalReply)
+	}
+
+	cur2 := tracker.AdvanceCursor(cur, st)
+	appendJSONL(t, tx, []map[string]any{
+		{"step_index": 5, "type": "USER_INPUT", "content": "<USER_REQUEST>\n[dgate 자동 깨우기] 결과 정리\n</USER_REQUEST>"},
+		{"step_index": 6, "type": "PLANNER_RESPONSE", "content": "dgate 자동 깨우기 후속 보고"},
+	})
+	st2 := tracker.Poll(cur2, "")
+	if st2.SawLocalUserInput || st2.LocalUserInput || st2.SawUserInput || st2.UserInputCount != 0 {
+		t.Fatalf("automated [dgate ...] USER_INPUT must not set local/user flags: %+v", st2)
+	}
+	if st2.FinalReply != "dgate 자동 깨우기 후속 보고" {
+		t.Fatalf("FinalReply = %q, want dgate 자동 깨우기 후속 보고", st2.FinalReply)
+	}
+
+	// Real local human input MUST still trigger SawLocalUserInput & suppress FinalReply.
+	cur3 := tracker.AdvanceCursor(cur2, st2)
+	appendJSONL(t, tx, []map[string]any{
+		{"step_index": 7, "type": "USER_INPUT", "content": "<USER_REQUEST>\n비밀 로컬 질문\n</USER_REQUEST>"},
+		{"step_index": 8, "type": "PLANNER_RESPONSE", "content": "비공개 로컬 답변"},
+	})
+	st3 := tracker.Poll(cur3, "")
+	if !st3.SawLocalUserInput || !st3.LocalUserInput || !st3.SawUserInput || st3.UserInputCount != 1 {
+		t.Fatalf("real local human input must set local/user flags: %+v", st3)
+	}
+	if st3.FinalReply != "" {
+		t.Fatalf("real local reply leaked into FinalReply: %q", st3.FinalReply)
+	}
+}
+
+func TestAgyTranscriptShrinkGuardNoFalseLocalDisarm(t *testing.T) {
+	home := t.TempDir()
+	cid := "conv-shrink"
+	tx := filepath.Join(home, ".gemini", "antigravity-cli", "brain", cid, ".system_generated", "logs", "transcript.jsonl")
+	writeJSONL(t, tx, []map[string]any{
+		{"step_index": 1, "type": "USER_INPUT", "content": "오래된 로컬 질문"},
+		{"step_index": 2, "type": "PLANNER_RESPONSE", "content": "오래된 로컬 답변"},
+		{"step_index": 3, "type": "USER_INPUT", "content": "두번째 로컬 질문"},
+		{"step_index": 4, "type": "PLANNER_RESPONSE", "content": "두번째 로컬 답변"},
+		{"step_index": 5, "type": "USER_INPUT", "content": "[peers-bridge · CEO] 작업 요청"},
+		{"step_index": 6, "type": "PLANNER_RESPONSE", "content": "초기 응답"},
+	})
+
+	tracker := &Tracker{HomeDir: home}
+	cur := tracker.SnapshotCursor("agy", "", cid)
+	if cur.LineCount != 6 || cur.LastEventID != "agy:6" {
+		t.Fatalf("unexpected initial cursor: %+v", cur)
+	}
+
+	// Case A: Rollup shrinks file from 6 lines to 4 lines keeping step 1 (old local) + step 6 + new steps 7..8.
+	writeJSONL(t, tx, []map[string]any{
+		{"step_index": 1, "type": "USER_INPUT", "content": "오래된 로컬 질문"},
+		{"step_index": 6, "type": "PLANNER_RESPONSE", "content": "초기 응답"},
+		{"step_index": 7, "type": "SYSTEM_MESSAGE", "content": "<SYSTEM_MESSAGE>done</SYSTEM_MESSAGE>"},
+		{"step_index": 8, "type": "PLANNER_RESPONSE", "content": "롤업 이후 완료"},
+	})
+	stA := tracker.Poll(cur, "")
+	if stA.SawLocalUserInput || stA.LocalUserInput || stA.SawUserInput || stA.UserInputCount != 0 {
+		t.Fatalf("Case A rollup shrink triggered false local disarm: %+v", stA)
+	}
+	if stA.FinalReply != "롤업 이후 완료" || stA.FinalEventID != "agy:8" {
+		t.Fatalf("Case A unexpected reply: %+v", stA)
+	}
+
+	// Case B: Rollup drops step 6 completely and keeps only newer steps 7..8.
+	writeJSONL(t, tx, []map[string]any{
+		{"step_index": 7, "type": "SYSTEM_MESSAGE", "content": "<SYSTEM_MESSAGE>done</SYSTEM_MESSAGE>"},
+		{"step_index": 8, "type": "PLANNER_RESPONSE", "content": "스텝 전진 완료"},
+	})
+	stB := tracker.Poll(cur, "")
+	if stB.SawLocalUserInput || stB.LocalUserInput || stB.FinalReply != "스텝 전진 완료" {
+		t.Fatalf("Case B unexpected state: %+v", stB)
+	}
+
+	// Case C: Truncation leaves only older historical lines (<= step 6) containing old local USER_INPUT.
+	writeJSONL(t, tx, []map[string]any{
+		{"step_index": 1, "type": "USER_INPUT", "content": "오래된 로컬 질문"},
+		{"step_index": 2, "type": "PLANNER_RESPONSE", "content": "오래된 로컬 답변"},
+	})
+	stC := tracker.Poll(cur, "")
+	if stC.SawLocalUserInput || stC.LocalUserInput || stC.SawUserInput || stC.UserInputCount != 0 || stC.FinalReply != "" {
+		t.Fatalf("Case C historical truncation must not falsely disarm or leak old reply: %+v", stC)
+	}
+
+	// Case D: Legacy cursor with empty LastEventID + shrink must also avoid scanning index 0.
+	legacyCur := cur
+	legacyCur.LastEventID = ""
+	stD := tracker.Poll(legacyCur, "")
+	if stD.SawLocalUserInput || stD.LocalUserInput || stD.SawUserInput || stD.UserInputCount != 0 || stD.FinalReply != "" {
+		t.Fatalf("Case D legacy shrink must not falsely disarm: %+v", stD)
+	}
+}
+
+func TestTrackerPollSafeReResolveOnMissingOrEmptyPinnedFile(t *testing.T) {
+	home := t.TempDir()
+	projDir := filepath.Join(home, "work", "app")
+	if err := os.MkdirAll(projDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	marker := "[peers-bridge · CEO] 새 대화 파일 재해석"
+
+	oldTx := filepath.Join(home, ".gemini", "antigravity-cli", "brain", "cid-old-pinned", ".system_generated", "logs", "transcript.jsonl")
+	newTx := filepath.Join(home, ".gemini", "antigravity-cli", "brain", "cid-new-active", ".system_generated", "logs", "transcript.jsonl")
+	writeJSONL(t, oldTx, []map[string]any{
+		{"step_index": 1, "type": "SYSTEM_MESSAGE", "content": "Command Working Directory: " + projDir},
+	})
+
+	tracker := &Tracker{HomeDir: home}
+	cur := tracker.SnapshotCursor("agy", projDir, "")
+	if cur.Path != oldTx {
+		t.Fatalf("SnapshotCursor path = %q, want %q", cur.Path, oldTx)
+	}
+
+	// Trigger once on oldTx so shouldReprobe's 1s cache is warm.
+	_ = tracker.Poll(cur, marker)
+
+	// Old pinned file becomes empty (0 bytes) while newTx appears with marker.
+	if err := os.WriteFile(oldTx, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeJSONL(t, newTx, []map[string]any{
+		{"step_index": 1, "type": "SYSTEM_MESSAGE", "content": "Command Working Directory: " + projDir},
+		{"step_index": 2, "type": "USER_INPUT", "content": "<USER_REQUEST>\n" + marker + "\n</USER_REQUEST>"},
+		{"step_index": 3, "type": "PLANNER_RESPONSE", "content": "빈 파일에서 새 파일로 복구"},
+	})
+
+	stEmpty := tracker.Poll(cur, marker)
+	if !stEmpty.Found || !stEmpty.TurnStarted || stEmpty.FinalReply != "빈 파일에서 새 파일로 복구" || stEmpty.NextCursor.Path != newTx {
+		t.Fatalf("empty pinned file re-resolve failed: %+v", stEmpty)
+	}
+
+	// Old pinned file is removed completely while newTx has marker -> safely re-resolves with zeroed offsets.
+	if err := os.Remove(oldTx); err != nil {
+		t.Fatal(err)
+	}
+	curHighOffset := cur
+	curHighOffset.LineCount = 99
+	stRemoved := tracker.Poll(curHighOffset, marker)
+	if !stRemoved.Found || !stRemoved.TurnStarted || stRemoved.FinalReply != "빈 파일에서 새 파일로 복구" || stRemoved.NextCursor.Path != newTx {
+		t.Fatalf("removed pinned file re-resolve failed: %+v", stRemoved)
+	}
+
+	// If marker is NOT in any remaining file, removed pinned file must NOT attach to unrelated transcript.
+	stMismatch := tracker.Poll(curHighOffset, "[peers-bridge · CEO] 존재하지 않는 마커")
+	if stMismatch.Found || stMismatch.FinalReply != "" {
+		t.Fatalf("removed pinned file must not attach to unrelated file: %+v", stMismatch)
+	}
+}

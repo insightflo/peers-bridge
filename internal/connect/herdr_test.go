@@ -1099,3 +1099,451 @@ func TestHerdrBgWatch_SendErrorRetryCapStopsAfterTwoFailures(t *testing.T) {
 		t.Fatalf("unexpected post-recovery hub sends: %+v", sent)
 	}
 }
+
+type slowSubprocessRunner struct {
+	mu        sync.Mutex
+	terminal  HcTerminal
+	readDelay time.Duration
+	findDelay time.Duration
+	waitDelay time.Duration
+	readCalls int
+	findCalls int
+}
+
+func (r *slowSubprocessRunner) Find(_ context.Context, _ string) (HcTerminal, error) {
+	r.mu.Lock()
+	r.findCalls++
+	d := r.findDelay
+	term := r.terminal
+	r.mu.Unlock()
+	if d > 0 {
+		time.Sleep(d)
+	}
+	return term, nil
+}
+
+func (r *slowSubprocessRunner) Read(_ context.Context, _ string, _ int) (string, error) {
+	r.mu.Lock()
+	r.readCalls++
+	d := r.readDelay
+	r.mu.Unlock()
+	if d > 0 {
+		time.Sleep(d)
+	}
+	return "", nil
+}
+
+func (r *slowSubprocessRunner) Send(context.Context, string, string) error { return nil }
+
+func (r *slowSubprocessRunner) Wait(ctx context.Context, _ string, _ time.Duration) error {
+	if r.waitDelay <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(r.waitDelay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+type stagedFlushTracker struct {
+	mu           sync.Mutex
+	polls        int
+	turnStartAt  int
+	finalReplyAt int
+	finalReply   string
+}
+
+func (f *stagedFlushTracker) SnapshotCursor(_, _, _ string) any {
+	return transcripts.Cursor{CLI: "agy", Path: "/tmp/staged/transcript.jsonl"}
+}
+
+func (f *stagedFlushTracker) Poll(_ any, _ string) HerdrTranscriptState {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.polls++
+	st := HerdrTranscriptState{
+		Found:          true,
+		Provider:       "agy",
+		NextCursorPath: "/tmp/staged/transcript.jsonl",
+		NextCursor:     transcripts.Cursor{CLI: "agy", Path: "/tmp/staged/transcript.jsonl", LineCount: f.polls},
+	}
+	if f.turnStartAt > 0 && f.polls >= f.turnStartAt {
+		st.TurnStarted = true
+	}
+	if f.finalReplyAt > 0 && f.polls >= f.finalReplyAt {
+		st.TurnStarted = true
+		st.FinalReply = f.finalReply
+		st.FinalEventID = "agy:3780"
+	}
+	return st
+}
+
+func (f *stagedFlushTracker) AdvanceCursor(_ any, st HerdrTranscriptState) any {
+	if st.NextCursor != nil {
+		return st.NextCursor
+	}
+	return transcripts.Cursor{CLI: "agy", Path: "/tmp/staged/transcript.jsonl"}
+}
+
+func TestWaitForLiveReplyPostWaitSkipsSlowHcSubprocessesAndRequiresMinPolls(t *testing.T) {
+	// Production default poll interval (500ms) must enforce at least 15s settle grace.
+	prodAg := &HerdrAgent{}
+	if got := prodAg.postWaitSettleGrace(500 * time.Millisecond); got < DefaultHerdrPostWaitSettleGrace {
+		t.Fatalf("prod postWaitSettleGrace(500ms) = %s, want >= %s", got, DefaultHerdrPostWaitSettleGrace)
+	}
+
+	runner := &slowSubprocessRunner{
+		terminal:  HcTerminal{Address: "t4kw", Status: "idle", State: "live", Agent: "agy"},
+		readDelay: 60 * time.Millisecond,
+		findDelay: 60 * time.Millisecond,
+		waitDelay: 2 * time.Millisecond,
+	}
+	// Poll #1 happens on waitDone; polls #2..#4 are in postWaitMode; poll #5 flushes TurnStarted+FinalReply.
+	tracker := &stagedFlushTracker{
+		turnStartAt:  4,
+		finalReplyAt: 5,
+		finalReply:   "네, 앞으로 허더라고 부를게요",
+	}
+	ag := &HerdrAgent{
+		Runner:              runner,
+		ReplyWait:           2 * time.Second,
+		ReplyPollInterval:   5 * time.Millisecond,
+		PostWaitSettleGrace: 20 * time.Millisecond,
+		Transcripts:         tracker,
+		ScreenActivityFn:    func(string) bool { return false },
+		LiveStatusFn:        func(string) string { return "" },
+	}
+
+	cur := tracker.SnapshotCursor("agy", "", "")
+	out, err := ag.waitForLiveReply(context.Background(), "t4kw", "", "[peers-bridge · CEO] 허더", "[peers-bridge · CEO]", 0, cur)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.reply != "네, 앞으로 허더라고 부를게요" || out.timedOut {
+		t.Fatalf("expected flushed reply without timeout, got %+v", out)
+	}
+	runner.mu.Lock()
+	reads, finds := runner.readCalls, runner.findCalls
+	runner.mu.Unlock()
+	// Only the single Read right when hc wait returned; ZERO per-tick Find/Read during postWaitMode!
+	if reads > 1 || finds > 0 {
+		t.Fatalf("postWaitMode ran redundant hc subprocesses while transcript was found: reads=%d finds=%d", reads, finds)
+	}
+}
+
+func TestHerdrBgWatch_ArmsOnCleanEmptySettleAndRelaysLateFlush(t *testing.T) {
+	fx := newAgyBgTestFixture(t, "cid-2520-empty-settle")
+	fx.agent.ReplyWait = 500 * time.Millisecond
+	fx.agent.ReplyPollInterval = 5 * time.Millisecond
+	fx.agent.PostWaitSettleGrace = 25 * time.Millisecond
+
+	var sentPrompt string
+	fx.runner.onSend = func(_ context.Context, _, prompt string) error {
+		sentPrompt = prompt
+		// Simulate L3780 NOT flushed yet when hc wait exits cleanly!
+		return nil
+	}
+	fx.runner.onWait = func(_ context.Context, _ string, _ time.Duration) error {
+		return nil
+	}
+
+	msg := hub.Message{ID: 2519, FromID: "ceo", FromAlias: "CEO", FromRole: "human", RoomID: "room-main", Text: "허더 응답 테스트"}
+	if err := fx.agent.HandleMessages(context.Background(), []hub.Message{msg}); err != nil {
+		t.Fatalf("HandleMessages: %v", err)
+	}
+
+	sent := fx.hub.messages()
+	if len(sent) != 1 || !strings.Contains(sent[0].Text, "새 응답을 감지하지 못했습니다") {
+		t.Fatalf("expected existing empty-settle fallback text contract, got %+v", sent)
+	}
+	if !fx.agent.HasBackgroundWatch() {
+		t.Fatal("expected bgWatch to be armed after empty clean-settle fallback")
+	}
+
+	// Late flush arrives 2s later in production -> relayed by bgWatch!
+	fx.appendEvents(
+		map[string]any{"step_index": 3777, "type": "USER_INPUT", "content": "<USER_REQUEST>\n" + sentPrompt + "\n</USER_REQUEST>"},
+		map[string]any{"step_index": 3780, "type": "PLANNER_RESPONSE", "content": "지연 플러시된 최종 답변입니다"},
+	)
+
+	if !fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("expected PollBackgroundFollowup to relay late-flushed reply after empty clean-settle")
+	}
+	if fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("second PollBackgroundFollowup must not double-send")
+	}
+
+	sent = fx.hub.messages()
+	if len(sent) != 2 || sent[1].Text != "지연 플러시된 최종 답변입니다" || sent[1].ToID != "ceo" || sent[1].ReplyToID != 2519 {
+		t.Fatalf("unexpected relayed messages: %+v", sent)
+	}
+}
+
+func TestHerdrBgWatch_AutomatedSystemUserInputRelaysWhileRealLocalDisarms(t *testing.T) {
+	fx := newAgyBgTestFixture(t, "cid-auto-vs-local")
+	fx.runner.onSend = func(_ context.Context, _, prompt string) error {
+		fx.appendEvents(
+			map[string]any{"step_index": 1, "type": "USER_INPUT", "content": "<USER_REQUEST>\n" + prompt + "\n</USER_REQUEST>"},
+			map[string]any{"step_index": 2, "type": "PLANNER_RESPONSE", "content": "초기 접수 완료"},
+		)
+		return nil
+	}
+
+	msg := hub.Message{ID: 3001, FromID: "ceo", FromRole: "human", RoomID: "room-auto", Text: "병렬 워커 돌려줘"}
+	if err := fx.agent.HandleMessages(context.Background(), []hub.Message{msg}); err != nil {
+		t.Fatalf("HandleMessages: %v", err)
+	}
+	if !fx.agent.HasBackgroundWatch() {
+		t.Fatal("expected bgWatch armed")
+	}
+
+	// (1) hc worker notification recorded as USER_INPUT must NOT disarm bgWatch.
+	fx.appendEvents(
+		map[string]any{"step_index": 3, "type": "USER_INPUT", "content": "<USER_REQUEST>\n<hc>t8q8 exited with code 0</hc>\n</USER_REQUEST>"},
+		map[string]any{"step_index": 4, "type": "PLANNER_RESPONSE", "content": "워커 t8q8 완료 결과"},
+	)
+	if !fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("expected follow-up after <hc> USER_INPUT to relay")
+	}
+	if !fx.agent.HasBackgroundWatch() {
+		t.Fatal("bgWatch must stay armed after <hc> USER_INPUT relay")
+	}
+
+	// (2) dgate wakeup recorded as USER_INPUT must NOT disarm bgWatch.
+	fx.appendEvents(
+		map[string]any{"step_index": 5, "type": "USER_INPUT", "content": "[dgate 병렬 배차 깨우기]\n검증 시작"},
+		map[string]any{"step_index": 6, "type": "PLANNER_RESPONSE", "content": "dgate 후속 결과"},
+	)
+	if !fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("expected follow-up after [dgate ...] USER_INPUT to relay")
+	}
+	if !fx.agent.HasBackgroundWatch() {
+		t.Fatal("bgWatch must stay armed after [dgate ...] USER_INPUT relay")
+	}
+
+	// (3) Genuine local keyboard input MUST still disarm immediately and log reason.
+	fx.appendEvents(
+		map[string]any{"step_index": 7, "type": "USER_INPUT", "content": "로컬에서 직접 친 비밀 질문"},
+		map[string]any{"step_index": 8, "type": "PLANNER_RESPONSE", "content": "절대 유출 금지"},
+	)
+	if fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("real local input must NOT relay")
+	}
+	if fx.agent.HasBackgroundWatch() {
+		t.Fatal("real local input must disarm bgWatch")
+	}
+
+	sent := fx.hub.messages()
+	if len(sent) != 3 || sent[1].Text != "워커 t8q8 완료 결과" || sent[2].Text != "dgate 후속 결과" {
+		t.Fatalf("unexpected hub sends: %+v", sent)
+	}
+
+	foundClearLog := false
+	for _, ln := range fx.logLines() {
+		if strings.Contains(ln, "[herdr-bgwatch] cleared alias=AgyBot reason=local_user_input") {
+			foundClearLog = true
+			break
+		}
+	}
+	if !foundClearLog {
+		t.Fatalf("expected clearWatch log with reason=local_user_input, got logs: %v", fx.logLines())
+	}
+}
+
+func TestHerdrBgWatch_SlidingTTLHardCeilingAndClearReasonLogs(t *testing.T) {
+	if DefaultHerdrBgWatchMaxRelays != 40 {
+		t.Fatalf("DefaultHerdrBgWatchMaxRelays = %d, want 40", DefaultHerdrBgWatchMaxRelays)
+	}
+	if DefaultHerdrBgWatchMaxDuration != 6*time.Hour {
+		t.Fatalf("DefaultHerdrBgWatchMaxDuration = %s, want 6h", DefaultHerdrBgWatchMaxDuration)
+	}
+
+	fx := newAgyBgTestFixture(t, "cid-sliding-ttl")
+	fx.agent.BgWatchTTL = 120 * time.Millisecond
+	fx.agent.BgWatchMaxDuration = 280 * time.Millisecond
+	fx.runner.onSend = func(_ context.Context, _, prompt string) error {
+		fx.appendEvents(
+			map[string]any{"step_index": 1, "type": "USER_INPUT", "content": prompt},
+			map[string]any{"step_index": 2, "type": "PLANNER_RESPONSE", "content": "초기 응답"},
+		)
+		return nil
+	}
+
+	msg := hub.Message{ID: 4001, FromID: "ceo", FromRole: "human", RoomID: "room-ttl", Text: "긴 작업"}
+	if err := fx.agent.HandleMessages(context.Background(), []hub.Message{msg}); err != nil {
+		t.Fatalf("HandleMessages: %v", err)
+	}
+
+	// Active progress at ~60ms refreshes sliding 120ms TTL (so it survives past initial 120ms).
+	time.Sleep(60 * time.Millisecond)
+	fx.appendEvents(
+		map[string]any{"step_index": 3, "type": "SYSTEM_MESSAGE", "content": "<SYSTEM_MESSAGE>running</SYSTEM_MESSAGE>"},
+		map[string]any{"step_index": 4, "type": "PLANNER_RESPONSE", "tool_calls": []any{map[string]any{"name": "run_command"}}},
+	)
+	if fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("must not relay while still working")
+	}
+
+	// Past initial 120ms TTL (~140ms total), still within refreshed sliding window (~180ms) and 280ms ceiling -> relays!
+	time.Sleep(80 * time.Millisecond)
+	fx.appendEvents(
+		map[string]any{"step_index": 5, "type": "TOOL_RESULT", "content": "ok"},
+		map[string]any{"step_index": 6, "type": "PLANNER_RESPONSE", "content": "슬라이딩 TTL 연장 후 결과"},
+	)
+	if !fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("expected relay to succeed past initial TTL thanks to sliding refresh")
+	}
+
+	// Wait past the 280ms hard ceiling -> must expire and log reason=expired.
+	time.Sleep(180 * time.Millisecond)
+	if fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("must not relay past hard max duration ceiling")
+	}
+	if fx.agent.HasBackgroundWatch() {
+		t.Fatal("bgWatch must be cleared after hard max duration ceiling")
+	}
+
+	foundExpired := false
+	for _, ln := range fx.logLines() {
+		if strings.Contains(ln, "[herdr-bgwatch] cleared alias=AgyBot reason=expired") {
+			foundExpired = true
+			break
+		}
+	}
+	if !foundExpired {
+		t.Fatalf("expected [herdr-bgwatch] cleared reason=expired log, got %v", fx.logLines())
+	}
+}
+
+func TestHerdrBgWatch_SupportsNonAgyCLIs(t *testing.T) {
+	home := t.TempDir()
+	projDir := filepath.Join(home, "work", "claude-proj")
+	if err := os.MkdirAll(projDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Mirror Claude project slug encoding (non-alphanumeric replaced with '-').
+	normProj := projDir
+	if real, err := filepath.EvalSymlinks(projDir); err == nil && real != "" {
+		normProj = filepath.Clean(real)
+	}
+	var slugBuf strings.Builder
+	for _, r := range normProj {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' {
+			slugBuf.WriteRune(r)
+		} else {
+			slugBuf.WriteByte('-')
+		}
+	}
+	claudePath := filepath.Join(home, ".claude", "projects", slugBuf.String(), "sess-claude-bg.jsonl")
+	if err := os.MkdirAll(filepath.Dir(claudePath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	appendClaude := func(recs ...map[string]any) {
+		t.Helper()
+		f, err := os.OpenFile(claudePath, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o644)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		for _, rec := range recs {
+			b, _ := json.Marshal(rec)
+			_, _ = f.Write(append(b, '\n'))
+		}
+	}
+	appendClaude(map[string]any{"type": "session-owner", "sessionId": "sess-claude-bg"})
+
+	recHub := newBgRecordingHub(t)
+	runner := &bgScriptedRunner{
+		terminal: HcTerminal{Address: "t-claude", Status: "idle", State: "live", Cwd: projDir, Agent: "claude"},
+	}
+	runner.onSend = func(_ context.Context, _, prompt string) error {
+		appendClaude(
+			map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": prompt}},
+			map[string]any{"type": "assistant", "uuid": "c1", "isSidechain": false, "message": map[string]any{
+				"role": "assistant", "stop_reason": "end_turn",
+				"content": []any{map[string]any{"type": "text", "text": "클로드 1차 응답"}},
+			}},
+		)
+		return nil
+	}
+
+	var logs []string
+	var logMu sync.Mutex
+	ag := &HerdrAgent{
+		Hub:               recHub.client,
+		Runner:            runner,
+		Terminal:          "t-claude",
+		Alias:             "ClaudeBot",
+		CLI:               "claude",
+		Cwd:               projDir,
+		ConversationID:    "sess-claude-bg",
+		BusyPolicy:        "queue",
+		ReplyWait:         500 * time.Millisecond,
+		ReplyPollInterval: 5 * time.Millisecond,
+		Transcripts:       &transcriptsAdapter{inner: &transcripts.Tracker{HomeDir: home}},
+		ScreenActivityFn:  func(string) bool { return false },
+		LiveStatusFn:      func(string) string { return "" },
+		Logger: func(s string) {
+			logMu.Lock()
+			logs = append(logs, s)
+			logMu.Unlock()
+		},
+	}
+
+	msg := hub.Message{ID: 5001, FromID: "ceo", FromRole: "human", RoomID: "room-c", Text: "클로드 백그라운드 테스트"}
+	if err := ag.HandleMessages(context.Background(), []hub.Message{msg}); err != nil {
+		t.Fatalf("HandleMessages: %v", err)
+	}
+	if !ag.HasBackgroundWatch() {
+		t.Fatal("expected bgWatch to arm for claude CLI (not agy-only)")
+	}
+
+	// Follow-up assistant reply arrives in Claude transcript.
+	appendClaude(map[string]any{
+		"type": "assistant", "uuid": "c2", "isSidechain": false,
+		"message": map[string]any{
+			"role": "assistant", "stop_reason": "end_turn",
+			"content": []any{map[string]any{"type": "text", "text": "클로드 백그라운드 후속 완료"}},
+		},
+	})
+	if !ag.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("expected claude bgWatch follow-up to relay")
+	}
+
+	sent := recHub.messages()
+	if len(sent) != 2 || sent[1].Text != "클로드 백그라운드 후속 완료" {
+		t.Fatalf("unexpected claude hub sends: %+v", sent)
+	}
+
+	// Real local human input in Claude transcript must disarm and log.
+	appendClaude(
+		map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": "로컬 클로드 비밀 질문"}},
+		map[string]any{"type": "assistant", "uuid": "c3", "isSidechain": false, "message": map[string]any{
+			"role": "assistant", "stop_reason": "end_turn",
+			"content": []any{map[string]any{"type": "text", "text": "유출 금지"}},
+		}},
+	)
+	if ag.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("claude local user input must suppress relay")
+	}
+	if ag.HasBackgroundWatch() {
+		t.Fatal("claude local user input must disarm bgWatch")
+	}
+	logMu.Lock()
+	gotLogs := append([]string(nil), logs...)
+	logMu.Unlock()
+	foundClear := false
+	for _, ln := range gotLogs {
+		if strings.Contains(ln, "[herdr-bgwatch] cleared alias=ClaudeBot reason=local_user_input") {
+			foundClear = true
+			break
+		}
+	}
+	if !foundClear {
+		t.Fatalf("expected claude clearWatch log, got %v", gotLogs)
+	}
+}

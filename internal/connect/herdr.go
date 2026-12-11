@@ -32,15 +32,25 @@ const (
 	herdrRecentRepliesMax = 10
 	herdrMaxFollowupTurns = 5
 
-	// DefaultHerdrBgWatchTTL bounds how long a post-turn background follow-up
-	// watch may relay late agy transcript replies.
+	// DefaultHerdrBgWatchTTL bounds idle inactivity before a post-turn
+	// background follow-up watch expires (sliding window refreshed on progress).
 	DefaultHerdrBgWatchTTL = 30 * time.Minute
+	// DefaultHerdrBgWatchMaxDuration is the hard upper lifetime bound for a
+	// sliding post-turn background follow-up watch.
+	DefaultHerdrBgWatchMaxDuration = 6 * time.Hour
 	// DefaultHerdrBgWatchMaxRelays bounds how many background follow-up replies
 	// one watch may relay before it disarms.
-	DefaultHerdrBgWatchMaxRelays = 10
+	DefaultHerdrBgWatchMaxRelays = 40
 	// DefaultHerdrBgWatchMaxSendRetries bounds retries of the same relayed event
 	// after hub send errors, preventing timeout-after-delivery duplicate storms.
 	DefaultHerdrBgWatchMaxSendRetries = 2
+	// DefaultHerdrPostWaitSettleGrace is the minimum wall-clock grace window
+	// after a clean early `hc wait` return so structured CLIs can flush final
+	// transcript responses before settling empty.
+	DefaultHerdrPostWaitSettleGrace = 15 * time.Second
+	// herdrMinPostWaitTranscriptPolls requires at least this many transcript
+	// poll cycles in postWaitMode before settling empty.
+	herdrMinPostWaitTranscriptPolls = 4
 )
 
 var herdrBackoffSchedule = []time.Duration{
@@ -584,7 +594,9 @@ type herdrBgWatch struct {
 	marker             string
 	turnGen            int64
 	dispatchSeq        int64
+	armedAt            time.Time
 	expiresAt          time.Time
+	maxExpiresAt       time.Time
 	relaysLeft         int
 	lastRelayedEventID string
 	retryEventID       string
@@ -592,28 +604,30 @@ type herdrBgWatch struct {
 }
 
 type HerdrAgent struct {
-	Hub               *hub.Client
-	Runner            HcRunnerInterface
-	Terminal, Alias   string
-	CLI               string
-	Cwd               string
-	ConversationID    string
-	Summary           string
-	AgyRunner         AgyRunner
-	BusyPolicy        string
-	QueueAck          bool
-	CoalesceSec       float64
-	AttachmentsDir    string
-	ReplyWait         time.Duration
-	ReplyPollInterval time.Duration
-	BgWatchTTL        time.Duration
-	BgWatchMaxRelays  int
-	DisableBgWatch    bool
-	Transcripts       HerdrTranscriptTracker
-	ReplyRefiner      func(before, after, promptMarker string) string
-	ScreenActivityFn  func(string) bool
-	LiveStatusFn      func(string) string
-	Logger            func(string)
+	Hub                 *hub.Client
+	Runner              HcRunnerInterface
+	Terminal, Alias     string
+	CLI                 string
+	Cwd                 string
+	ConversationID      string
+	Summary             string
+	AgyRunner           AgyRunner
+	BusyPolicy          string
+	QueueAck            bool
+	CoalesceSec         float64
+	AttachmentsDir      string
+	ReplyWait           time.Duration
+	ReplyPollInterval   time.Duration
+	PostWaitSettleGrace time.Duration
+	BgWatchTTL          time.Duration
+	BgWatchMaxDuration  time.Duration
+	BgWatchMaxRelays    int
+	DisableBgWatch      bool
+	Transcripts         HerdrTranscriptTracker
+	ReplyRefiner        func(before, after, promptMarker string) string
+	ScreenActivityFn    func(string) bool
+	LiveStatusFn        func(string) string
+	Logger              func(string)
 
 	dispatchMu         sync.Mutex
 	mu                 sync.Mutex
@@ -655,11 +669,38 @@ func (a *HerdrAgent) bgWatchTTL() time.Duration {
 	return DefaultHerdrBgWatchTTL
 }
 
+func (a *HerdrAgent) bgWatchMaxDuration() time.Duration {
+	if a.BgWatchMaxDuration > 0 {
+		return a.BgWatchMaxDuration
+	}
+	return DefaultHerdrBgWatchMaxDuration
+}
+
 func (a *HerdrAgent) bgWatchMaxRelays() int {
 	if a.BgWatchMaxRelays > 0 {
 		return a.BgWatchMaxRelays
 	}
 	return DefaultHerdrBgWatchMaxRelays
+}
+
+func (a *HerdrAgent) postWaitSettleGrace(pollInterval time.Duration) time.Duration {
+	if a.PostWaitSettleGrace > 0 {
+		return a.PostWaitSettleGrace
+	}
+	window := 4 * pollInterval
+	if pollInterval < 200*time.Millisecond {
+		if scaled := 6 * pollInterval; scaled > window {
+			window = scaled
+		}
+		if window <= 0 {
+			window = 40 * time.Millisecond
+		}
+		return window
+	}
+	if window < DefaultHerdrPostWaitSettleGrace {
+		window = DefaultHerdrPostWaitSettleGrace
+	}
+	return window
 }
 
 func (a *HerdrAgent) resolvedCLI() string {
@@ -671,8 +712,44 @@ func (a *HerdrAgent) resolvedCLI() string {
 	switch {
 	case base == "agy" || strings.HasPrefix(base, "agy-") || base == "antigravity" || strings.HasPrefix(base, "antigravity-"):
 		return "agy"
+	case base == "claude" || strings.HasPrefix(base, "claude-"):
+		return "claude"
+	case base == "codex" || strings.HasPrefix(base, "codex-") || base == "openai-codex" || strings.HasPrefix(base, "openai-codex-"):
+		return "codex"
+	case base == "pi" || strings.HasPrefix(base, "pi-"):
+		return "pi"
+	case base == "gemini" || strings.HasPrefix(base, "gemini-"):
+		return "gemini"
+	case base == "opencode" || strings.HasPrefix(base, "opencode-"):
+		return "opencode"
 	default:
 		return base
+	}
+}
+
+func isSupportedBgWatchProvider(provider string) bool {
+	switch strings.ToLower(strings.TrimSpace(provider)) {
+	case "agy", "claude", "codex", "pi", "gemini", "opencode":
+		return true
+	default:
+		return false
+	}
+}
+
+func (a *HerdrAgent) logBgWatchCleared(reason string) {
+	a.log(fmt.Sprintf("[herdr-bgwatch] cleared alias=%s reason=%s", a.effectiveAlias(), reason))
+}
+
+func (a *HerdrAgent) refreshBgWatchExpiryLocked(w *herdrBgWatch, now time.Time) {
+	if w == nil {
+		return
+	}
+	next := now.Add(a.bgWatchTTL())
+	if !w.maxExpiresAt.IsZero() && next.After(w.maxExpiresAt) {
+		next = w.maxExpiresAt
+	}
+	if next.After(w.expiresAt) {
+		w.expiresAt = next
 	}
 }
 
@@ -708,6 +785,7 @@ func (a *HerdrAgent) Interrupt(reason string) {
 	a.mu.Lock()
 	a.interruptGen++
 	a.coalesceGen++
+	hadWatch := a.bgWatch != nil
 	a.bgWatch = nil
 	cleared := append([]herdrCoalesceItem(nil), a.coalesceBuf...)
 	a.coalesceBuf = nil
@@ -719,6 +797,9 @@ func (a *HerdrAgent) Interrupt(reason string) {
 	}
 	a.broadcastCoalesceLocked()
 	a.mu.Unlock()
+	if hadWatch {
+		a.logBgWatchCleared("interrupted")
+	}
 
 	for _, it := range cleared {
 		a.markDelivered(context.Background(), it.msg)
@@ -835,16 +916,26 @@ func (a *HerdrAgent) PollBackgroundFollowup(ctx context.Context) bool {
 		return false
 	}
 	watch := *w
-	invalid := time.Now().After(watch.expiresAt) ||
-		watch.relaysLeft <= 0 ||
-		watch.turnGen != a.interruptGen ||
-		watch.dispatchSeq != a.dispatchSeq ||
-		watch.cursorPath == ""
-	if invalid {
+	clearReason := ""
+	now := time.Now()
+	switch {
+	case watch.turnGen != a.interruptGen:
+		clearReason = "interrupted"
+	case watch.dispatchSeq != a.dispatchSeq:
+		clearReason = "new_dispatch"
+	case now.After(watch.expiresAt) || (!watch.maxExpiresAt.IsZero() && now.After(watch.maxExpiresAt)):
+		clearReason = "expired"
+	case watch.relaysLeft <= 0:
+		clearReason = "max_relays"
+	case watch.cursorPath == "":
+		clearReason = "empty_cursor_path"
+	}
+	if clearReason != "" {
 		a.bgWatch = nil
 	}
 	a.mu.Unlock()
-	if invalid {
+	if clearReason != "" {
+		a.logBgWatchCleared(clearReason)
 		return false
 	}
 
@@ -866,12 +957,17 @@ func (a *HerdrAgent) PollBackgroundFollowup(ctx context.Context) bool {
 		return false
 	}
 
-	clearWatch := func() {
+	clearWatch := func(reason string) {
+		cleared := false
 		a.mu.Lock()
 		if a.bgWatch == w {
 			a.bgWatch = nil
+			cleared = true
 		}
 		a.mu.Unlock()
+		if cleared {
+			a.logBgWatchCleared(reason)
+		}
 	}
 
 	st := a.Transcripts.Poll(watch.cursor, watch.marker)
@@ -883,21 +979,26 @@ func (a *HerdrAgent) PollBackgroundFollowup(ctx context.Context) bool {
 		nextPath = HerdrTranscriptCursorPath(st.NextCursor)
 	}
 	if nextPath != "" && nextPath != watch.cursorPath {
-		clearWatch()
+		clearWatch("path_drift")
 		return false
 	}
 
 	if watch.marker == "" {
 		if st.LocalUserInput || st.SawLocalUserInput || st.SawUserInput || st.UserInputCount > 0 || strings.TrimSpace(st.LastUserPrompt) != "" {
-			clearWatch()
+			clearWatch("local_user_input")
 			return false
 		}
 	} else if st.LocalUserInput || st.SawLocalUserInput || st.UserInputCount > 1 {
-		clearWatch()
+		clearWatch("local_user_input")
 		return false
 	}
 
 	if st.IsWorking {
+		a.mu.Lock()
+		if a.bgWatch == w {
+			a.refreshBgWatchExpiryLocked(w, time.Now())
+		}
+		a.mu.Unlock()
 		if st.LiveStatus != "" {
 			a.safeSetActivity(ctx, "working", st.LiveStatus, false)
 		}
@@ -942,6 +1043,7 @@ func (a *HerdrAgent) PollBackgroundFollowup(ctx context.Context) bool {
 	_, err := a.Hub.SendMessage(ctx, watch.fromID, reply, watch.roomID, watch.replyToID, false, nil)
 	if err == nil {
 		a.rememberReply(reply)
+		exhausted := false
 		a.mu.Lock()
 		if a.bgWatch == w {
 			w.cursor = nextCur
@@ -952,9 +1054,15 @@ func (a *HerdrAgent) PollBackgroundFollowup(ctx context.Context) bool {
 			w.relaysLeft--
 			if w.relaysLeft <= 0 {
 				a.bgWatch = nil
+				exhausted = true
+			} else {
+				a.refreshBgWatchExpiryLocked(w, time.Now())
 			}
 		}
 		a.mu.Unlock()
+		if exhausted {
+			a.logBgWatchCleared("max_relays")
+		}
 		a.safeSetActivity(ctx, "idle", "", false)
 		return true
 	}
@@ -1278,12 +1386,11 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 	var hasLastTx bool
 
 	postWaitMode := false
+	postWaitTranscriptPolls := 0
+	postWaitSawTurnStarted := false
 	var postWaitIdleDeadline time.Time
 	settleWindow := func() time.Duration {
-		window := 4 * pollInterval
-		if window <= 0 {
-			window = 2 * time.Second
-		}
+		window := a.postWaitSettleGrace(pollInterval)
 		if rem := time.Until(deadline); rem < window {
 			return rem
 		}
@@ -1292,6 +1399,7 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 	notePostWaitActive := func() {
 		if postWaitMode {
 			postWaitIdleDeadline = time.Time{}
+			postWaitTranscriptPolls = 0
 		}
 	}
 	notePostWaitIdle := func() {
@@ -1305,6 +1413,40 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 		if !postWaitMode || postWaitIdleDeadline.IsZero() || time.Now().Before(postWaitIdleDeadline) {
 			return herdrWaitOutcome{}, false
 		}
+		if hasLastTx && lastTx.Found && postWaitTranscriptPolls < herdrMinPostWaitTranscriptPolls {
+			return herdrWaitOutcome{}, false
+		}
+		// One final transcript check before settling empty.
+		if st, ok := pollTranscript(); ok {
+			lastTx, hasLastTx = st, true
+			if st.IsWorking {
+				notePostWaitActive()
+				return herdrWaitOutcome{}, false
+			}
+			if !st.LocalUserInput && strings.TrimSpace(st.FinalReply) != "" {
+				nextCur := a.Transcripts.AdvanceCursor(txCursor, st)
+				return finalTranscriptOutcome(st, nextCur, lastScreen), true
+			}
+		}
+		// When postWaitMode skipped per-tick hc read in favor of direct
+		// transcript polling, run one final hc read fallback before giving up.
+		if hasLastTx && lastTx.Found {
+			if after, readErr := a.Runner.Read(ctx, terminal, 300); readErr == nil {
+				lastScreen = after
+				if a.ScreenActivityFn != nil && a.ScreenActivityFn(after) {
+					notePostWaitActive()
+					return herdrWaitOutcome{}, false
+				}
+				raw := a.refineReply(before, after, marker)
+				if reply := StripAlreadySentReply(raw, a.recentReplySnapshot()...); strings.TrimSpace(reply) != "" {
+					return decorateOutcome(herdrWaitOutcome{
+						reply:      reply,
+						lastScreen: after,
+						nextCursor: txCursor,
+					}), true
+				}
+			}
+		}
 		stillWorking := (hasLastTx && lastTx.IsWorking) || (a.ScreenActivityFn != nil && a.ScreenActivityFn(lastScreen))
 		if !stillWorking {
 			if term, err := a.Runner.Find(ctx, terminal); err == nil && IsBusyTerminal(term) {
@@ -1312,7 +1454,7 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 			}
 		}
 		if stillWorking {
-			postWaitIdleDeadline = time.Time{}
+			notePostWaitActive()
 			return herdrWaitOutcome{}, false
 		}
 		liveDetail := ""
@@ -1386,6 +1528,8 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 				if waitErr == nil && time.Until(deadline) > 0 {
 					waitDone = nil
 					postWaitMode = true
+					postWaitTranscriptPolls = 0
+					postWaitSawTurnStarted = hasLastTx && lastTx.TurnStarted
 					if stillWorking {
 						notePostWaitActive()
 					} else {
@@ -1417,7 +1561,11 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 		}
 
 		if st, ok := pollTranscript(); ok {
+			prevTurnStarted := hasLastTx && lastTx.TurnStarted
 			lastTx, hasLastTx = st, true
+			if postWaitMode {
+				postWaitTranscriptPolls++
+			}
 			if st.LocalUserInput {
 				stableReads = 0
 				last = ""
@@ -1432,9 +1580,25 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 				last = ""
 				continue
 			}
+			if postWaitMode && st.TurnStarted && !prevTurnStarted && !postWaitSawTurnStarted {
+				// USER_INPUT just flushed during post-wait settle: grant a fresh
+				// grace window for the final PLANNER_RESPONSE to flush too.
+				postWaitSawTurnStarted = true
+				notePostWaitActive()
+			}
 			if strings.TrimSpace(st.FinalReply) != "" {
 				nextCur := a.Transcripts.AdvanceCursor(txCursor, st)
 				return finalTranscriptOutcome(st, nextCur, lastScreen), nil
+			}
+			if postWaitMode {
+				// Transcript is already found/pinned: poll it directly during the
+				// post-wait settle window instead of running slow hc ls / hc read
+				// subprocesses on every tick.
+				notePostWaitIdle()
+				if out, done := settleOutcome(); done {
+					return out, nil
+				}
+				continue
 			}
 		}
 
@@ -1741,8 +1905,13 @@ func (a *HerdrAgent) armPostTurnBackgroundWatch(fromID, roomID string, replyToID
 	if outcome.interrupted || outcome.localUserInput {
 		return
 	}
-	provider := firstNonEmptyString(strings.TrimSpace(outcome.provider), a.resolvedCLI())
-	if !strings.EqualFold(provider, "agy") {
+	provider := firstNonEmptyString(
+		strings.TrimSpace(outcome.provider),
+		HerdrTranscriptCursorCLI(outcome.nextCursor),
+		HerdrTranscriptCursorCLI(turnCursor),
+		a.resolvedCLI(),
+	)
+	if !isSupportedBgWatchProvider(provider) {
 		return
 	}
 	pinnedPath := strings.TrimSpace(outcome.cursorPath)
@@ -1766,10 +1935,13 @@ func (a *HerdrAgent) armPostTurnBackgroundWatch(fromID, roomID string, replyToID
 		// reread while the transcript writer catches up.
 		watchCursor = outcome.nextCursor
 		lastRelayedEventID = strings.TrimSpace(outcome.finalEventID)
-	case outcome.timedOutStillWorking:
-		// The timeout/still-working fallback was sent before any transcript reply
-		// was delivered. Keep the pre-turn cursor and the original prompt marker so
-		// the first real final reply can be relayed exactly once.
+	case outcome.timedOutStillWorking,
+		strings.TrimSpace(outcome.reply) == "" && outcome.waitErr == nil:
+		// Either the timeout/still-working fallback or an empty settle fallback
+		// (clean early `hc wait` or timeout before transcript flush) was sent
+		// before any transcript reply was delivered. Keep the pre-turn cursor
+		// and original prompt marker so the first real final reply can be
+		// relayed once it flushes.
 		watchCursor = turnCursor
 		marker = strings.TrimSpace(promptMarker)
 	default:
@@ -1799,6 +1971,17 @@ func (a *HerdrAgent) armPostTurnBackgroundWatch(fromID, roomID string, replyToID
 		a.mu.Unlock()
 		return
 	}
+	now := time.Now()
+	ttl := a.bgWatchTTL()
+	maxDur := a.bgWatchMaxDuration()
+	if a.BgWatchMaxDuration <= 0 && maxDur < ttl {
+		maxDur = ttl
+	}
+	maxExpiresAt := now.Add(maxDur)
+	expiresAt := now.Add(ttl)
+	if expiresAt.After(maxExpiresAt) {
+		expiresAt = maxExpiresAt
+	}
 	superseded = a.bgWatch
 	a.bgWatch = &herdrBgWatch{
 		fromID:             strings.TrimSpace(fromID),
@@ -1809,7 +1992,9 @@ func (a *HerdrAgent) armPostTurnBackgroundWatch(fromID, roomID string, replyToID
 		marker:             marker,
 		turnGen:            turnGen,
 		dispatchSeq:        mySeq,
-		expiresAt:          time.Now().Add(a.bgWatchTTL()),
+		armedAt:            now,
+		expiresAt:          expiresAt,
+		maxExpiresAt:       maxExpiresAt,
 		relaysLeft:         a.bgWatchMaxRelays(),
 		lastRelayedEventID: lastRelayedEventID,
 	}
@@ -1839,8 +2024,11 @@ func (a *HerdrAgent) dispatchLiveHC(ctx context.Context, m hub.Message, t HcTerm
 	superseded := a.bgWatch
 	a.bgWatch = nil
 	a.mu.Unlock()
-	if superseded != nil && (superseded.fromID != strings.TrimSpace(m.FromID) || superseded.roomID != strings.TrimSpace(m.RoomID)) {
-		a.log(fmt.Sprintf("[herdr:%s] superseded background follow-up watch for %s/%s with new dispatch for %s/%s", a.effectiveAlias(), superseded.fromID, superseded.roomID, m.FromID, m.RoomID))
+	if superseded != nil {
+		a.logBgWatchCleared("new_dispatch")
+		if superseded.fromID != strings.TrimSpace(m.FromID) || superseded.roomID != strings.TrimSpace(m.RoomID) {
+			a.log(fmt.Sprintf("[herdr:%s] superseded background follow-up watch for %s/%s with new dispatch for %s/%s", a.effectiveAlias(), superseded.fromID, superseded.roomID, m.FromID, m.RoomID))
+		}
 	}
 
 	defer func() {
@@ -1962,8 +2150,12 @@ func (a *HerdrAgent) dispatchClosedAgy(ctx context.Context, m hub.Message, promp
 	mySeq := a.dispatchSeq
 	a.dispatching = true
 	a.dispatchingLive = false
+	hadWatch := a.bgWatch != nil
 	a.bgWatch = nil
 	a.mu.Unlock()
+	if hadWatch {
+		a.logBgWatchCleared("new_dispatch")
+	}
 	defer func() {
 		a.mu.Lock()
 		wasCurrent := a.dispatchSeq == mySeq

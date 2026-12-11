@@ -70,6 +70,7 @@ type Cursor struct {
 	Offset         int64
 	LineCount      int
 	MessageCount   int
+	LastEventID    string
 	SnapshotAt     time.Time
 }
 
@@ -175,6 +176,40 @@ func isPeersBridgeUserInput(text string) bool {
 		}
 		ln = strings.TrimLeft(ln, ">❯› \t")
 		return strings.HasPrefix(ln, "[peers-bridge · ")
+	}
+	return false
+}
+
+// isAutomatedSystemUserInput reports whether a transcript USER_INPUT text was
+// injected by local automation/orchestration (hc worker notifications, dgate
+// wakeups, or wrapped SYSTEM_MESSAGE payloads) rather than a human typing
+// directly into the local terminal.
+func isAutomatedSystemUserInput(text string) bool {
+	s := strings.TrimSpace(text)
+	if s == "" {
+		return false
+	}
+	hasPrefix := func(ln string) bool {
+		return strings.HasPrefix(ln, "<hc>") ||
+			strings.HasPrefix(ln, "<hc ") ||
+			strings.HasPrefix(ln, "[dgate ") ||
+			strings.HasPrefix(ln, "[dgate]") ||
+			strings.HasPrefix(ln, "<SYSTEM_MESSAGE>") ||
+			strings.HasPrefix(ln, "<SYSTEM_MESSAGE ")
+	}
+	if hasPrefix(s) {
+		return true
+	}
+	for _, raw := range splitLines(s) {
+		ln := strings.TrimSpace(raw)
+		if ln == "" {
+			continue
+		}
+		if ln == "<USER_REQUEST>" || ln == "</USER_REQUEST>" {
+			continue
+		}
+		ln = strings.TrimLeft(ln, ">❯› \t")
+		return hasPrefix(ln)
 	}
 	return false
 }

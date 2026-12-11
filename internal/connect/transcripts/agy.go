@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -247,6 +248,95 @@ type indexedEvent struct {
 	obj map[string]any
 }
 
+// agyLineEventID returns the durable event ID ("agy:<step_index>") when the
+// record carries an explicit step_index, or "" otherwise.
+func agyLineEventID(obj map[string]any) string {
+	if obj == nil {
+		return ""
+	}
+	raw, ok := obj["step_index"]
+	if !ok || raw == nil {
+		return ""
+	}
+	switch x := raw.(type) {
+	case float64:
+		if x == float64(int64(x)) {
+			return "agy:" + itoa64(int64(x))
+		}
+	case int:
+		return "agy:" + itoa64(int64(x))
+	case int64:
+		return "agy:" + itoa64(x)
+	case string:
+		if s := strings.TrimSpace(x); s != "" {
+			return "agy:" + s
+		}
+	}
+	return ""
+}
+
+func parseAgyStepNum(eventID string) (int64, bool) {
+	if !strings.HasPrefix(eventID, "agy:") {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(strings.TrimPrefix(eventID, "agy:")), 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return n, true
+}
+
+func agyLastEventID(lines []string) string {
+	for i := len(lines) - 1; i >= 0; i-- {
+		if obj := parseJSONLine(lines[i]); obj != nil {
+			if id := agyLineEventID(obj); id != "" {
+				return id
+			}
+		}
+	}
+	return ""
+}
+
+// resolveShrunkAgyStartIdx safely finds the resume line index when an agy
+// transcript shrank or was rewritten (e.g. rollup compaction where
+// cursor.LineCount > len(lines)). It never blindly resets to 0 so historical
+// USER_INPUT records cannot trigger a false SawLocalUserInput privacy disarm.
+func resolveShrunkAgyStartIdx(path string, lines []string, cursor Cursor, promptMarker string) int {
+	if len(lines) == 0 {
+		return 0
+	}
+	lastID := strings.TrimSpace(cursor.LastEventID)
+	if lastID != "" {
+		for idx := len(lines) - 1; idx >= 0; idx-- {
+			if obj := parseJSONLine(lines[idx]); obj != nil {
+				if agyLineEventID(obj) == lastID {
+					return idx + 1
+				}
+			}
+		}
+		if lastStep, ok := parseAgyStepNum(lastID); ok {
+			for idx := 0; idx < len(lines); idx++ {
+				if obj := parseJSONLine(lines[idx]); obj != nil {
+					if step, sok := parseAgyStepNum(agyLineEventID(obj)); sok && step > lastStep {
+						return idx
+					}
+				}
+			}
+		}
+	}
+	if marker := normalizePromptMarker(promptMarker); marker != "" {
+		for idx := len(lines) - 1; idx >= 0; idx-- {
+			obj := parseJSONLine(lines[idx])
+			if obj != nil && asString(obj["type"]) == "USER_INPUT" {
+				if strings.Contains(agyEventContent(path, idx, obj), marker) {
+					return idx
+				}
+			}
+		}
+	}
+	return len(lines)
+}
+
 func parseAgyTranscript(path string, cursor Cursor, promptMarker string) State {
 	lines := readJSONLLines(path)
 	var fileSize int64
@@ -260,6 +350,9 @@ func parseAgyTranscript(path string, cursor Cursor, promptMarker string) State {
 	nextCur.Offset = fileSize
 	nextCur.LineCount = len(lines)
 	nextCur.MessageCount = len(lines)
+	if lastID := agyLastEventID(lines); lastID != "" {
+		nextCur.LastEventID = lastID
+	}
 
 	state := State{
 		Found:      true,
@@ -267,8 +360,10 @@ func parseAgyTranscript(path string, cursor Cursor, promptMarker string) State {
 	}
 
 	startIdx := cursor.LineCount
-	if startIdx < 0 || startIdx > len(lines) {
+	if startIdx < 0 {
 		startIdx = 0
+	} else if startIdx > len(lines) {
+		startIdx = resolveShrunkAgyStartIdx(path, lines, cursor, promptMarker)
 	}
 
 	events := make([]indexedEvent, 0, len(lines)-startIdx)
@@ -280,12 +375,16 @@ func parseAgyTranscript(path string, cursor Cursor, promptMarker string) State {
 
 	// Scan every USER_INPUT event after the cursor before marker filtering so
 	// background follow-up privacy checks can distinguish the single original
-	// peers-bridge prompt from any later/local input.
+	// peers-bridge prompt from any later/local input, while ignoring automated
+	// orchestration notifications (<hc>, [dgate ...], <SYSTEM_MESSAGE>).
 	for _, ev := range events {
 		if asString(ev.obj["type"]) != "USER_INPUT" {
 			continue
 		}
 		uText := strings.TrimSpace(agyEventContent(path, ev.idx, ev.obj))
+		if isAutomatedSystemUserInput(uText) {
+			continue
+		}
 		state.SawUserInput = true
 		state.UserInputCount++
 		if uText != "" {
@@ -335,6 +434,9 @@ func parseAgyTranscript(path string, cursor Cursor, promptMarker string) State {
 				for _, ev := range events {
 					if asString(ev.obj["type"]) == "USER_INPUT" {
 						uText := strings.TrimSpace(agyEventContent(path, ev.idx, ev.obj))
+						if isAutomatedSystemUserInput(uText) {
+							continue
+						}
 						if uText != "" {
 							state.LastUserPrompt = uText
 							if !isPeersBridgeUserInput(uText) {
@@ -366,6 +468,12 @@ func parseAgyTranscript(path string, cursor Cursor, promptMarker string) State {
 		switch etype {
 		case "USER_INPUT":
 			uText := strings.TrimSpace(agyEventContent(path, ev.idx, ev.obj))
+			if isAutomatedSystemUserInput(uText) {
+				working = true
+				lastFinalText = ""
+				lastFinalID = ""
+				continue
+			}
 			if uText != "" {
 				state.LastUserPrompt = uText
 				if !isPeersBridgeUserInput(uText) {

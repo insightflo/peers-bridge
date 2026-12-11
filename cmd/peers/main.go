@@ -1634,8 +1634,28 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 		wireDaemon(ctx, hc, d)
 		d.PollInterval = time.Duration(*poll) * time.Second
 		d.HeartbeatInterval = time.Duration(*hb) * time.Second
-		if err := d.Run(ctx); err != nil {
-			fatalf("connect herdr: %v", err)
+		bgCtx, cancelBg := context.WithCancel(ctx)
+		bgDone := make(chan struct{})
+		go func() {
+			defer close(bgDone)
+			bgTicker := time.NewTicker(3 * time.Second)
+			defer bgTicker.Stop()
+			for {
+				select {
+				case <-bgCtx.Done():
+					return
+				case <-bgTicker.C:
+					if ag.HasBackgroundWatch() {
+						ag.PollBackgroundFollowup(bgCtx)
+					}
+				}
+			}
+		}()
+		runErr := d.Run(ctx)
+		cancelBg()
+		<-bgDone
+		if runErr != nil {
+			fatalf("connect herdr: %v", runErr)
 		}
 		return 0
 	}

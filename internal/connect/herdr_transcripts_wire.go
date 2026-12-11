@@ -115,6 +115,26 @@ func HerdrTranscriptCursorPath(cursor any) string {
 	return ""
 }
 
+// HerdrTranscriptCursorCLI exposes the normalized CLI kind from an opaque
+// tracker cursor without requiring herdr.go to import transcripts.
+func HerdrTranscriptCursorCLI(cursor any) string {
+	if cursor == nil {
+		return ""
+	}
+	if withCLI, ok := cursor.(interface{ CursorCLI() string }); ok {
+		return strings.TrimSpace(withCLI.CursorCLI())
+	}
+	switch c := cursor.(type) {
+	case transcripts.Cursor:
+		return strings.TrimSpace(c.CLI)
+	case *transcripts.Cursor:
+		if c != nil {
+			return strings.TrimSpace(c.CLI)
+		}
+	}
+	return ""
+}
+
 // WireHerdrTranscriptDefaults populates HerdrAgent's transcript tracker and
 // TUI refinement/activity hooks with the default pure-Go implementations from
 // internal/connect/transcripts, preserving any custom hooks already set.
