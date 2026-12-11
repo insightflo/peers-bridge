@@ -32,6 +32,30 @@ import { lookup as dnsLookup } from "node:dns/promises";
 import { isIPv6 } from "node:net";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, resolve } from "node:path";
+import {
+  HUBBOT_PROVIDERS,
+  HubBotAuthController,
+  deleteHubBotConfig,
+  deriveHubBotMode,
+  loadHubBotConfig,
+  publicHubBotConfig,
+  publicHubBotProviders,
+  redactSecrets,
+  saveHubBotConfig,
+  testHubBotConnection,
+  validateHubBotUrl,
+  type HubBotSettingStore,
+} from "./hubbot_auth";
+import {
+  HUBBOT_ID,
+  HUBBOT_NAME,
+  HUBBOT_ROOM_ID,
+  HubBotEngine,
+  buildHubBotSnapshot,
+  buildHubBotWelcomeMessage,
+  type HubBotHost,
+  type HubBotPeerView,
+} from "./hubbot_engine";
 
 const FALLBACK_HUB_VERSION = "0.3.11";
 function readHubVersion(): string {
@@ -1951,6 +1975,410 @@ if (DB_PATH !== ":memory:") {
 const db = new Database(DB_PATH);
 db.run("PRAGMA journal_mode = WAL");
 db.run("PRAGMA busy_timeout = 3000");
+
+// --- Built-in HubBot (virtual peer; never stored in the peers table) ---
+const hubBotSettingStore: HubBotSettingStore = {
+  getSetting(key: string): string | null {
+    try {
+      const row = db.query("SELECT value FROM hub_settings WHERE key = ?").get(key) as { value: string } | null;
+      return row?.value ?? null;
+    } catch {
+      return null;
+    }
+  },
+  setSetting(key: string, value: string): void {
+    db.run(
+      "INSERT INTO hub_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      [key, value],
+    );
+  },
+  deleteSetting(key: string): void {
+    db.run("DELETE FROM hub_settings WHERE key = ?", [key]);
+  },
+  dbPath: DB_PATH === ":memory:" ? join(process.cwd(), ".hubbot-memory.db") : DB_PATH,
+};
+const hubBotAuth = new HubBotAuthController(hubBotSettingStore);
+let hubBotActivity: "idle" | "working" = "idle";
+let hubBotActivityDetail = "";
+
+function hubBotActiveTaskCounts(): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const task of listTasks(500)) {
+    if (task.status === "done") continue;
+    for (const assignee of task.assignees ?? []) {
+      counts.set(assignee, (counts.get(assignee) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+const hubBotHostObject: HubBotHost = {
+  listPeers(): HubBotPeerView[] {
+    const peers = dashboardPeers() as unknown as Array<Record<string, unknown>>;
+    const activeCounts = hubBotActiveTaskCounts();
+    return peers.map((peer) => ({
+      id: String(peer.id ?? ""),
+      alias: (peer.alias as string | null) ?? null,
+      name: (peer.alias as string | null) ?? null,
+      kind: (peer.kind as string | null) ?? null,
+      role: (peer.role as string | null) ?? null,
+      status: peer.status === "offline" ? "offline" : "online",
+      activity: (peer.activity as string | null) ?? null,
+      activity_detail: (peer.activity_detail as string | null) ?? null,
+      backend_status: (peer.backend_status as string | null) ?? null,
+      backend_error: (peer.backend_error as string | null) ?? null,
+      host_id: (peer.host_id as string | null) ?? null,
+      managed: (peer.managed as number | null) ?? null,
+      active_tasks: activeCounts.get(String(peer.id ?? "")) ?? 0,
+      unanswered_count: Number(peer.unanswered_count ?? 0) || 0,
+      is_host_container: peer.kind === "openbot-host",
+    }));
+  },
+  listTasks() {
+    return listTasks(500).map((task) => ({
+      id: task.id,
+      title: task.title,
+      status: task.status,
+      assignees: task.assignees ?? [],
+    }));
+  },
+  listPendingApprovals(limit = 50) {
+    return listHumanApprovals(limit, "pending").map((approval) => ({
+      id: approval.id,
+      title: approval.title,
+      status: approval.status,
+      requester_alias: approval.requester_alias,
+      requester_id: approval.requester_id,
+    }));
+  },
+  async createTask(input) {
+    const result = handleCreateTask({
+      title: input.title,
+      description: input.description ?? "",
+      assignees: input.assignees,
+      dispatch: true,
+      created_by: input.created_by ?? HUBBOT_ID,
+      from_id: HUBBOT_ID,
+      source_message_id: input.source_message_id ?? null,
+    }, HUBBOT_ID);
+    const roomId = result.room?.id ?? result.task.room_id ?? `task:${result.task.id}`;
+    const names = input.assignees
+      .map((id) => getPeer(id)?.alias || id)
+      .join(", ");
+    return {
+      ok: true,
+      message: `업무 #${result.task.id} "${result.task.title}"을(를) ${names}에게 배정했습니다.\n• 주제방: ${roomId}`,
+      data: { task_id: result.task.id, room_id: roomId, assignees: input.assignees },
+    };
+  },
+  async reassignTask(input) {
+    const task = getTaskById(input.task_id);
+    if (!task) return { ok: false, message: `업무 #${input.task_id}을(를) 찾을 수 없습니다.` };
+    const updated = handlePatchTask(input.task_id, {
+      assignees: [input.bot_id],
+      add_update: `허브봇 재배치: ${input.from_bot_id ?? "이전 담당"} → ${input.bot_id}`,
+      by: HUBBOT_ID,
+    });
+    const room = ensureTaskTopicRoom(getTaskById(updated.id)!);
+    return {
+      ok: true,
+      message: `업무 #${updated.id} "${updated.title}"을(를) ${getPeer(input.bot_id)?.alias || input.bot_id}에게 재배치했습니다.${room ? `\n• 주제방: ${room.id}` : ""}`,
+      data: { task_id: updated.id, room_id: room?.id ?? updated.room_id ?? null, bot_id: input.bot_id },
+    };
+  },
+  async sendMessageToBot(input) {
+    const result = handleSendMessage({
+      from_id: HUBBOT_ID,
+      to_id: input.bot_id,
+      text: input.text,
+      room_id: `direct:${input.bot_id}`,
+    });
+    return {
+      ok: result.ok,
+      message: result.ok
+        ? `${getPeer(input.bot_id)?.alias || input.bot_id}에게 메시지를 보냈습니다.`
+        : `메시지 발송 실패: ${result.error ?? "unknown error"}`,
+      data: result.message_id ? { message_id: result.message_id } : undefined,
+    };
+  },
+  async reconnectPeer(input) {
+    const response = handlePeerReconnectRequest(input.bot_id, { mode: input.mode });
+    let payload: Record<string, unknown> = {};
+    try { payload = await response.json() as Record<string, unknown>; } catch { payload = {}; }
+    const label = getPeer(input.bot_id)?.alias || input.bot_id;
+    if (!response.ok || payload.ok === false) {
+      return { ok: false, message: `${label} 재연결 요청 실패: ${String(payload.error ?? response.status)}` };
+    }
+    return {
+      ok: true,
+      message: `${label}에 ${input.mode === "restart" ? "재시작" : "재연결"} 요청을 보냈습니다 (${String(payload.delivered_via ?? "queued")}).`,
+      data: payload,
+    };
+  },
+  async clearUnanswered(input) {
+    const response = handleClearUnanswered(input.all
+      ? { all: true }
+      : { peer_id: input.bot_id ?? undefined });
+    let payload: Record<string, unknown> = {};
+    try { payload = await response.json() as Record<string, unknown>; } catch { payload = {}; }
+    const cleared = Number(payload.cleared ?? 0) || 0;
+    return {
+      ok: response.ok,
+      message: response.ok ? `미응답 메시지 ${cleared}건을 정리했습니다.` : "미응답 정리에 실패했습니다.",
+      data: payload,
+    };
+  },
+  loadHistory(limit: number) {
+    const rows = db.query(
+      "SELECT id, from_id, text, sent_at FROM messages WHERE room_id = ? ORDER BY id DESC LIMIT ?",
+    ).all(HUBBOT_ROOM_ID, limit) as Array<{ id: number; from_id: string; text: string; sent_at: string }>;
+    return rows.map((row) => ({ id: row.id, from_id: row.from_id, text: row.text, created_at: row.sent_at }));
+  },
+};
+const hubBotEngine = new HubBotEngine(hubBotHostObject);
+
+function hubBotLatestMessage(): { id: number; from_id: string; text: string; created_at: string } | null {
+  const row = db.query(
+    "SELECT id, from_id, text, sent_at FROM messages WHERE room_id = ? ORDER BY id DESC LIMIT 1",
+  ).get(HUBBOT_ROOM_ID) as { id: number; from_id: string; text: string; sent_at: string } | null;
+  return row ? { id: row.id, from_id: row.from_id, text: row.text, created_at: row.sent_at } : null;
+}
+
+function getHubBotSnapshot(): Record<string, unknown> {
+  const config = publicHubBotConfig(hubBotSettingStore);
+  const activityDetail = hubBotActivity === "working"
+    ? (hubBotActivityDetail || "메시지를 처리하는 중…")
+    : "";
+  return buildHubBotSnapshot({
+    config,
+    mode: config.mode,
+    activity: hubBotActivity,
+    activityDetail,
+    pendingAction: hubBotEngine.getLatestPendingSummary(),
+    lastMessage: hubBotLatestMessage(),
+  });
+}
+
+function isHubBotTargetAddress(toId: unknown, roomId?: string | null): boolean {
+  const raw = typeof toId === "string" ? toId.trim().toLowerCase() : "";
+  const normalizedRoom = normalizeRoomId(roomId);
+  return raw === HUBBOT_ID || raw === HUBBOT_NAME.toLowerCase() || raw === HUBBOT_ROOM_ID
+    || raw === "hub_bot" || normalizedRoom === HUBBOT_ROOM_ID;
+}
+
+function handleHubBotSendMessage(input: {
+  from_id: string;
+  from_alias: string | null;
+  from_role: string | null;
+  text: string;
+  attachments: AttachmentRef[];
+  reply_to_id: number | null;
+}): { ok: boolean; error?: string; message_id?: number; to_id?: string; to_alias?: string; room_id?: string } {
+  if (input.from_id === HUBBOT_ID) {
+    return { ok: false, error: "hubbot_virtual_peer: HubBot cannot message itself" };
+  }
+  const human = input.from_id === "dashboard" || (input.from_role ?? "").toLowerCase() === "human";
+  if (!human) {
+    return { ok: false, error: "hubbot_human_only: only human operators can message HubBot (bot-to-bot ping-pong is blocked)" };
+  }
+  const text = (input.text ?? "").trim();
+  if (!text) return { ok: false, error: "text must not be empty" };
+  const id = insertMessageRow(
+    input.from_id,
+    HUBBOT_ID,
+    text,
+    input.from_alias,
+    input.from_id === "dashboard" ? "system" : "peer",
+    input.attachments,
+    HUBBOT_ROOM_ID,
+    input.reply_to_id,
+  );
+  db.run("UPDATE messages SET delivered = 1 WHERE id = ?", [id]);
+  broadcastDashboardMessage(id);
+  broadcastSnapshot();
+  const senderId = input.from_id;
+  void processHubBotTurn({ senderId, text, userMessageId: id });
+  return { ok: true, message_id: id, to_id: HUBBOT_ID, to_alias: HUBBOT_NAME, room_id: HUBBOT_ROOM_ID };
+}
+
+async function processHubBotTurn(input: { senderId: string; text: string; userMessageId: number }): Promise<void> {
+  hubBotActivity = "working";
+  hubBotActivityDetail = "요청을 분석하고 있어요…";
+  broadcastSnapshot();
+  try {
+    const config = loadHubBotConfig(hubBotSettingStore);
+    const mode = deriveHubBotMode(config);
+    const result = await hubBotEngine.handleMessage({
+      sender_id: input.senderId,
+      text: input.text,
+      message_id: input.userMessageId,
+      config,
+      mode,
+    });
+    const replyText = (result.text ?? "").trim() || "요청을 처리했지만 표시할 내용이 없습니다. 다시 말씀해 주세요.";
+    const replyId = insertMessageRow(
+      HUBBOT_ID,
+      input.senderId,
+      replyText,
+      HUBBOT_NAME,
+      "peer",
+      [],
+      HUBBOT_ROOM_ID,
+      input.userMessageId,
+    );
+    db.run("UPDATE messages SET delivered = 1 WHERE id = ?", [replyId]);
+    broadcastDashboardMessage(replyId);
+  } catch (error) {
+    const message = redactSecrets(error instanceof Error ? error.message : String(error));
+    try {
+      const replyId = insertMessageRow(
+        HUBBOT_ID,
+        input.senderId,
+        `⚠️ 요청 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.\n(${message.slice(0, 160)})`,
+        HUBBOT_NAME,
+        "peer",
+        [],
+        HUBBOT_ROOM_ID,
+        input.userMessageId,
+      );
+      db.run("UPDATE messages SET delivered = 1 WHERE id = ?", [replyId]);
+      broadcastDashboardMessage(replyId);
+    } catch { /* never break the broker on HubBot failures */ }
+  } finally {
+    hubBotActivity = "idle";
+    hubBotActivityDetail = "";
+    broadcastSnapshot();
+  }
+}
+
+function seedHubBotWelcome(): { ok: true; seeded: boolean; message: { id: number; from_id: string; text: string; created_at: string } | null } {
+  const existing = db.query(
+    "SELECT id, from_id, text, sent_at FROM messages WHERE room_id = ? ORDER BY id DESC LIMIT 1",
+  ).get(HUBBOT_ROOM_ID) as { id: number; from_id: string; text: string; sent_at: string } | null;
+  if (existing) return { ok: true, seeded: false, message: null };
+  const human = db.query(
+    "SELECT id FROM peers WHERE LOWER(COALESCE(role, '')) = 'human' ORDER BY last_seen DESC LIMIT 1",
+  ).get() as { id: string } | null;
+  const target = human?.id ?? "dashboard";
+  const text = buildHubBotWelcomeMessage(hubBotHostObject.listPeers());
+  const id = insertMessageRow(HUBBOT_ID, target, text, HUBBOT_NAME, "peer", [], HUBBOT_ROOM_ID, null);
+  db.run("UPDATE messages SET delivered = 1 WHERE id = ?", [id]);
+  broadcastDashboardMessage(id);
+  broadcastSnapshot();
+  const row = db.query("SELECT id, from_id, text, sent_at FROM messages WHERE id = ?").get(id) as {
+    id: number; from_id: string; text: string; sent_at: string;
+  };
+  return { ok: true, seeded: true, message: { id: row.id, from_id: row.from_id, text: row.text, created_at: row.sent_at } };
+}
+
+async function hubBotConfigResponse(): Promise<Record<string, unknown>> {
+  const status = await hubBotAuth.getAuthStatus();
+  return {
+    ok: true,
+    config: publicHubBotConfig(hubBotSettingStore),
+    providers: publicHubBotProviders(),
+    subscription_clis: status.subscription_clis,
+    active_auth_flow: status.flow,
+  };
+}
+
+async function handleHubBotRoute(req: Request, url: URL, path: string, method: string): Promise<Response> {
+  const sub = path.slice("/api/hubbot".length);
+  if (method === "GET" && sub === "/config") {
+    return Response.json(await hubBotConfigResponse(), { headers: { "Cache-Control": "no-store" } });
+  }
+  if (method === "PUT" && sub === "/config") {
+    const body = await req.json().catch(() => ({}));
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      throw new RequestValidationError("Expected a JSON object");
+    }
+    const patch = body as Record<string, unknown>;
+    if (typeof patch.provider === "string" && patch.provider.trim() !== "none"
+      && !HUBBOT_PROVIDERS.some((provider) => provider.id === patch.provider)) {
+      throw new RequestValidationError("unknown HubBot provider");
+    }
+    if (typeof patch.base_url === "string" && patch.base_url.trim()) {
+      const validation = validateHubBotUrl(patch.base_url);
+      if (!validation.ok) throw new RequestValidationError(`base_url rejected: ${validation.error}`);
+    }
+    if (typeof patch.oauth_refresh_url === "string" && patch.oauth_refresh_url.trim()) {
+      const validation = validateHubBotUrl(patch.oauth_refresh_url);
+      if (!validation.ok) throw new RequestValidationError(`oauth_refresh_url rejected: ${validation.error}`);
+    }
+    saveHubBotConfig(hubBotSettingStore, {
+      ...(typeof patch.provider === "string" ? { provider: patch.provider } : {}),
+      ...(typeof patch.model === "string" ? { model: patch.model } : {}),
+      ...(typeof patch.base_url === "string" ? { base_url: patch.base_url } : {}),
+      ...(typeof patch.api_key === "string" ? { api_key: patch.api_key } : {}),
+      ...(typeof patch.oauth_token === "string" ? { oauth_token: patch.oauth_token } : {}),
+      ...(typeof patch.oauth_refresh_token === "string" ? { oauth_refresh_token: patch.oauth_refresh_token } : {}),
+      ...(typeof patch.oauth_refresh_url === "string" ? { oauth_refresh_url: patch.oauth_refresh_url } : {}),
+      ...(typeof patch.confirm_before_action === "boolean" ? { confirm_before_action: patch.confirm_before_action } : {}),
+      ...(typeof patch.auto_welcome === "boolean" ? { auto_welcome: patch.auto_welcome } : {}),
+      ...(typeof patch.system_prompt_extra === "string" ? { system_prompt_extra: patch.system_prompt_extra } : {}),
+      ...(patch.clear_api_key === true ? { clear_api_key: true } : {}),
+      ...(patch.clear_oauth_token === true ? { clear_oauth_token: true } : {}),
+    });
+    return Response.json(await hubBotConfigResponse());
+  }
+  if (method === "DELETE" && sub === "/config") {
+    deleteHubBotConfig(hubBotSettingStore);
+    return Response.json(await hubBotConfigResponse());
+  }
+  if (method === "POST" && sub === "/test") {
+    await req.json().catch(() => ({}));
+    return Response.json(await testHubBotConnection(hubBotSettingStore));
+  }
+  if (method === "POST" && sub === "/auth/start") {
+    const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+    const provider = typeof body.provider === "string" ? body.provider.trim() : "";
+    const started = await hubBotAuth.startAuthFlow(provider);
+    const clis = await hubBotAuth.probeSubscriptionClis(true);
+    return Response.json(
+      { ok: started.ok, flow: started.flow, subscription_clis: clis, ...(started.error ? { error: started.error } : {}) },
+      { status: started.ok ? 200 : 400 },
+    );
+  }
+  if (method === "GET" && sub === "/auth/status") {
+    const flowId = (url.searchParams.get("flow_id") ?? "").trim();
+    const status = await hubBotAuth.getAuthStatus(flowId || undefined);
+    return Response.json({
+      ok: true,
+      flow: status.flow,
+      subscription_clis: status.subscription_clis,
+      active_flows: status.active_flows,
+    }, { headers: { "Cache-Control": "no-store" } });
+  }
+  if (method === "POST" && sub === "/auth/submit-code") {
+    const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+    const result = hubBotAuth.submitAuthCode(String(body.flow_id ?? ""), String(body.code ?? ""));
+    return Response.json(
+      { ok: result.ok, flow: result.flow, ...(result.error ? { error: result.error } : {}) },
+      { status: result.ok ? 200 : 400 },
+    );
+  }
+  if (method === "POST" && sub === "/auth/cancel") {
+    const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+    const result = hubBotAuth.cancelAuthFlow(String(body.flow_id ?? ""));
+    return Response.json(
+      { ok: result.ok, flow: result.flow, ...(result.error ? { error: result.error } : {}) },
+      { status: result.ok ? 200 : 400 },
+    );
+  }
+  if (method === "POST" && sub === "/auth/signout") {
+    const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+    const provider = typeof body.provider === "string" ? body.provider.trim() : "";
+    if (!provider) throw new RequestValidationError("provider is required");
+    hubBotAuth.signOutSubscription(provider);
+    return Response.json(await hubBotConfigResponse());
+  }
+  if (method === "POST" && sub === "/welcome") {
+    await req.json().catch(() => ({}));
+    return Response.json(seedHubBotWelcome());
+  }
+  return Response.json({ error: "not_found" }, { status: 404 });
+}
+
 
 db.run(`
   CREATE TABLE IF NOT EXISTS peers (
@@ -4447,6 +4875,8 @@ function cleanStalePeers() {
   let deletedAny = false;
   const nowMs = Date.now();
   for (const peer of peers) {
+    // `hubbot` is a built-in virtual identity and must never be expired or deleted.
+    if (peer.id === HUBBOT_ID) continue;
     if (peer.status !== "offline" && isActivityStale(peer.activity, peer.activity_updated_at, nowMs)) {
       db.run("UPDATE peers SET activity = 'idle', activity_detail = '' WHERE id = ?", [peer.id]);
       changed = true;
@@ -6429,6 +6859,13 @@ async function serveBundleFile(name: string): Promise<Response> {
 
 function handleRegister(body: RegisterWithAliasRequest): RegisterResponse & { alias: string | null } {
   cleanStalePeers();
+  const requestedId = typeof (body as unknown as Record<string, unknown>).peer_id === "string"
+    ? String((body as unknown as Record<string, unknown>).peer_id).trim().toLowerCase()
+    : "";
+  const requestedAlias = typeof body.logical_name === "string" ? body.logical_name.trim().toLowerCase() : "";
+  if (requestedId === HUBBOT_ID || requestedId === HUBBOT_ROOM_ID || requestedAlias === HUBBOT_ID || requestedAlias === HUBBOT_NAME.toLowerCase()) {
+    throw new RequestValidationError("hubbot is a reserved built-in peer identifier");
+  }
   const id = generateId();
   const now = new Date().toISOString();
   const alias = normalizeAlias(body.logical_name);
@@ -6750,6 +7187,17 @@ function handleSendMessage(
     host_id: string | null;
   } | null;
   const rawBody = body as unknown as Record<string, unknown>;
+  const hubBotRoomCandidate = normalizeRoomId(rawBody.room_id);
+  if (isHubBotTargetAddress(body.to_id, hubBotRoomCandidate)) {
+    return handleHubBotSendMessage({
+      from_id: body.from_id,
+      from_alias: sender?.alias ?? (body.from_id === "dashboard" ? "Dashboard" : null),
+      from_role: sender?.role ?? (body.from_id === "dashboard" ? "human" : null),
+      text: body.text,
+      attachments: resolveAttachmentIds(body.attachments),
+      reply_to_id: normalizeReplyToId(rawBody.reply_to_id),
+    });
+  }
   let roomId = normalizeRoomId(rawBody.room_id);
   assertPeerRoomParticipant(roomId, body.from_id, sender);
   const isSystemNote = rawBody.system_note === true;
@@ -7350,6 +7798,7 @@ function handleClearUnanswered(body: Record<string, unknown>): Response {
 }
 
 function handleUnregister(body: { id: string; bridge_mode?: string }): void {
+  if ((body.id ?? "").trim() === HUBBOT_ID) return;
   const peer = getPeer(body.id);
   if (peer) {
     const svc = getServiceBot(peer.id);
@@ -7645,6 +8094,7 @@ function snapshot() {
     approvals: listHumanApprovals(50),
     pending_approvals_count: countPendingApprovals(),
     recent_messages: recentMessages(100),
+    hubbot: getHubBotSnapshot(),
     topology_edges: db.query(`SELECT m.from_id, m.to_id,
       COALESCE(sender.alias, m.from_alias) AS from_alias, target.alias AS to_alias,
       COUNT(*) AS count, SUM(CASE WHEN m.delivered = 0 THEN 1 ELSE 0 END) AS undelivered,
@@ -8421,6 +8871,11 @@ function validatePeerFields(body: Record<string, unknown>) {
 
 function createManagedPeer(body: Record<string, unknown>) {
   const alias = requiredAlias(body.alias);
+  const reservedId = typeof body.peer_id === "string" ? body.peer_id.trim().toLowerCase() : "";
+  if (alias.trim().toLowerCase() === HUBBOT_ID || alias.trim().toLowerCase() === HUBBOT_NAME.toLowerCase()
+    || reservedId === HUBBOT_ID || reservedId === HUBBOT_ROOM_ID) {
+    throw new RequestValidationError("hubbot is a reserved built-in peer identifier");
+  }
   validatePeerFields(body);
   const kind = normalizeKind(body.kind);
   const hostId = normalizeHostId(body.host_id);
@@ -8772,6 +9227,9 @@ function purgeDeletedPeer(id: string): { ok: true; id: string } {
 }
 
 function removePeer(id: string, force: boolean): Response {
+  if ((id ?? "").trim() === HUBBOT_ID) {
+    return Response.json({ ok: false, error: "reserved_peer_id", message: "hubbot is a built-in peer and cannot be deleted" }, { status: 400 });
+  }
   const peer = getPeer(id);
   if (!peer) throw new PeerNotFoundError(`Peer ${id} not found`);
   if (peer.status === "online" && !force) {
@@ -11829,7 +12287,17 @@ async function route(req: Request, url: URL): Promise<Response> {
     (method === "GET" && path === "/tasks") ||
     (method === "POST" && path === "/tasks/split-from-room") ||
     (method === "POST" && path === "/ack-messages") ||
-    (method === "POST" && path === "/messages/clear-unanswered")
+    (method === "POST" && path === "/messages/clear-unanswered") ||
+    ((method === "GET" || method === "PUT" || method === "DELETE") && path === "/hubbot/config") ||
+    (method === "GET" && path === "/hubbot/auth/status") ||
+    (method === "POST" && (
+      path === "/hubbot/test" ||
+      path === "/hubbot/welcome" ||
+      path === "/hubbot/auth/start" ||
+      path === "/hubbot/auth/submit-code" ||
+      path === "/hubbot/auth/cancel" ||
+      path === "/hubbot/auth/signout"
+    ))
   ) ? path : null;
   if (clientDirectAlias) {
     if (path === "/bundle/manifest" || path.startsWith("/bundle/")) {
@@ -11846,6 +12314,8 @@ async function route(req: Request, url: URL): Promise<Response> {
       path = "/api/ack-messages";
     } else if (path === "/messages/clear-unanswered") {
       path = "/api/messages/clear-unanswered";
+    } else if (path.startsWith("/hubbot/")) {
+      path = `/api${path}`;
     } else if (path.startsWith("/peers/")) {
       path = `/api/peers/${path.slice("/peers/".length)}`;
     }
@@ -11905,12 +12375,15 @@ async function route(req: Request, url: URL): Promise<Response> {
   const isApprovalCancelPost = method === "POST" && /^\/(?:api\/)?approvals\/(\d+)\/cancel$/.test(path);
   const isTelephonyOptionalBodyPost = method === "POST" &&
     (path === "/api/telephony/config/reveal" || path === "/api/telephony/test");
+  const isHubBotOptionalBodyPost = method === "POST" &&
+    /^\/api\/hubbot\/(?:welcome|test|auth\/start|auth\/submit-code|auth\/cancel|auth\/signout)$/.test(path);
   const contentType = req.headers.get("Content-Type")?.toLowerCase() ?? "";
   if (api && !isUpload && !isVoiceTranscribe && (method === "POST" || method === "PATCH" || method === "PUT") &&
       !(isTaskRoomOpen && !contentType) && !(isPeerUpdatePost && !contentType) &&
       !(isPeerReconnectPost && !contentType) &&
       !(isApprovalCancelPost && !contentType) &&
       !(isTelephonyOptionalBodyPost && !contentType) &&
+      !(isHubBotOptionalBodyPost && !contentType) &&
       !contentType.startsWith("application/json")) {
     return Response.json({ error: "unsupported_media_type" }, { status: 415 });
   }
@@ -12424,6 +12897,9 @@ async function route(req: Request, url: URL): Promise<Response> {
       }
       return handleCancelHumanApproval(Number(approvalCancelRoute[1]), payload, req);
     }
+    if (path.startsWith("/api/hubbot/")) {
+      return await handleHubBotRoute(req, url, path, method);
+    }
     if (method === "POST" || method === "PATCH") {
       const body = await req.json();
       if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -12501,6 +12977,31 @@ async function route(req: Request, url: URL): Promise<Response> {
           const attachments = resolveAttachmentIds(body.attachments);
           const roomId = normalizeRoomId(body.room_id);
           const replyToId = normalizeReplyToId(body.reply_to_id);
+          if (isHubBotTargetAddress(body.to_id, roomId)) {
+            if (!Array.isArray(body.to_ids)) {
+              const hubBotResult = handleHubBotSendMessage({
+                from_id: fromId,
+                from_alias: fromAlias,
+                from_role: fromId === "dashboard" ? "human" : (getPeer(fromId)?.role ?? null),
+                text: typeof body.text === "string" ? body.text : "",
+                attachments,
+                reply_to_id: replyToId,
+              });
+              if (!hubBotResult.ok) {
+                return Response.json({ error: hubBotResult.error }, { status: 400 });
+              }
+              return Response.json({
+                ok: true,
+                id: hubBotResult.message_id,
+                from_id: fromId,
+                from_alias: fromAlias,
+                to_id: HUBBOT_ID,
+                to_alias: HUBBOT_NAME,
+                room_id: HUBBOT_ROOM_ID,
+                reply_to_id: replyToId,
+              }, { status: 201 });
+            }
+          }
           const apiSenderPeer = fromKind === "peer" ? getPeer(fromId) : null;
           assertPeerRoomParticipant(roomId, fromId, apiSenderPeer);
           if (Array.isArray(body.to_ids)) {

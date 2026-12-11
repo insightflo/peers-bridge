@@ -1,0 +1,1130 @@
+/**
+ * HubBot autonomous agent loop + Stage-1 deterministic engine.
+ *
+ * Design inspired by milind-soni/OpenMausBot (Apache-2.0):
+ *   https://github.com/milind-soni/OpenMausBot
+ * Copyright (c) 2026 OpenMausBot contributors — Apache License 2.0.
+ * See THIRD_PARTY_LICENSES.md for the full attribution.
+ *
+ * Licensed under AGPL-3.0 (see LICENSE); the Apache-2.0 design-derived portions
+ * remain available under Apache-2.0 as described in THIRD_PARTY_LICENSES.md.
+ */
+
+import {
+  callHubBotLLM,
+  type HubBotConfig,
+  type HubBotLLMMessage,
+  type HubBotToolSpec,
+  redactSecrets,
+} from "./hubbot_auth";
+
+export const HUBBOT_ID = "hubbot";
+export const HUBBOT_ROOM_ID = "direct:hubbot";
+export const HUBBOT_NAME = "허브봇";
+export const HUBBOT_SUMMARY = "온보딩·봇 현황·업무 배분·장애 복구를 도와주는 내장 운영 비서";
+export const HUBBOT_AVATAR_ID = "spark";
+export const HUBBOT_AVATAR_COLOR = "teal";
+export const HUBBOT_PENDING_TTL_MS = 10 * 60_000;
+export const HUBBOT_CONFIRM_CHOICE = "✅ 확인 · 바로 실행";
+export const HUBBOT_CANCEL_CHOICE = "❌ 취소";
+
+export type HubBotActivity = "idle" | "working";
+export type HubBotGovernanceDecision = "allow" | "require_confirmation" | "deny";
+
+export interface HubBotPeerView {
+  id: string;
+  alias: string | null;
+  name?: string | null;
+  kind?: string | null;
+  role?: string | null;
+  status: "online" | "offline";
+  activity?: string | null;
+  activity_detail?: string | null;
+  backend_status?: string | null;
+  backend_error?: string | null;
+  host_id?: string | null;
+  managed?: boolean | number | null;
+  active_tasks: number;
+  unanswered_count: number;
+  is_host_container?: boolean;
+}
+
+export interface HubBotTaskInfo {
+  id: number;
+  title: string;
+  status: string;
+  assignees: string[];
+}
+
+export interface HubBotApprovalInfo {
+  id: number;
+  title: string;
+  status: string;
+  requester_alias?: string;
+  requester_id?: string;
+}
+
+export interface HubBotActionResult {
+  ok: boolean;
+  message: string;
+  data?: Record<string, unknown>;
+}
+
+export interface HubBotHistoryMessage {
+  id: number;
+  from_id: string;
+  text: string;
+  created_at: string;
+}
+
+export interface HubBotHost {
+  listPeers(): HubBotPeerView[];
+  listTasks(): HubBotTaskInfo[];
+  listPendingApprovals(limit?: number): HubBotApprovalInfo[];
+  createTask(input: {
+    title: string;
+    description?: string;
+    assignees: string[];
+    source_message_id?: number | null;
+    created_by?: string;
+  }): Promise<HubBotActionResult> | HubBotActionResult;
+  reassignTask(input: {
+    task_id: number;
+    bot_id: string;
+    from_bot_id?: string | null;
+  }): Promise<HubBotActionResult> | HubBotActionResult;
+  sendMessageToBot(input: { bot_id: string; text: string }): Promise<HubBotActionResult> | HubBotActionResult;
+  reconnectPeer(input: { bot_id: string; mode: "probe" | "restart" }): Promise<HubBotActionResult> | HubBotActionResult;
+  clearUnanswered(input: { bot_id?: string | null; all?: boolean }): Promise<HubBotActionResult> | HubBotActionResult;
+  loadHistory?(limit: number): HubBotHistoryMessage[];
+}
+
+export type HubBotAction =
+  | { type: "get_fleet_status" }
+  | { type: "list_tasks"; bot_id?: string | null }
+  | { type: "list_pending_approvals" }
+  | { type: "get_onboarding_guide" }
+  | { type: "recommend_bot" }
+  | { type: "create_and_assign_task"; title: string; description?: string; bot_id: string }
+  | { type: "reassign_task"; task_id: number; bot_id: string; from_bot_id?: string | null }
+  | { type: "send_message_to_bot"; bot_id: string; text: string }
+  | { type: "reconnect_bot"; bot_id: string; mode: "probe" | "restart" }
+  | { type: "clear_unanswered"; bot_id?: string | null; all?: boolean };
+
+const READ_ACTIONS = new Set([
+  "get_fleet_status",
+  "list_tasks",
+  "list_pending_approvals",
+  "get_onboarding_guide",
+  "recommend_bot",
+]);
+
+const MUTATING_ACTIONS = new Set([
+  "create_and_assign_task",
+  "reassign_task",
+  "send_message_to_bot",
+  "reconnect_bot",
+  "clear_unanswered",
+]);
+
+export interface PendingHubBotAction {
+  id: string;
+  sender_id: string;
+  action: HubBotAction;
+  summary: string;
+  preview: string;
+  created_at: number;
+  expires_at: number;
+}
+
+function botTargetOf(action: HubBotAction): string | null {
+  if ("bot_id" in action && typeof action.bot_id === "string" && action.bot_id.trim()) return action.bot_id.trim();
+  return null;
+}
+
+export function evaluateHubBotAction(
+  action: HubBotAction | null | undefined,
+  confirmBeforeAction: boolean,
+  confirmed: boolean,
+  host?: Pick<HubBotHost, "listPeers" | "listTasks">,
+): HubBotGovernanceDecision {
+  if (!action || typeof action.type !== "string") return "deny";
+  if (READ_ACTIONS.has(action.type)) return "allow";
+  if (!MUTATING_ACTIONS.has(action.type)) return "deny";
+  const target = botTargetOf(action);
+  if (target) {
+    if (target === HUBBOT_ID) return "deny";
+    if (host) {
+      const peer = host.listPeers().find((entry) => entry.id === target);
+      if (!peer) return "deny";
+    }
+  }
+  if (action.type === "create_and_assign_task" && !action.title?.trim()) return "deny";
+  if (action.type === "send_message_to_bot" && !action.text?.trim()) return "deny";
+  if (action.type === "reassign_task") {
+    if (!Number.isInteger(action.task_id) || action.task_id <= 0) return "deny";
+    if (host) {
+      const task = host.listTasks().find((entry) => entry.id === action.task_id);
+      if (!task) return "deny";
+    }
+  }
+  if (confirmBeforeAction && !confirmed) return "require_confirmation";
+  return "allow";
+}
+
+export function isHubBotConfirmText(text: string): boolean {
+  const value = (text ?? "").trim().toLowerCase();
+  if (!value) return false;
+  return (
+    value === HUBBOT_CONFIRM_CHOICE.toLowerCase() ||
+    /^(?:✅\s*)?(?:확인|실행|진행해|진행|좋아|네|예|yes|ok|confirm|run|go|do it)$/i.test(value) ||
+    /(?:바로\s*)?실행해(?:줘|주세요)?$/.test(value) ||
+    /확인.*(?:실행|진행)/.test(value)
+  );
+}
+
+export function isHubBotCancelText(text: string): boolean {
+  const value = (text ?? "").trim().toLowerCase();
+  if (!value) return false;
+  return value === HUBBOT_CANCEL_CHOICE.toLowerCase() || /^(?:❌\s*)?(?:취소|중단|그만|아니|no|cancel|stop)$/i.test(value);
+}
+
+function peerLabel(peer: HubBotPeerView): string {
+  const alias = (peer.alias ?? "").trim();
+  const name = (peer.name ?? "").trim();
+  return alias || name || peer.id;
+}
+
+function isHuman(peer: HubBotPeerView): boolean {
+  return (peer.role ?? "").toLowerCase() === "human";
+}
+
+function isDegraded(peer: HubBotPeerView): boolean {
+  return (peer.backend_status ?? "").toLowerCase() === "degraded";
+}
+
+function clip(text: string, max = 120): string {
+  const value = (text ?? "").replace(/\s+/g, " ").trim();
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+}
+
+function choicesBlock(choices: string[]): string {
+  return `[선택지]\n${choices.filter(Boolean).join("\n")}`;
+}
+
+function deriveTaskTitle(text: string): string {
+  const stripped = (text ?? "")
+    .replace(/\[선택지\]/g, " ")
+    .replace(/(?:업무|일|태스크)\s*(?:를|을)?\s*(?:배분|배정|추천|할당|맡겨|재배치|재분배)(?:해|해줘|해주세요|하자|할래)?/gi, " ")
+    .replace(/(?:배분|배정|추천|할당|재배치|재분배|맡겨|assign|rebalance)(?:해|해줘|해주세요)?/gi, " ")
+    .replace(/(?:유휴|놀고\s*있는|노는|가장\s*한가한|한가한|봇|봇에게|봇에|에게|좀|해줘|해주세요|해)/g, " ")
+    .replace(/[?？!！.,]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (stripped.length < 4) return "허브봇 추천 운영 업무";
+  return stripped.slice(0, 120);
+}
+
+export const HUBBOT_TOOLS: readonly HubBotToolSpec[] = [
+  {
+    name: "get_fleet_status",
+    description: "현재 연결된 모든 외부 봇의 상태(작업 중/유휴/API 끊김/오프라인), 업무 수, 미응답 수를 조회합니다.",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "list_tasks",
+    description: "브로커의 업무 목록과 담당 봇을 조회합니다. bot_id를 주면 해당 봇의 업무만 봅니다.",
+    parameters: {
+      type: "object",
+      properties: { bot_id: { type: "string", description: "특정 봇 id (선택)" } },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_pending_approvals",
+    description: "사람의 승인을 기다리는 항목과 미응답 메시지 요약을 조회합니다.",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "get_onboarding_guide",
+    description: "새 봇을 연결하는 4가지 방법(앱봇, 클라우드 봇, 내 PC/서버 봇, AI 데스크톱 앱) 안내를 가져옵니다.",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "recommend_bot",
+    description: "지금 바로 투입 가능한 유휴 봇과 과부하 봇을 비교해 업무 배분/재배치 대상을 추천합니다.",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "create_and_assign_task",
+    description: "새 업무를 만들어 지정한 봇에게 배정하고 task:#N 주제방을 엽니다. 실행 전 확인 설정이 켜져 있으면 먼저 미리보기를 반환합니다.",
+    parameters: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "업무 제목" },
+        description: { type: "string", description: "업무 상세 설명" },
+        bot_id: { type: "string", description: "배정할 외부 봇 id" },
+      },
+      required: ["title", "bot_id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "reassign_task",
+    description: "기존 업무를 다른 봇에게 재배치합니다. 과부하 봇의 업무를 유휴 봇으로 옮길 때 사용합니다.",
+    parameters: {
+      type: "object",
+      properties: {
+        task_id: { type: "number", description: "업무 번호" },
+        bot_id: { type: "string", description: "새 담당 봇 id" },
+        from_bot_id: { type: "string", description: "기존 담당 봇 id (선택)" },
+      },
+      required: ["task_id", "bot_id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "send_message_to_bot",
+    description: "특정 봇에게 1:1 메시지를 보냅니다.",
+    parameters: {
+      type: "object",
+      properties: {
+        bot_id: { type: "string", description: "대상 봇 id" },
+        text: { type: "string", description: "보낼 메시지" },
+      },
+      required: ["bot_id", "text"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "reconnect_bot",
+    description: "API 끊김(degraded) 또는 오프라인 봇에 재연결(probe) 또는 재시작(restart)을 요청합니다.",
+    parameters: {
+      type: "object",
+      properties: {
+        bot_id: { type: "string", description: "대상 봇 id" },
+        mode: { type: "string", enum: ["probe", "restart"], description: "재연결 방식" },
+      },
+      required: ["bot_id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "clear_unanswered",
+    description: "미응답 메시지를 정리(클리어)합니다. all=true면 전체, bot_id를 주면 해당 봇만 정리합니다.",
+    parameters: {
+      type: "object",
+      properties: {
+        bot_id: { type: "string", description: "특정 봇 id (선택)" },
+        all: { type: "boolean", description: "전체 미응답 정리 여부" },
+      },
+      additionalProperties: false,
+    },
+  },
+];
+
+function actionFromToolCall(name: string, rawArguments: string): HubBotAction | null {
+  let args: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(rawArguments || "{}");
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) args = parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const str = (key: string): string => (typeof args[key] === "string" ? String(args[key]).trim() : "");
+  const num = (key: string): number => (typeof args[key] === "number" ? Number(args[key]) : Number(args[key] ?? 0));
+  switch (name) {
+    case "get_fleet_status": return { type: "get_fleet_status" };
+    case "list_tasks": return { type: "list_tasks", bot_id: str("bot_id") || null };
+    case "list_pending_approvals": return { type: "list_pending_approvals" };
+    case "get_onboarding_guide": return { type: "get_onboarding_guide" };
+    case "recommend_bot": return { type: "recommend_bot" };
+    case "create_and_assign_task": return { type: "create_and_assign_task", title: str("title"), description: str("description"), bot_id: str("bot_id") };
+    case "reassign_task": return { type: "reassign_task", task_id: num("task_id"), bot_id: str("bot_id"), from_bot_id: str("from_bot_id") || null };
+    case "send_message_to_bot": return { type: "send_message_to_bot", bot_id: str("bot_id"), text: str("text") };
+    case "reconnect_bot": return { type: "reconnect_bot", bot_id: str("bot_id"), mode: str("mode") === "restart" ? "restart" : "probe" };
+    case "clear_unanswered": return { type: "clear_unanswered", bot_id: str("bot_id") || null, all: args.all === true };
+    default: return null;
+  }
+}
+
+export function actionFromToolCallForTest(name: string, rawArguments: string): HubBotAction | null {
+  return actionFromToolCall(name, rawArguments);
+}
+
+export interface HubBotSnapshotInput {
+  config: {
+    provider: string;
+    auth_type: string;
+    model: string;
+    confirm_before_action: boolean;
+    auto_welcome: boolean;
+    configured: boolean;
+  };
+  mode: "autonomous" | "builtin_stage1";
+  activity: HubBotActivity;
+  activityDetail?: string;
+  pendingAction?: { id: string; summary: string } | null;
+  lastMessage?: { id: number; from_id: string; text: string; created_at: string } | null;
+}
+
+export function buildHubBotSnapshot(input: HubBotSnapshotInput): Record<string, unknown> {
+  const autonomous = input.mode === "autonomous";
+  const defaultDetail = autonomous ? "AI 자율 운영 대기 중" : "기본 운영 모드 (API/구독 연결 가능)";
+  return {
+    id: HUBBOT_ID,
+    name: HUBBOT_NAME,
+    display_name: HUBBOT_NAME,
+    kind: "hubbot",
+    is_builtin: true,
+    status: "online",
+    online: true,
+    room_id: HUBBOT_ROOM_ID,
+    activity: input.activity,
+    activity_detail: input.activityDetail || defaultDetail,
+    summary: HUBBOT_SUMMARY,
+    mode: input.mode,
+    provider: input.config.provider || "none",
+    auth_type: input.config.auth_type || "none",
+    model: input.config.model || "",
+    configured: Boolean(input.config.configured),
+    confirm_before_action: input.config.confirm_before_action !== false,
+    auto_welcome: input.config.auto_welcome !== false,
+    avatar_id: HUBBOT_AVATAR_ID,
+    avatar_color: HUBBOT_AVATAR_COLOR,
+    pending_action: input.pendingAction ?? null,
+    last_message: input.lastMessage ?? null,
+  };
+}
+
+export function buildHubBotWelcomeMessage(peers: HubBotPeerView[]): string {
+  const external = peers.filter((peer) => peer.id !== HUBBOT_ID && !isHuman(peer));
+  if (external.length === 0) {
+    return [
+      "안녕하세요! 저는 내장 운영 비서 **허브봇**입니다. 🐝",
+      "",
+      "아직 연결된 봇이 없어요. 함께 시작해 볼까요?",
+      "봇을 연결하면 제가 현황 파악, 업무 배분, 장애 복구, 승인·미응답 정리까지 도와드립니다.",
+      "",
+      "**빠른 시작**",
+      "1. 앱봇(피클·부이) 연결",
+      "2. 클라우드 봇(뮤즈·그록봇) 연결",
+      "3. 내 PC·서버 봇(OpenBot·Hermes·코딩 CLI) 연결",
+      "4. AI 데스크톱 앱(Claude·Cursor) 연결",
+      "",
+      "AI 두뇌(API 키 또는 구독 인증)를 연결하면 자유로운 대화도 가능합니다. 지금은 기본 모드로도 충분히 안내해 드릴게요.",
+      "",
+      choicesBlock([
+        "온보딩 시작",
+        "봇 연결 방법 알려줘",
+        "AI 두뇌 연결하기",
+        "허브봇 사용법",
+      ]),
+    ].join("\n");
+  }
+  const online = external.filter((peer) => peer.status === "online").length;
+  return [
+    "안녕하세요! 내장 운영 비서 **허브봇**입니다. 🐝",
+    "",
+    `현재 외부 봇 ${external.length}대를 관리 중입니다 (온라인 ${online}대).`,
+    "아래에서 바로 운영을 시작해 보세요:",
+    "",
+    choicesBlock([
+      "봇 현황 보여줘",
+      "유휴 봇에 업무 배분",
+      "끊긴 봇 복구",
+      "AI 두뇌 연결하기",
+    ]),
+  ].join("\n");
+}
+
+export interface HubBotTurnInput {
+  sender_id: string;
+  text: string;
+  message_id?: number | null;
+  config: HubBotConfig;
+  mode: "autonomous" | "builtin_stage1";
+}
+
+export interface HubBotTurnResult {
+  text: string;
+  staged?: boolean;
+  action_id?: string;
+  fallback?: boolean;
+}
+
+export class HubBotEngine {
+  private pending = new Map<string, PendingHubBotAction>();
+  private pendingSeq = 0;
+
+  constructor(private readonly host: HubBotHost) {}
+
+  listPendingActions(): PendingHubBotAction[] {
+    this.prunePending();
+    return Array.from(this.pending.values());
+  }
+
+  getPendingAction(senderId: string): PendingHubBotAction | null {
+    this.prunePending();
+    return this.pending.get(senderId) ?? null;
+  }
+
+  getLatestPendingSummary(): { id: string; summary: string } | null {
+    this.prunePending();
+    const latest = Array.from(this.pending.values()).sort((a, b) => b.created_at - a.created_at)[0];
+    return latest ? { id: latest.id, summary: latest.summary } : null;
+  }
+
+  clearPending(senderId: string): boolean {
+    return this.pending.delete(senderId);
+  }
+
+  private prunePending(): void {
+    const now = Date.now();
+    for (const [senderId, pending] of this.pending) {
+      if (pending.expires_at <= now) this.pending.delete(senderId);
+    }
+  }
+
+  private externalPeers(): HubBotPeerView[] {
+    return this.host.listPeers().filter((peer) => peer.id !== HUBBOT_ID && !isHuman(peer));
+  }
+
+  private activeTaskMap(): Map<string, HubBotTaskInfo[]> {
+    const map = new Map<string, HubBotTaskInfo[]>();
+    for (const task of this.host.listTasks()) {
+      if (task.status === "done") continue;
+      for (const assignee of task.assignees ?? []) {
+        const list = map.get(assignee) ?? [];
+        list.push(task);
+        map.set(assignee, list);
+      }
+    }
+    return map;
+  }
+
+  private fleetSummaryLine(): string {
+    const peers = this.externalPeers();
+    if (!peers.length) return "현재 연결된 외부 봇이 없습니다.";
+    const tasks = this.activeTaskMap();
+    const working = peers.filter((p) => p.status === "online" && !isDegraded(p) && (tasks.get(p.id)?.length ?? 0) > 0).length;
+    const idle = peers.filter((p) => p.status === "online" && !isDegraded(p) && (tasks.get(p.id)?.length ?? 0) === 0).length;
+    const degraded = peers.filter((p) => isDegraded(p)).length;
+    const offline = peers.filter((p) => p.status === "offline").length;
+    return `외부 봇 ${peers.length}대 · 작업 중 ${working} · 유휴 ${idle} · API 끊김 ${degraded} · 오프라인 ${offline}`;
+  }
+
+  private labelForId(id: string | null | undefined): string {
+    if (!id) return "";
+    const peer = this.host.listPeers().find((entry) => entry.id === id);
+    return peer ? `${peerLabel(peer)} (${id})` : id;
+  }
+
+  private formatOnboarding(text = ""): string {
+    const lower = text.toLowerCase();
+    if (/앱봇|피클|부이/.test(lower)) {
+      return [
+        "📱 **앱봇(피클·부이) 연결**",
+        "1. 폰에서 피클 또는 부이 앱을 열어 주세요.",
+        "2. 허브 주소와 초대 토큰을 입력합니다.",
+        "3. 연결 후 이 대시보드의 봇 목록에 자동으로 나타납니다.",
+        "4. 봇이 보이면 저에게 \"현황\"이라고 말해 주세요.",
+        "",
+        choicesBlock(["클라우드 봇 안내", "내 PC·서버 봇 안내", "온보딩 다시 보기", "봇 현황 보여줘"]),
+      ].join("\n");
+    }
+    if (/클라우드|뮤즈|그록봇/.test(lower)) {
+      return [
+        "☁️ **클라우드 봇(뮤즈·그록봇) 연결**",
+        "1. 클라우드 봇의 브릿지를 실행하고 허브 주소를 지정합니다.",
+        "2. `CLAUDE_PEERS_HUB_TOKEN`을 대시보드 토큰과 동일하게 설정합니다.",
+        "3. 봇이 주기적으로 체크인하면 온라인으로 표시됩니다(최대 90분 유예).",
+        "4. 연결 후 \"현황\"으로 상태를 확인하세요.",
+        "",
+        choicesBlock(["앱봇(피클·부이) 안내", "내 PC·서버 봇 안내", "온보딩 다시 보기", "봇 현황 보여줘"]),
+      ].join("\n");
+    }
+    if (/pc|서버|openbot|hermes|코딩|cli|터미널/.test(lower)) {
+      return [
+        "💻 **내 PC·서버 봇(OpenBot·Hermes·코딩 CLI) 연결**",
+        "1. 봇을 실행할 PC/서버에서 peers 브릿지를 설치합니다.",
+        "2. `peers-bridge register`로 허브에 등록합니다.",
+        "3. OpenBot·Hermes·Claude Code·Codex 등 원하는 CLI를 연결합니다.",
+        "4. 봇이 온라인이 되면 업무를 배정할 수 있습니다.",
+        "",
+        choicesBlock(["앱봇(피클·부이) 안내", "클라우드 봇 안내", "온보딩 다시 보기", "봇 현황 보여줘"]),
+      ].join("\n");
+    }
+    if (/데스크톱|claude|cursor|앱/.test(lower)) {
+      return [
+        "🖥️ **AI 데스크톱 앱(Claude·Cursor) 연결**",
+        "1. Claude Desktop 또는 Cursor를 엽니다.",
+        "2. MCP 서버에 peers 브릿지를 추가합니다.",
+        "3. 허브 주소와 토큰을 입력하고 재시작합니다.",
+        "4. 데스크톱 앱이 봇으로 등록되면 제가 업무를 배분합니다.",
+        "",
+        choicesBlock(["앱봇(피클·부이) 안내", "클라우드 봇 안내", "내 PC·서버 봇 안내", "봇 현황 보여줘"]),
+      ].join("\n");
+    }
+    return [
+      "🐝 **허브봇 온보딩 — 봇 연결 4가지 방법**",
+      "",
+      "1. **앱봇 (피클·부이)**: 폰 앱에서 허브 주소와 토큰 입력",
+      "2. **클라우드 봇 (뮤즈·그록봇)**: 클라우드 브릿지가 주기적으로 체크인",
+      "3. **내 PC·서버 봇 (OpenBot·Hermes·코딩 CLI)**: 브릿지 등록 후 CLI 연결",
+      "4. **AI 데스크톱 앱 (Claude·Cursor)**: MCP 서버로 허브 연결",
+      "",
+      "원하는 유형을 선택하시면 단계별로 안내해 드릴게요.",
+      "",
+      choicesBlock([
+        "앱봇(피클·부이) 안내",
+        "클라우드 봇 안내",
+        "내 PC·서버 봇 안내",
+        "AI 데스크톱 앱 안내",
+      ]),
+    ].join("\n");
+  }
+
+  private formatFleetStatus(): string {
+    const peers = this.externalPeers();
+    if (!peers.length) {
+      return [
+        "📊 아직 연결된 외부 봇이 없습니다.",
+        "먼저 봇을 하나 연결하면 현황·업무 배분·복구를 바로 도와드릴 수 있어요.",
+        "",
+        choicesBlock(["온보딩 시작", "봇 연결 방법 알려줘", "AI 두뇌 연결하기", "허브봇 사용법"]),
+      ].join("\n");
+    }
+    const tasks = this.activeTaskMap();
+    const working = peers.filter((p) => p.status === "online" && (tasks.get(p.id)?.length ?? 0) > 0);
+    const idle = peers.filter((p) => p.status === "online" && !isDegraded(p) && (tasks.get(p.id)?.length ?? 0) === 0);
+    const degraded = peers.filter((p) => isDegraded(p));
+    const offline = peers.filter((p) => p.status === "offline");
+    const lines = [
+      `📊 **봇 현황** — 외부 봇 ${peers.length}대`,
+      "",
+      `🟢 작업 중 (${working.length})`,
+      ...(working.length
+        ? working.map((p) => `• **${peerLabel(p)}** — 업무 ${tasks.get(p.id)?.length ?? 0}개 · 미응답 ${p.unanswered_count ?? 0}`)
+        : ["• 없음"]),
+      "",
+      `⚪ 유휴 · 바로 투입 가능 (${idle.length})`,
+      ...(idle.length
+        ? idle.map((p) => `• **${peerLabel(p)}** — 대기 중 · 미응답 ${p.unanswered_count ?? 0}`)
+        : ["• 없음"]),
+      "",
+      `🟠 API 끊김 (${degraded.length})`,
+      ...(degraded.length
+        ? degraded.map((p) => `• **${peerLabel(p)}** — ${clip(p.backend_error || "backend degraded", 100)}`)
+        : ["• 없음"]),
+      "",
+      `⚫ 오프라인 (${offline.length})`,
+      ...(offline.length
+        ? offline.map((p) => `• **${peerLabel(p)}** — 마지막 활동 ${clip(p.activity_detail || "정보 없음", 60)}`)
+        : ["• 없음"]),
+      "",
+      choicesBlock(idle.length
+        ? ["유휴 봇에 업무 배분", "승인·미응답 확인", "끊긴 봇 복구", "봇 현황 새로고침"]
+        : ["승인·미응답 확인", "끊긴 봇 복구", "봇 현황 새로고침", "온보딩 다시 보기"]),
+    ];
+    return lines.join("\n");
+  }
+
+  private idleCandidates(): HubBotPeerView[] {
+    const tasks = this.activeTaskMap();
+    return this.externalPeers()
+      .filter((p) => p.status === "online" && !isDegraded(p) && !p.is_host_container && (tasks.get(p.id)?.length ?? 0) === 0)
+      .sort((a, b) => {
+        const aActive = tasks.get(a.id)?.length ?? 0;
+        const bActive = tasks.get(b.id)?.length ?? 0;
+        if (aActive !== bActive) return aActive - bActive;
+        return peerLabel(a).localeCompare(peerLabel(b));
+      });
+  }
+
+  private overloadedPeers(): Array<{ peer: HubBotPeerView; tasks: HubBotTaskInfo[] }> {
+    const tasks = this.activeTaskMap();
+    return this.externalPeers()
+      .filter((p) => p.status === "online" && !isDegraded(p) && (tasks.get(p.id)?.length ?? 0) >= 2)
+      .map((peer) => ({ peer, tasks: (tasks.get(peer.id) ?? []).sort((a, b) => b.id - a.id) }))
+      .sort((a, b) => b.tasks.length - a.tasks.length);
+  }
+
+  private formatRecommendation(): string {
+    const idle = this.idleCandidates();
+    const overloaded = this.overloadedPeers();
+    if (!idle.length) {
+      return [
+        "🤖 지금은 바로 투입할 유휴 봇이 없습니다.",
+        overloaded.length
+          ? `과부하 봇: ${overloaded.map(({ peer, tasks }) => `${peerLabel(peer)}(${tasks.length}개)`).join(", ")}`
+          : "모든 봇이 오프라인이거나 작업 중입니다.",
+        "봇을 추가로 연결하거나, 끊긴 봇을 복구한 뒤 다시 시도해 주세요.",
+        "",
+        choicesBlock(["끊긴 봇 복구", "봇 현황 보여줘", "온보딩 시작", "승인·미응답 확인"]),
+      ].join("\n");
+    }
+    const best = idle[0];
+    const lines = ["🎯 **지금 투입하기 좋은 유휴 봇**", ""];
+    for (const peer of idle.slice(0, 3)) {
+      lines.push(`• **${peerLabel(peer)}** — 작업 0개 · 온라인 · 정상`);
+    }
+    if (overloaded.length) {
+      const { peer, tasks } = overloaded[0];
+      lines.push("", `⚖️ **재배치 후보**: ${peerLabel(peer)}에 업무 ${tasks.length}개가 몰려 있습니다.`);
+      lines.push(`가장 최근 업무 #${tasks[0].id} "${clip(tasks[0].title, 60)}"을(를) ${peerLabel(best)}에게 옮기는 것을 추천합니다.`);
+    } else {
+      lines.push("", `추천: **${peerLabel(best)}**에게 새 업무를 배정하세요.`);
+    }
+    lines.push("", choicesBlock(["유휴 봇에 업무 배분", "봇 현황 보여줘", "끊긴 봇 복구", "승인·미응답 확인"]));
+    return lines.join("\n");
+  }
+
+  private formatApprovals(): string {
+    const approvals = this.host.listPendingApprovals(50).filter((item) => item.status === "pending");
+    const peers = this.externalPeers();
+    const unansweredTotal = peers.reduce((sum, peer) => sum + (peer.unanswered_count ?? 0), 0);
+    const lines = [
+      "📋 **승인·미응답 요약**",
+      "",
+      `• 대기 중인 사람 승인: **${approvals.length}건**`,
+      ...approvals.slice(0, 5).map((item) => `  - #${item.id} ${clip(item.title, 70)}${item.requester_alias ? ` (${item.requester_alias})` : ""}`),
+      `• 미응답 메시지: **${unansweredTotal}건**`,
+      ...peers.filter((p) => (p.unanswered_count ?? 0) > 0).slice(0, 5)
+        .map((p) => `  - ${peerLabel(p)}: ${p.unanswered_count}건`),
+      "",
+      choicesBlock([
+        ...(unansweredTotal > 0 ? ["미응답 모두 정리"] : []),
+        "승인 목록 다시 보기",
+        "봇 현황 보여줘",
+        "유휴 봇에 업무 배분",
+      ]),
+    ];
+    return lines.join("\n");
+  }
+
+  private formatTasks(botId?: string | null): string {
+    const peers = this.externalPeers();
+    const tasks = this.host.listTasks().filter((task) => {
+      if (task.status === "done") return false;
+      if (botId) return task.assignees.includes(botId);
+      return true;
+    });
+    if (!tasks.length) {
+      return [
+        botId ? `📌 ${botId} 봇에게 진행 중인 업무가 없습니다.` : "📌 진행 중인 업무가 없습니다.",
+        "",
+        choicesBlock(["유휴 봇에 업무 배분", "봇 현황 보여줘", "승인·미응답 확인", "온보딩 시작"]),
+      ].join("\n");
+    }
+    const lines = [`📌 **진행 중 업무 ${tasks.length}건**`, ""];
+    for (const task of tasks.slice(0, 12)) {
+      const names = task.assignees.map((id) => {
+        const peer = peers.find((p) => p.id === id);
+        return peer ? peerLabel(peer) : id;
+      }).join(", ");
+      lines.push(`• #${task.id} [${task.status}] ${clip(task.title, 70)}${names ? ` — ${names}` : ""}`);
+    }
+    lines.push("", choicesBlock(["유휴 봇에 업무 배분", "봇 현황 보여줘", "승인·미응답 확인", "끊긴 봇 복구"]));
+    return lines.join("\n");
+  }
+
+  private pendingPreview(action: HubBotAction, summary: string): string {
+    const lines = [
+      "🔎 실행 전 확인이 필요합니다.",
+      "",
+      `**${summary}**`,
+    ];
+    if (action.type === "create_and_assign_task") {
+      lines.push(`• 업무: ${clip(action.title, 100)}`);
+      lines.push(`• 담당: ${this.labelForId(action.bot_id)}`);
+      if (action.description) lines.push(`• 설명: ${clip(action.description, 120)}`);
+    } else if (action.type === "reassign_task") {
+      lines.push(`• 업무 #${action.task_id} → ${this.labelForId(action.bot_id)}`);
+      if (action.from_bot_id) lines.push(`• 기존 담당: ${this.labelForId(action.from_bot_id)}`);
+    } else if (action.type === "reconnect_bot") {
+      lines.push(`• 대상: ${this.labelForId(action.bot_id)}`);
+      lines.push(`• 방식: ${action.mode === "restart" ? "재시작(restart)" : "재연결(probe)"}`);
+    } else if (action.type === "send_message_to_bot") {
+      lines.push(`• 대상: ${this.labelForId(action.bot_id)}`);
+      lines.push(`• 내용: ${clip(action.text, 160)}`);
+    } else if (action.type === "clear_unanswered") {
+      lines.push(`• 범위: ${action.all ? "전체 미응답" : action.bot_id ?? "지정 봇"}`);
+    }
+    lines.push("", "이 작업을 지금 실행할까요?", "", choicesBlock([HUBBOT_CONFIRM_CHOICE, HUBBOT_CANCEL_CHOICE]));
+    return lines.join("\n");
+  }
+
+  private stageAction(senderId: string, action: HubBotAction, summary: string): PendingHubBotAction {
+    this.pendingSeq += 1;
+    const now = Date.now();
+    const pending: PendingHubBotAction = {
+      id: `hubbot-pending-${now}-${this.pendingSeq}`,
+      sender_id: senderId,
+      action,
+      summary,
+      preview: this.pendingPreview(action, summary),
+      created_at: now,
+      expires_at: now + HUBBOT_PENDING_TTL_MS,
+    };
+    this.pending.set(senderId, pending);
+    return pending;
+  }
+
+  private summaryForAction(action: HubBotAction): string {
+    switch (action.type) {
+      case "create_and_assign_task": return `업무 배정: "${clip(action.title, 80)}" → ${this.labelForId(action.bot_id)}`;
+      case "reassign_task": return `업무 #${action.task_id} 재배치 → ${this.labelForId(action.bot_id)}`;
+      case "send_message_to_bot": return `봇 메시지 발송 → ${this.labelForId(action.bot_id)}`;
+      case "reconnect_bot": return `${this.labelForId(action.bot_id)} ${action.mode === "restart" ? "재시작" : "재연결"} 요청`;
+      case "clear_unanswered": return action.all ? "전체 미응답 정리" : `미응답 정리 → ${this.labelForId(action.bot_id)}`;
+      default: return action.type;
+    }
+  }
+
+  private async executeAction(action: HubBotAction): Promise<HubBotActionResult> {
+    switch (action.type) {
+      case "get_fleet_status":
+        return { ok: true, message: this.formatFleetStatus() };
+      case "list_tasks":
+        return { ok: true, message: this.formatTasks(action.bot_id) };
+      case "list_pending_approvals":
+        return { ok: true, message: this.formatApprovals() };
+      case "get_onboarding_guide":
+        return { ok: true, message: this.formatOnboarding() };
+      case "recommend_bot":
+        return { ok: true, message: this.formatRecommendation() };
+      case "create_and_assign_task":
+        return await this.host.createTask({
+          title: action.title,
+          description: action.description,
+          assignees: [action.bot_id],
+          created_by: HUBBOT_ID,
+        });
+      case "reassign_task":
+        return await this.host.reassignTask({
+          task_id: action.task_id,
+          bot_id: action.bot_id,
+          from_bot_id: action.from_bot_id ?? null,
+        });
+      case "send_message_to_bot":
+        return await this.host.sendMessageToBot({ bot_id: action.bot_id, text: action.text });
+      case "reconnect_bot":
+        return await this.host.reconnectPeer({ bot_id: action.bot_id, mode: action.mode });
+      case "clear_unanswered":
+        return await this.host.clearUnanswered({ bot_id: action.bot_id ?? null, all: action.all === true });
+      default:
+        return { ok: false, message: "지원하지 않는 작업입니다." };
+    }
+  }
+
+  private async runOrStage(
+    senderId: string,
+    action: HubBotAction,
+    config: HubBotConfig,
+  ): Promise<HubBotTurnResult> {
+    const decision = evaluateHubBotAction(action, config.confirm_before_action, false, this.host);
+    if (decision === "deny") {
+      return { text: "⛔ 이 작업은 실행할 수 없습니다. 대상 봇을 확인해 주세요." };
+    }
+    if (decision === "require_confirmation") {
+      const summary = this.summaryForAction(action);
+      const pending = this.stageAction(senderId, action, summary);
+      return { text: pending.preview, staged: true, action_id: pending.id };
+    }
+    const result = await this.executeAction(action);
+    return { text: result.message };
+  }
+
+  private async handlePending(senderId: string, text: string, config: HubBotConfig): Promise<HubBotTurnResult | null> {
+    const pending = this.getPendingAction(senderId);
+    if (!pending) return null;
+    if (isHubBotConfirmText(text)) {
+      this.pending.delete(senderId);
+      const decision = evaluateHubBotAction(pending.action, config.confirm_before_action, true, this.host);
+      if (decision === "deny") {
+        return { text: "⛔ 대기 중이던 작업을 실행할 수 없습니다. 대상 봇 상태를 확인해 주세요." };
+      }
+      const result = await this.executeAction(pending.action);
+      return {
+        text: result.ok
+          ? `✅ 실행했습니다.\n\n${result.message}`
+          : `⚠️ 실행에 실패했습니다.\n\n${result.message}`,
+      };
+    }
+    if (isHubBotCancelText(text)) {
+      this.pending.delete(senderId);
+      return { text: `❌ 취소했습니다. 대기 중이던 작업(${pending.summary})을 실행하지 않았습니다.` };
+    }
+    return null;
+  }
+
+  private buildAssignmentTurn(senderId: string, text: string, config: HubBotConfig): Promise<HubBotTurnResult> {
+    const idle = this.idleCandidates();
+    const overloaded = this.overloadedPeers();
+    if (!idle.length) {
+      return Promise.resolve({ text: this.formatRecommendation() });
+    }
+    const target = idle[0];
+    if (overloaded.length) {
+      const { peer, tasks } = overloaded[0];
+      const task = tasks[0];
+      const action: HubBotAction = {
+        type: "reassign_task",
+        task_id: task.id,
+        bot_id: target.id,
+        from_bot_id: peer.id,
+      };
+      return this.runOrStage(senderId, action, config).then((result) => ({
+        ...result,
+        text: result.staged
+          ? result.text
+          : `⚖️ 과부하 봇 **${peerLabel(peer)}**의 업무 #${task.id}을(를) 유휴 봇 **${peerLabel(target)}**에게 재배치했습니다.\n\n${result.text}`,
+      }));
+    }
+    const action: HubBotAction = {
+      type: "create_and_assign_task",
+      title: deriveTaskTitle(text),
+      description: `허브봇이 요청으로 생성: ${clip(text, 200)}`,
+      bot_id: target.id,
+    };
+    return this.runOrStage(senderId, action, config).then((result) => ({
+      ...result,
+      text: result.staged
+        ? result.text
+        : `✅ 유휴 봇 **${peerLabel(target)}**에게 새 업무를 배정했습니다.\n\n${result.text}`,
+    }));
+  }
+
+  private buildRecoveryTurn(senderId: string, text: string, config: HubBotConfig): Promise<HubBotTurnResult> {
+    const peers = this.externalPeers();
+    const degraded = peers.filter((peer) => isDegraded(peer));
+    const offline = peers.filter((peer) => peer.status === "offline");
+    const candidates = degraded.length ? degraded : offline;
+    if (!candidates.length) {
+      return Promise.resolve({
+        text: [
+          "✅ 지금은 끊김/장애 상태인 봇이 없습니다.",
+          this.fleetSummaryLine(),
+          "",
+          choicesBlock(["봇 현황 보여줘", "유휴 봇에 업무 배분", "승인·미응답 확인", "온보딩 시작"]),
+        ].join("\n"),
+      });
+    }
+    const target = candidates[0];
+    const wantsRestart = /재시작|restart|다시\s*켜|재부팅/.test(text);
+    const action: HubBotAction = {
+      type: "reconnect_bot",
+      bot_id: target.id,
+      mode: wantsRestart ? "restart" : "probe",
+    };
+    const diagnosis = [
+      `🔧 **${peerLabel(target)}** ${isDegraded(target) ? "진단" : "복구"} 준비`,
+      isDegraded(target)
+        ? `• 상태: API 끊김 (degraded)\n• 원인: ${clip(target.backend_error || "backend_error 없음", 160)}`
+        : `• 상태: 오프라인\n• 마지막 활동: ${clip(target.activity_detail || "정보 없음", 100)}`,
+      "",
+    ].join("\n");
+    return this.runOrStage(senderId, action, config).then((result) => ({
+      ...result,
+      text: result.staged ? `${diagnosis}${result.text}` : `${diagnosis}${result.text}`,
+    }));
+  }
+
+  private buildClearUnansweredTurn(senderId: string, config: HubBotConfig): Promise<HubBotTurnResult> {
+    const peers = this.externalPeers();
+    const withUnanswered = peers.filter((p) => (p.unanswered_count ?? 0) > 0);
+    if (!withUnanswered.length) {
+      return Promise.resolve({
+        text: ["✅ 정리할 미응답 메시지가 없습니다.", "", choicesBlock(["승인·미응답 확인", "봇 현황 보여줘", "유휴 봇에 업무 배분", "온보딩 시작"])].join("\n"),
+      });
+    }
+    const action: HubBotAction = { type: "clear_unanswered", all: true };
+    return this.runOrStage(senderId, action, config).then((result) => ({
+      ...result,
+      text: result.staged
+        ? `🧹 ${withUnanswered.map((p) => `${peerLabel(p)} ${p.unanswered_count}건`).join(", ")}의 미응답을 정리합니다.\n\n${result.text}`
+        : result.text,
+    }));
+  }
+
+  private runStage1(senderId: string, text: string, config: HubBotConfig): Promise<HubBotTurnResult> | HubBotTurnResult {
+    const value = (text ?? "").trim();
+    if (!value) {
+      return {
+        text: [
+          "무엇을 도와드릴까요?",
+          this.fleetSummaryLine(),
+          "",
+          choicesBlock(["봇 현황 보여줘", "유휴 봇에 업무 배분", "끊긴 봇 복구", "온보딩 시작"]),
+        ].join("\n"),
+      };
+    }
+    if (/미응답.*(정리|클리어|삭제|비우)|(?:정리|클리어).*미응답|clear.?unanswered/i.test(value)) {
+      return this.buildClearUnansweredTurn(senderId, config);
+    }
+    if (/복구|재연결|재시작|끊김|장애|reconnect|restart/i.test(value)) {
+      return this.buildRecoveryTurn(senderId, value, config);
+    }
+    if (/승인|미응답|밀린|할\s*일|approvals?/i.test(value)) {
+      return { text: this.formatApprovals() };
+    }
+    if (/배분|배정|추천|재배치|재분배|맡겨|assign|rebalance|업무.*(?:할당|주)/i.test(value)) {
+      return this.buildAssignmentTurn(senderId, value, config);
+    }
+    if (/현황|상태|놀고|유휴|부하|바쁜|fleet|status|뭐\s*하고|일하고/i.test(value)) {
+      return { text: this.formatFleetStatus() };
+    }
+    if (
+      /온보딩|봇\s*연결|봇연결|설치|시작|help|도움|getting\s*started|사용법|앱봇|피클|부이|클라우드\s*봇|뮤즈|그록봇|데스크톱\s*앱|AI\s*데스크톱/i.test(
+        value,
+      )
+    ) {
+      return { text: this.formatOnboarding(value) };
+    }
+    if (/ai\s*두뇌|api\s*키|구독|인증|설정/i.test(value)) {
+      return {
+        text: [
+          "🧠 **AI 두뇌 연결 안내**",
+          "채팅방 상단의 **AI 두뇌 설정** 버튼을 눌러 주세요.",
+          "• 구독 인증: ChatGPT(Codex)·Claude·Grok 공식 CLI 로그인",
+          "• API 키: OpenAI·Anthropic·Gemini·OpenRouter·Ollama/OpenAI 호환",
+          "연결이 완료되면 자유로운 대화와 자율 도구 실행이 가능합니다.",
+          "",
+          choicesBlock(["봇 현황 보여줘", "유휴 봇에 업무 배분", "승인·미응답 확인", "온보딩 시작"]),
+        ].join("\n"),
+      };
+    }
+    return {
+      text: [
+        this.fleetSummaryLine(),
+        "",
+        "자유 대화는 AI 두뇌(API 키 또는 구독 인증)를 연결하면 더 똑똑해집니다. 지금은 아래 빠른 작업을 바로 실행할 수 있어요.",
+        "",
+        choicesBlock(["봇 현황 보여줘", "유휴 봇에 업무 배분", "끊긴 봇 복구", "온보딩 시작"]),
+      ].join("\n"),
+    };
+  }
+
+  private systemPrompt(config: HubBotConfig): string {
+    return [
+      "당신은 peers 브릿지 허브의 내장 운영 비서 '허브봇'입니다.",
+      "한국어로 간결하고 실행 중심으로 답하세요. 이모지를 적절히 사용하세요.",
+      "도구를 사용해 실제 브로커 상태를 확인하고, 업무 배정/재배치/재연결/미응답 정리를 실행할 수 있습니다.",
+      "읽기 도구는 즉시 실행하세요. 변경 도구는 반드시 실제 도구 호출로 실행하고, 확인이 필요한 경우 시스템이 자동으로 미리보기를 반환합니다.",
+      "봇 자신(hubbot)을 대상으로 하는 작업은 절대 시도하지 마세요. 봇끼리의 무한 핑퐁도 만들지 마세요.",
+      "답변 끝에 후속 선택지가 자연스러우면 '[선택지]' 헤더와 한 줄 선택지 2~4개를 추가하세요.",
+      "",
+      `현재 상태: ${this.fleetSummaryLine()}`,
+      ...(config.system_prompt_extra ? ["", `추가 지시사항: ${config.system_prompt_extra}`] : []),
+    ].join("\n");
+  }
+
+  private historyMessages(limit = 16): HubBotLLMMessage[] {
+    const rows = this.host.loadHistory?.(limit) ?? [];
+    const ordered = [...rows].sort((a, b) => a.id - b.id);
+    return ordered
+      .filter((row) => (row.text ?? "").trim())
+      .slice(-limit)
+      .map((row) => ({
+        role: row.from_id === HUBBOT_ID ? "assistant" as const : "user" as const,
+        content: row.text.slice(0, 2000),
+      }));
+  }
+
+  private async runAutonomous(input: HubBotTurnInput): Promise<HubBotTurnResult> {
+    const messages: HubBotLLMMessage[] = [
+      { role: "system", content: this.systemPrompt(input.config) },
+      ...this.historyMessages(16),
+      { role: "user", content: input.text },
+    ];
+    let lastError = "";
+    for (let round = 0; round < 5; round += 1) {
+      const result = await callHubBotLLM(input.config, messages, [...HUBBOT_TOOLS]);
+      if (!result.ok) {
+        lastError = result.error ?? "LLM call failed";
+        throw new Error(lastError);
+      }
+      if (result.tool_calls.length) {
+        messages.push({
+          role: "assistant",
+          content: result.content,
+          tool_calls: result.tool_calls,
+        });
+        for (const call of result.tool_calls) {
+          const action = actionFromToolCall(call.name, call.arguments);
+          if (!action) {
+            messages.push({
+              role: "tool",
+              tool_call_id: call.id,
+              name: call.name,
+              content: JSON.stringify({ ok: false, error: `unknown tool ${call.name}` }),
+            });
+            continue;
+          }
+          const decision = evaluateHubBotAction(action, input.config.confirm_before_action, false, this.host);
+          if (decision === "deny") {
+            messages.push({
+              role: "tool",
+              tool_call_id: call.id,
+              name: call.name,
+              content: JSON.stringify({ ok: false, error: "action denied by governance" }),
+            });
+            continue;
+          }
+          if (decision === "require_confirmation") {
+            const summary = this.summaryForAction(action);
+            const pending = this.stageAction(input.sender_id, action, summary);
+            return { text: pending.preview, staged: true, action_id: pending.id };
+          }
+          const execution = await this.executeAction(action);
+          messages.push({
+            role: "tool",
+            tool_call_id: call.id,
+            name: call.name,
+            content: JSON.stringify({ ok: execution.ok, message: execution.message, data: execution.data ?? {} }),
+          });
+        }
+        continue;
+      }
+      if (result.content.trim()) {
+        return { text: result.content.trim() };
+      }
+      break;
+    }
+    const fallback = await this.runStage1(input.sender_id, input.text, input.config);
+    return {
+      text: [
+        "AI 응답이 비어 있어 1단계 기본 모드로 안내합니다.",
+        fallback.text,
+      ].join("\n\n"),
+      fallback: true,
+    };
+  }
+
+  private async runStage1Text(senderId: string, text: string, config: HubBotConfig): Promise<string> {
+    const output = await this.runStage1(senderId, text, config);
+    return output.text;
+  }
+
+  async handleMessage(input: HubBotTurnInput): Promise<HubBotTurnResult> {
+    const pendingResult = await this.handlePending(input.sender_id, input.text, input.config);
+    if (pendingResult) return pendingResult;
+    if (input.mode === "autonomous") {
+      try {
+        return await this.runAutonomous(input);
+      } catch (error) {
+        const redacted = redactSecrets(error instanceof Error ? error.message : String(error), [
+          input.config.api_key,
+          input.config.oauth_token,
+          input.config.oauth_refresh_token,
+        ]);
+        const fallback = await this.runStage1(input.sender_id, input.text, input.config);
+        const notice = `⚠️ AI 두뇌 연결에 실패해 1단계 기본 모드로 응답합니다. (${clip(redacted, 140)})`;
+        return { text: `${notice}\n\n${fallback.text}`, fallback: true };
+      }
+    }
+    const stage1 = await this.runStage1(input.sender_id, input.text, input.config);
+    return { text: stage1.text };
+  }
+}
