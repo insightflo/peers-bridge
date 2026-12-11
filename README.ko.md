@@ -260,7 +260,9 @@ irm https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/insta
 ```
 
 ```bash
-peers connect --cli <claude|codex|agy|pi|gemini|opencode|auto> --name <별명> --setup-mcp
+peers connect --cli <claude|codex|agy|pi|gemini|opencode|grok|auto> --name <별명> --setup-mcp
+peers connect --headless <claude|codex|agy|pi|gemini|opencode|grok|auto> --name <별명> --setup-mcp
+peers connect --acp --acp-cmd <ACP-에이전트-경로> --name <별명>
 peers connect --openbot --name <호스트-별명>
 peers connect --hermes --name Hermes
 peers connect --herdr --config ~/.config/peers-bridge/herdr.json
@@ -279,7 +281,17 @@ peers self-update
 
 ### ① 통합 `peers` CLI 빠른 안내
 
-상시 코딩 CLI 봇은 `peers connect --cli`, OpenBot 머신 브리지는 `peers connect --openbot`, 기존 실행 중인 Herdr(`hc`) 세션 미러링은 `peers connect --herdr`, 로컬 Grok 브라우저 브리지는 `peers connect --grokbot`을 사용합니다. 설정이 헷갈릴 때는 `peers doctor`를 실행하면 토큰을 출력하지 않고 허브 연결·인증·로컬 CLI 탐지·바이너리 버전·SHA-256을 한 번에 점검합니다.
+상시 코딩 CLI 봇은 `peers connect --cli`, 터미널 없는 구조화 CLI 입출력은 `peers connect --headless`, 상주 JSON-RPC 에이전트는 `peers connect --acp`, OpenBot 머신 브리지는 `peers connect --openbot`, 기존 실행 중인 Herdr(`hc`) 세션 미러링은 `peers connect --herdr`, 로컬 Grok 브라우저 브리지는 `peers connect --grokbot`을 사용합니다. 설정이 헷갈릴 때는 `peers doctor`를 실행하면 토큰을 출력하지 않고 허브 연결·인증·로컬 CLI 탐지·바이너리 버전·SHA-256을 한 번에 점검합니다.
+
+### CLI 대화 입출력 3가지 방식 — Headless · Herdr · ACP
+
+| 방식 | 명령 | 언제 쓰나 | 동작 |
+| --- | --- | --- | --- |
+| **Headless CLI** | `peers connect --headless <cli>` | Claude Code, Codex, Gemini, agy, Pi, OpenCode, **Grok**과 대화하고 싶지만 터미널이나 허더(Herdr)를 계속 띄워 두고 싶지 않을 때. | 터미널·허더가 필요 없습니다. 턴마다 헤드리스로 실행하고 구조화 JSON/stdout 진행 상황을 실시간 스트리밍하며, 방별 세션을 격리하고 `Interrupt` 취소를 지원합니다. `--headless-cmd`로 사용자 정의 CLI도 지정할 수 있습니다. |
+| **Herdr 브리지** | `peers connect --herdr` | 이미 Herdr(`hc`)로 상시 인터랙티브 터미널 세션을 운영 중이고 허브를 그 세션에 붙이고 싶을 때. | 실행 중인 Herdr 인터랙티브 터미널 세션에 접속해 프롬프트·응답을 허브에 중계합니다. |
+| **ACP** | `peers connect --acp` | 에이전트가 stdio 기반 Agent Client Protocol 서버를 제공할 때. | 상주 JSON-RPC 2.0 stdio 서브프로세스를 띄우고 허브 메시지를 Agent Client Protocol로 라우팅합니다. |
+
+기존 상시 봇 `peers connect --cli <cli> --setup-mcp`은 그대로 지원됩니다. 위 세 방식은 어떤 봇인지가 아니라 **CLI 턴을 어떻게 실행하는지**에 대한 선택입니다.
 
 ### ② 원격 MCP (가장 쉬움 — 설치 없음)
 

@@ -400,7 +400,7 @@ class _PeersTabState extends State<PeersTab> {
     const cliOptions = <String, String>{
       'openbot': 'OpenBot',
       'hermes': 'Hermes',
-      'herdr': 'Herdr',
+      'herdr': 'Herdr (실시간 터미널)',
       'auto': 'Auto',
       'claude': 'Claude',
       'codex': 'Codex',
@@ -408,6 +408,7 @@ class _PeersTabState extends State<PeersTab> {
       'agy': 'agy',
       'pi': 'Pi',
       'opencode': 'OpenCode',
+      'grok': 'Grok (Headless)',
     };
 
     String inferConnectMode() {
@@ -520,6 +521,7 @@ class _PeersTabState extends State<PeersTab> {
     var selectedMode = inferConnectMode();
     var selectedCli = inferCliSelection();
     var includeHubToken = true;
+    var selectedHeadless = false;
 
     String shellSingleQuote(String value) =>
         "'${value.replaceAll("'", "'\\''")}'";
@@ -791,14 +793,15 @@ class _PeersTabState extends State<PeersTab> {
                 runSpacing: 4,
                 children: [
                   for (final entry in cliOptions.entries)
-                    ChoiceChip(
-                      key: ValueKey('connect-cli-chip-${entry.key}'),
-                      label: Text(entry.value),
-                      selected: selectedCli == entry.key,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) =>
-                          setModalState(() => selectedCli = entry.key),
-                    ),
+                    if (entry.key != 'grok')
+                      ChoiceChip(
+                        key: ValueKey('connect-cli-chip-${entry.key}'),
+                        label: Text(entry.value),
+                        selected: selectedCli == entry.key,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: (_) =>
+                            setModalState(() => selectedCli = entry.key),
+                      ),
                 ],
               ),
               if (selectedCli == 'hermes') ...[
@@ -881,6 +884,7 @@ class _PeersTabState extends State<PeersTab> {
                 selectedCli: selectedCli,
                 peerLabel: peer.label,
                 hasToken: snippetToken != null,
+                headless: selectedHeadless,
                 initialIncludeToken: includeHubToken,
                 onIncludeTokenChanged: (val) {
                   if (ctx.mounted) {
@@ -1033,6 +1037,57 @@ class _PeersTabState extends State<PeersTab> {
                         s.t('Claude MCP 명령 복사', 'Copy Claude MCP Command'),
                       ),
                     ),
+                  ),
+                ],
+              ),
+              stepTitle(
+                s.t(
+                  '추가 연결 옵션 · Grok · Headless CLI',
+                  'More options · Grok · Headless CLI',
+                ),
+              ),
+              Text(
+                s.t(
+                  'Headless CLI(--headless)는 허더(Herdr) 터미널 없이 구조화된 CLI 입출력으로 대화합니다. 허더는 이미 켜 둔 실시간 터미널 세션에 붙을 때만 고르세요, ACP는 상주 프로세스를 쓸 때만 고르세요.',
+                  'Headless CLI (--headless) chats through structured CLI I/O without any Herdr terminal. Pick Herdr only to attach existing live terminal sessions, or ACP only for a resident process.',
+                ),
+                key: const ValueKey('connect-pc-headless-helper'),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.35,
+                  color: mutedText,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  ChoiceChip(
+                    key: const ValueKey('connect-cli-chip-grok'),
+                    label: const Text('Grok (Headless)'),
+                    selected: selectedCli == 'grok',
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) =>
+                        setModalState(() => selectedCli = 'grok'),
+                  ),
+                  FilterChip(
+                    key: const ValueKey('connect-pc-headless-chip'),
+                    label: Text(
+                      s.t(
+                        'Headless CLI (--headless)',
+                        'Headless CLI (--headless)',
+                      ),
+                    ),
+                    selected: selectedHeadless,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (val) {
+                      if (ctx.mounted) {
+                        setModalState(() => selectedHeadless = val);
+                      } else {
+                        selectedHeadless = val;
+                      }
+                    },
                   ),
                 ],
               ),
@@ -5636,6 +5691,7 @@ class _ConnectPcCommandSection extends StatefulWidget {
     required this.selectedCli,
     required this.peerLabel,
     required this.hasToken,
+    this.headless = false,
     required this.initialIncludeToken,
     required this.onIncludeTokenChanged,
     required this.onCopyCommand,
@@ -5646,6 +5702,7 @@ class _ConnectPcCommandSection extends StatefulWidget {
   final String selectedCli;
   final String peerLabel;
   final bool hasToken;
+  final bool headless;
   final bool initialIncludeToken;
   final ValueChanged<bool> onIncludeTokenChanged;
   final ValueChanged<String> onCopyCommand;
@@ -5737,6 +5794,7 @@ class _ConnectPcCommandSectionState extends State<_ConnectPcCommandSection> {
       cli: widget.selectedCli,
       peerLabel: widget.peerLabel,
       includeToken: _includeHubToken,
+      headless: widget.headless,
     );
 
     return Column(

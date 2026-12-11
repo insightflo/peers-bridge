@@ -24,7 +24,9 @@ irm https://raw.githubusercontent.com/insightflo/peers-bridge/main/scripts/insta
 ```
 
 ```bash
-peers connect --cli <claude|codex|agy|pi|gemini|opencode|auto> --name <label> --setup-mcp
+peers connect --cli <claude|codex|agy|pi|gemini|opencode|grok|auto> --name <label> --setup-mcp
+peers connect --headless <claude|codex|agy|pi|gemini|opencode|grok|auto> --name <label> --setup-mcp
+peers connect --acp --acp-cmd <path-to-acp-agent> --name <label>
 peers connect --openbot --name <host-label>
 peers connect --hermes --name Hermes
 peers connect --herdr --config ~/.config/peers-bridge/herdr.json
@@ -44,6 +46,16 @@ Keep hub credentials only in a `chmod 600` env file such as `~/.peers-bridge/hub
 > **OS PATH notes**:
 > - **Windows PowerShell**: After `install.ps1` appends `%LOCALAPPDATA%\peers-bridge\bin` to the User `PATH`, **restart PowerShell** (open a new terminal window or reload `$env:Path`) before running `peers`.
 > - **macOS `launchd`**: `launchd` does not load `~/.zshrc` or `~/.local/bin`; always use the **absolute binary path** returned by `command -v peers` (e.g. `/Users/<user>/.local/bin/peers`) inside `ProgramArguments`.
+
+## CLI chat I/O modes — Headless vs Herdr vs ACP
+
+| Mode | Command | When to use it | What it does |
+| --- | --- | --- | --- |
+| **Headless CLI** | `peers connect --headless <cli>` | Chat with Claude Code, Codex, Gemini, agy, Pi, OpenCode, or **Grok** without keeping a terminal or Herdr open. | No terminal/Herdr needed. Executes each turn headlessly, streams structured JSON/stdout progress live, isolates sessions per room, supports `Interrupt` cancellation, and accepts a custom CLI via `--headless-cmd`. |
+| **Herdr Bridge** | `peers connect --herdr` | Attach the hub to long-lived interactive terminals already managed by Herdr (`hc`). | Attaches to live Herdr interactive terminal sessions and mirrors prompts/replies in the hub. |
+| **ACP** | `peers connect --acp` | The agent exposes an Agent Client Protocol server over stdio. | Launches a persistent JSON-RPC 2.0 stdio subprocess and routes hub messages through the Agent Client Protocol. |
+
+`peers connect --cli <cli> --setup-mcp` (always-on CLI bot) remains fully supported; these three modes only change how each CLI turn is executed.
 
 ## Client & Config Paths
 

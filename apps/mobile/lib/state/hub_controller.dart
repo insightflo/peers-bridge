@@ -4872,6 +4872,7 @@ Optional multi-profile: add --profiles default,<name> (each profile needs its ow
     required String cli,
     required String peerLabel,
     bool includeToken = true,
+    bool headless = false,
   }) {
     final hub = activeHub;
     final hubOrigin = (hub?.url ?? 'https://your-hub.example.com').replaceAll(
@@ -4910,6 +4911,7 @@ Optional multi-profile: add --profiles default,<name> (each profile needs its ow
       'agy',
       'pi',
       'opencode',
+      'grok',
     };
     final target = supported.contains(normalized) ? normalized : 'auto';
 
@@ -4942,6 +4944,10 @@ PEERS_BIN="\$(command -v peers || echo "\$HOME/.local/bin/peers")" &&
     } else if (target == 'hermes') {
       connectTarget = '--hermes';
       setupMcp = '';
+    } else if (headless) {
+      // Headless CLI mode streams structured CLI I/O without a Herdr terminal.
+      connectTarget = '--headless $target';
+      setupMcp = ' --setup-mcp';
     } else {
       connectTarget = '--cli $target';
       setupMcp = ' --setup-mcp';
