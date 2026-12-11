@@ -1186,16 +1186,18 @@ func wrapConnectHandler(hc *hub.Client, inner connect.Handler, activity *connect
 }
 
 type asyncConnectFlags struct {
-	asyncReception bool
-	autoSplitTask  bool
-	asyncAckDelay  string
-	asyncSilentAck bool
+	asyncReception  bool
+	autoSplitTask   bool
+	asyncAckDelay   string
+	asyncSplitDelay string
+	asyncSilentAck  bool
 }
 
 func registerAsyncConnectFlags(f *flag.FlagSet, dst *asyncConnectFlags) {
 	f.BoolVar(&dst.asyncReception, "async-reception", false, "Enable non-blocking async reception with per-room parallel queues (env: PEERS_ASYNC_RECEPTION)")
 	f.BoolVar(&dst.autoSplitTask, "auto-split-task", false, "Automatically split slow human requests into task:#N rooms (env: PEERS_AUTO_SPLIT_TASK)")
 	f.StringVar(&dst.asyncAckDelay, "async-ack-delay", "", "Instant ack delay for async reception as a Go duration (15s) or integer seconds (15) (env: PEERS_ASYNC_ACK_DELAY)")
+	f.StringVar(&dst.asyncSplitDelay, "auto-split-delay", "", "Delay before auto-splitting a slow request into a task:#N room as a Go duration (60s) or integer seconds (60) (env: PEERS_AUTO_SPLIT_DELAY)")
 	f.BoolVar(&dst.asyncSilentAck, "async-silent-ack", false, "Dispatch asynchronously but never post an instant '⏳ 접수했습니다' chat ack (env: PEERS_ASYNC_SILENT_ACK)")
 }
 
@@ -1209,6 +1211,11 @@ func applyAsyncFlagEnvFallbacks(explicit map[string]bool, af *asyncConnectFlags)
 	if !explicit["async-ack-delay"] {
 		if raw := strings.TrimSpace(os.Getenv("PEERS_ASYNC_ACK_DELAY")); raw != "" {
 			af.asyncAckDelay = raw
+		}
+	}
+	if !explicit["auto-split-delay"] {
+		if raw := strings.TrimSpace(os.Getenv("PEERS_AUTO_SPLIT_DELAY")); raw != "" {
+			af.asyncSplitDelay = raw
 		}
 	}
 	if !explicit["async-silent-ack"] {
@@ -1529,6 +1536,7 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 	asyncCfg := connect.AsyncReceptionConfig{
 		Enabled:       asyncFlags.asyncReception,
 		AckDelay:      connect.ParseAsyncAckDelay(asyncFlags.asyncAckDelay),
+		SplitDelay:    connect.ParseAsyncAckDelay(asyncFlags.asyncSplitDelay),
 		SilentAck:     asyncFlags.asyncSilentAck,
 		AutoSplitTask: asyncFlags.autoSplitTask,
 	}

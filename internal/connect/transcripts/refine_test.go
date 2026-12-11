@@ -161,3 +161,90 @@ func TestScreenHasForegroundActivityIgnoresBashJobEcho(t *testing.T) {
 		t.Fatal("braille spinner must still be detected")
 	}
 }
+
+const antigravityTipScreen = "\u28bf  Running command...\n" +
+	"└ Tip: Use /diff to view uncommitted changes in your workspace.\n" +
+	"───────────────────────────────────────────────────────────────────────\n" +
+	">\n" +
+	"───────────────────────────────────────────────────────────────────────\n" +
+	"esc to cancel                              auto · Gemini 4 Neon · xhigh\n"
+
+func TestAntigravityTipFooterChromeNeverLeaksAsReply(t *testing.T) {
+	if got := StripTUIFooter(antigravityTipScreen); got != "" {
+		t.Fatalf("StripTUIFooter leaked Antigravity tip chrome: %q", got)
+	}
+	if got := StripTUIChrome(antigravityTipScreen); got != "" {
+		t.Fatalf("StripTUIChrome leaked Antigravity tip chrome: %q", got)
+	}
+	if got := ExtractRefinedHcReply("", antigravityTipScreen, ""); got != "" {
+		t.Fatalf("ExtractRefinedHcReply leaked Antigravity tip chrome as a fake reply: %q", got)
+	}
+}
+
+func TestRealReplyPreservedAboveTipFooter(t *testing.T) {
+	before := "> [peers-bridge · CEO] 확인\n>\n? for shortcuts\n"
+	after := "> [peers-bridge · CEO] 확인\n" +
+		"네, 확인했습니다. 빌드가 통과했습니다.\n" +
+		"└ Tip: Use /skills to browse available skills.\n" +
+		"────────────────────────\n" +
+		">\n" +
+		"────────────────────────\n" +
+		"esc to cancel                              auto · Gemini 4 Neon · xhigh\n"
+
+	const want = "네, 확인했습니다. 빌드가 통과했습니다."
+	if got := ExtractRefinedHcReply(before, after, "[peers-bridge · CEO]"); got != want {
+		t.Fatalf("ExtractRefinedHcReply = %q, want %q", got, want)
+	}
+	if got := StripTUIChrome(after); !strings.Contains(got, want) || strings.Contains(got, "Tip:") {
+		t.Fatalf("StripTUIChrome must keep the real reply and drop the tip, got %q", got)
+	}
+}
+
+func TestTipChromeIgnoredByLiveStatusExtraction(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{in: "└ Tip: Use /diff to view uncommitted changes in your workspace.", want: "작업 실행 중"},
+		{in: "진행 중\n└ Tip: Use /diff to view uncommitted changes in your workspace.", want: "진행 중"},
+		{in: "작업 실행 중\n├ Hint: press ctrl+o to expand", want: "작업 실행 중"},
+	}
+	for _, tc := range cases {
+		got := SanitizeLiveStatusDetail(tc.in)
+		if got != tc.want {
+			t.Fatalf("SanitizeLiveStatusDetail(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+		if strings.Contains(got, "Tip:") || strings.Contains(got, "Hint:") {
+			t.Fatalf("SanitizeLiveStatusDetail leaked tip chrome: %q", got)
+		}
+	}
+
+	screen := "> [peers-bridge · CEO] 확인\n" +
+		"● Reading internal/connect/refine.go\n" +
+		"● Reading internal/connect/herdr.go\n" +
+		"└ Tip: Use /diff to view uncommitted changes in your workspace.\n" +
+		"────────\n" +
+		">\n" +
+		"────────\n" +
+		"esc to cancel\n"
+	live := ExtractHcLiveStatus(screen)
+	if !strings.Contains(live, "Reading internal/connect/herdr.go") {
+		t.Fatalf("ExtractHcLiveStatus = %q, want real activity status preserved", live)
+	}
+	if strings.Contains(live, "Tip:") {
+		t.Fatalf("ExtractHcLiveStatus leaked tip chrome: %q", live)
+	}
+}
+
+func TestNormalDirectoryTreeNotTreatedAsTipChrome(t *testing.T) {
+	tree := "├─ cmd\n└─ internal"
+	if got := StripTUIFooter(tree); got != tree {
+		t.Fatalf("StripTUIFooter mangled a normal directory tree: %q", got)
+	}
+	if got := StripTUIChrome(tree); got != tree {
+		t.Fatalf("StripTUIChrome mangled a normal directory tree: %q", got)
+	}
+	if tipChromeRe.MatchString("└─ internal") || tipChromeRe.MatchString("├─ cmd") {
+		t.Fatal("tipChromeRe must not match plain box-drawing directory trees")
+	}
+}
