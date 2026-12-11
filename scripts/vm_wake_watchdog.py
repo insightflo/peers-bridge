@@ -27,6 +27,7 @@ Exit codes: 0 normally, 1 for wake errors only with ``--strict-exit``,
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime
 import email.utils
 import fcntl
@@ -63,6 +64,13 @@ SSH_TIMEOUT_SLACK = 20
 SERVICE_USER_RE = re.compile(r"^[A-Za-z0-9._@-]+$")
 SERVICE_NAME_RE = re.compile(r"^[A-Za-z0-9._@-]+$")
 SERVICE_UID_RE = re.compile(r"^\d+$")
+# Windows Scheduled Task names: letters/digits/dot/underscore/space/hyphen only.
+# Deliberately rejects quotes, semicolons, backticks, ``$``, ``|``, ``&``, ``<``,
+# ``>``, newlines and ``..`` so nothing can ever reach ``cmd.exe``/PowerShell
+# parsing as an operator (the script itself is Base64``-EncodedCommand`` anyway).
+WINDOWS_TASK_NAME_RE = re.compile(r"^[A-Za-z0-9._ -]{1,128}$")
+LAUNCHD_LABEL_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+SERVICE_MANAGER_CHOICES = ("systemd", "windows_task", "launchd", "none")
 WAKE_OK_RE = re.compile(r"WAKE_OK\b.*?restarted=(\d)", re.IGNORECASE)
 
 _ISO = (
@@ -253,11 +261,15 @@ def _scrub(value: Any) -> Any:
 
 
 def validate_remote_targets(user: str, uid: str, service: str) -> List[str]:
-    """Return validation problems (empty when safe to interpolate)."""
+    """Return validation problems (empty when safe to interpolate).
+
+    ``user`` and ``uid`` may be empty: single-user Linux hosts run the bridge as
+    the SSH user, so ``systemctl --user`` is invoked directly without ``sudo``.
+    """
     problems: List[str] = []
-    if not SERVICE_USER_RE.fullmatch(user or ""):
+    if str(user or "") and not SERVICE_USER_RE.fullmatch(str(user or "")):
         problems.append("invalid service_user")
-    if not SERVICE_UID_RE.fullmatch(str(uid or "")):
+    if str(uid or "") and not SERVICE_UID_RE.fullmatch(str(uid or "")):
         problems.append("invalid service_uid")
     if not SERVICE_NAME_RE.fullmatch(service or ""):
         problems.append("invalid service_name")
@@ -269,6 +281,20 @@ def build_remote_command(user: str, uid: str, service: str) -> str:
     problems = validate_remote_targets(user, uid, service)
     if problems:
         raise ConfigError("; ".join(problems))
+    if not str(user or ""):
+        # Single-user host: run ``systemctl --user`` as the SSH user, no sudo.
+        runtime = "/run/user/%s" % uid if str(uid or "") else "/run/user/$(id -u)"
+        return (
+            "SERVICE=%s; "
+            'systemctl_user() { XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-%s}" '
+            'systemctl --user "$@"; }; '
+            'if systemctl_user is-active --quiet "$SERVICE"; then '
+            'echo "WAKE_OK service=active restarted=0"; exit 0; fi; '
+            'systemctl_user restart "$SERVICE" || exit 1; '
+            'if systemctl_user is-active --quiet "$SERVICE"; then '
+            'echo "WAKE_OK service=active restarted=1"; exit 0; fi; '
+            'echo "WAKE_FAIL service=inactive"; exit 1'
+        ) % (service, runtime)
     return (
         "TARGET_USER={user}; TARGET_UID={uid}; SERVICE={service}; "
         'systemctl_user() {{ sudo -n -u "$TARGET_USER" env '
@@ -280,6 +306,80 @@ def build_remote_command(user: str, uid: str, service: str) -> str:
         'echo "WAKE_OK service=active restarted=1"; exit 0; fi; '
         'echo "WAKE_FAIL service=inactive"; exit 1'
     ).format(user=user, uid=uid, service=service)
+
+
+def validate_windows_task_name(name: str) -> List[str]:
+    """Strict allow-list validation for Windows Scheduled Task names."""
+    value = str(name or "").strip()
+    if not value:
+        return ["missing windows_task_name"]
+    if not WINDOWS_TASK_NAME_RE.fullmatch(value):
+        return ["invalid windows_task_name"]
+    if ".." in value:
+        return ["invalid windows_task_name"]
+    return []
+
+
+def validate_launchd_label(label: str) -> List[str]:
+    """Strict allow-list validation for macOS launchd labels."""
+    value = str(label or "").strip()
+    if not value:
+        return ["missing service_name (launchd label)"]
+    if not LAUNCHD_LABEL_RE.fullmatch(value):
+        return ["invalid launchd label"]
+    return []
+
+
+def build_windows_task_command(task_name: str) -> str:
+    """Build an injection-proof Windows Scheduled Task wake command.
+
+    The whole PowerShell program is encoded as UTF-16LE Base64 and passed via
+    ``powershell -EncodedCommand``, so ``cmd.exe`` (or whatever the Windows
+    OpenSSH shell is) never parses the task name, quotes or semicolons.
+    """
+    problems = validate_windows_task_name(task_name)
+    if problems:
+        raise ConfigError("; ".join(problems))
+    name = str(task_name).strip()
+    script = "\r\n".join([
+        "$ErrorActionPreference = 'Stop'",
+        "$task = Get-ScheduledTask -TaskName '%s' -ErrorAction SilentlyContinue" % name,
+        "if ($null -eq $task) { Write-Output 'WAKE_FAIL service=missing'; exit 1 }",
+        "$proc = Get-Process -Name 'peers' -ErrorAction SilentlyContinue",
+        "if ($task.State -eq 'Running' -and $null -ne $proc) "
+        "{ Write-Output 'WAKE_OK service=active restarted=0'; exit 0 }",
+        "Start-ScheduledTask -TaskName '%s' -ErrorAction SilentlyContinue" % name,
+        "Start-Sleep -Seconds 2",
+        "$task = Get-ScheduledTask -TaskName '%s' -ErrorAction SilentlyContinue" % name,
+        "$proc = Get-Process -Name 'peers' -ErrorAction SilentlyContinue",
+        "if ($null -ne $task -and $task.State -eq 'Running' -and $null -ne $proc) "
+        "{ Write-Output 'WAKE_OK service=active restarted=1'; exit 0 }",
+        "Write-Output 'WAKE_FAIL service=inactive'",
+        "exit 1",
+    ])
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    return "powershell -NoProfile -NonInteractive -EncodedCommand %s" % encoded
+
+
+def build_launchd_command(label: str, uid: str = "") -> str:
+    """Build the macOS launchd kickstart command; label/uid MUST validate."""
+    problems = validate_launchd_label(label)
+    uid_value = str(uid or "").strip()
+    if uid_value and not SERVICE_UID_RE.fullmatch(uid_value):
+        problems.append("invalid service_uid")
+    if problems:
+        raise ConfigError("; ".join(problems))
+    target_uid = uid_value or "$(id -u)"
+    return (
+        'LABEL=%s; TARGET="gui/%s/$LABEL"; '
+        'if launchctl print "$TARGET" 2>/dev/null | grep -q "state = running"; then '
+        'echo "WAKE_OK service=active restarted=0"; exit 0; fi; '
+        'launchctl kickstart -k "$TARGET" || exit 1; '
+        'sleep 2; '
+        'if launchctl print "$TARGET" 2>/dev/null | grep -q "state = running"; then '
+        'echo "WAKE_OK service=active restarted=1"; exit 0; fi; '
+        'echo "WAKE_FAIL service=inactive"; exit 1'
+    ) % (str(label).strip(), target_uid)
 
 
 def build_probe_command() -> str:
@@ -358,6 +458,8 @@ class Target:
     service_user: str = ""
     service_uid: str = ""
     service_name: str = ""
+    service_manager: str = ""
+    windows_task_name: str = ""
     wake_url: str = ""
     wake_http_method: str = "GET"
     wake_buffer_seconds: int = DEFAULT_WAKE_BUFFER
@@ -365,16 +467,46 @@ class Target:
     ssh_timeout_seconds: int = DEFAULT_SSH_TIMEOUT
     http_timeout_seconds: int = DEFAULT_HTTP_TIMEOUT
 
+    def effective_service_manager(self) -> str:
+        """Auto mode: ``systemd`` when a unit is set, otherwise ``none``."""
+        raw = str(self.service_manager or "").strip().lower()
+        if raw:
+            return raw
+        return "systemd" if str(self.service_name or "").strip() else "none"
+
+    def resolved_windows_task_name(self) -> str:
+        """``windows_task_name`` is an alias for ``service_name``."""
+        return str(self.windows_task_name or self.service_name or "").strip()
+
     def validate(self, allow_insecure_http: bool = False) -> List[str]:
         method = (self.wake_method or "").strip().lower()
         if method not in ("ssh", "http"):
             return ["invalid wake_method"]
+        manager = str(self.service_manager or "").strip().lower()
+        if manager and manager not in SERVICE_MANAGER_CHOICES:
+            return ["invalid service_manager"]
         if method == "ssh":
             problems = validate_ssh_host(self.ssh_host)
-            if not problems and self.service_name:
-                problems.extend(
-                    validate_remote_targets(self.service_user, self.service_uid, self.service_name)
-                )
+            if problems:
+                return problems
+            manager = self.effective_service_manager()
+            if manager == "systemd":
+                if not str(self.service_name or "").strip():
+                    if str(self.service_user or "").strip() or str(self.service_uid or "").strip():
+                        problems.append("missing service_name")
+                else:
+                    problems.extend(
+                        validate_remote_targets(
+                            self.service_user, self.service_uid, self.service_name
+                        )
+                    )
+            elif manager == "windows_task":
+                problems.extend(validate_windows_task_name(self.resolved_windows_task_name()))
+            elif manager == "launchd":
+                problems.extend(validate_launchd_label(self.service_name))
+                uid_value = str(self.service_uid or "").strip()
+                if uid_value and not SERVICE_UID_RE.fullmatch(uid_value):
+                    problems.append("invalid service_uid")
             return problems
         return validate_wake_url(self.wake_url, allow_insecure_http)
 
@@ -387,7 +519,9 @@ class Target:
             "peer_alias": self.peer_alias,
             "wake_method": self.wake_method,
             "ssh_host": self.ssh_host,
+            "service_manager": self.effective_service_manager(),
             "service_name": self.service_name,
+            "windows_task_name": self.windows_task_name,
             "wake_url": self.wake_url,
         }
 
@@ -412,6 +546,8 @@ def _merge_defaults(defaults: Dict[str, Any], data: Dict[str, Any], index: int) 
         service_user=str(values.get("service_user") or "").strip(),
         service_uid=str(values.get("service_uid") or "").strip(),
         service_name=str(values.get("service_name") or "").strip(),
+        service_manager=str(values.get("service_manager") or "").strip().lower(),
+        windows_task_name=str(values.get("windows_task_name") or "").strip(),
         wake_url=str(values.get("wake_url") or "").strip(),
         wake_http_method=str(values.get("wake_http_method") or "GET").strip().upper(),
         wake_buffer_seconds=_as_int(values.get("wake_buffer_seconds"), DEFAULT_WAKE_BUFFER),
@@ -554,9 +690,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--wake-url", default=None, help="single target https:// wake URL")
     parser.add_argument("--peer-id", default=None, help="single target hub peer id")
     parser.add_argument("--peer-alias", default=None, help="single target hub peer alias")
-    parser.add_argument("--service-user", default=None, help="remote service user")
+    parser.add_argument("--service-user", default=None, help="remote service user (empty = current SSH user, no sudo)")
     parser.add_argument("--service-uid", default=None, help="remote service uid")
-    parser.add_argument("--service-name", default=None, help="remote systemd unit (omit for generic SSH probe)")
+    parser.add_argument("--service-name", default=None, help="remote systemd unit / launchd label / task name (omit for generic SSH probe)")
+    parser.add_argument(
+        "--service-manager", default=None, choices=SERVICE_MANAGER_CHOICES,
+        help="how to recover the service: systemd | windows_task | launchd | none "
+             "(default: systemd when --service-name is set, else none)",
+    )
+    parser.add_argument("--windows-task-name", default=None, help="Windows Scheduled Task name (alias for --service-name)")
     parser.add_argument("--wake-buffer", type=int, default=None, help="seconds added after cooldown expiry (default %d)" % DEFAULT_WAKE_BUFFER)
     parser.add_argument("--post-wake-grace", type=int, default=None, help="seconds to wait after a wake (default %d)" % DEFAULT_POST_WAKE_GRACE)
     parser.add_argument("--ssh-timeout", type=int, default=None, help="SSH connect timeout seconds (default %d)" % DEFAULT_SSH_TIMEOUT)
@@ -576,7 +718,8 @@ def build_parser() -> argparse.ArgumentParser:
 def _single_target_from_args(args: argparse.Namespace) -> List[Target]:
     keys = (
         "name", "wake_method", "ssh_host", "wake_url", "peer_id", "peer_alias",
-        "service_user", "service_uid", "service_name", "wake_buffer",
+        "service_user", "service_uid", "service_name", "service_manager",
+        "windows_task_name", "wake_buffer",
         "post_wake_grace", "ssh_timeout", "http_timeout",
     )
     if not any(getattr(args, key, None) not in (None, "") for key in keys):
@@ -593,6 +736,8 @@ def _single_target_from_args(args: argparse.Namespace) -> List[Target]:
         "service_user": "service_user",
         "service_uid": "service_uid",
         "service_name": "service_name",
+        "service_manager": "service_manager",
+        "windows_task_name": "windows_task_name",
     }
     for key, field_name in mapping.items():
         value = getattr(args, key, None)
@@ -657,33 +802,48 @@ STARTER_CONFIG: Dict[str, Any] = {
     },
     "targets": [
         {
-            "name": "instabox-openbot01",
-            "provider": "instabox",
-            "enabled": True,
-            "peer_id": "fjylcxmj",
-            "peer_alias": "OpenBot-Instabox",
-            "wake_method": "ssh",
-            "ssh_host": "instabox-openbot01",
-            "service_user": "openbot",
-            "service_uid": 990,
-            "service_name": "peers-openbot-bridge.service",
-        },
-        {
-            "name": "generic-auto-stop-vm",
+            "name": "my-linux-box",
             "provider": "generic",
             "enabled": False,
             "peer_id": "",
-            "peer_alias": "Generic-VM",
+            "peer_alias": "My-Linux-Box",
             "wake_method": "ssh",
-            "ssh_host": "my-vm.example.internal",
+            "ssh_host": "my-linux-box",
+            "service_manager": "systemd",
+            "service_user": "peers",
+            "service_uid": 1000,
+            "service_name": "peers-bridge.service",
         },
         {
-            "name": "http-wake-sandbox",
+            "name": "my-windows-pc",
+            "provider": "generic",
+            "enabled": False,
+            "peer_id": "",
+            "peer_alias": "My-Windows-PC",
+            "wake_method": "ssh",
+            "ssh_host": "my-windows-pc",
+            "service_manager": "windows_task",
+            "windows_task_name": "OpenBotPeersBridge",
+        },
+        {
+            "name": "my-mac-mini",
+            "provider": "generic",
+            "enabled": False,
+            "peer_id": "",
+            "peer_alias": "My-Mac-Mini",
+            "wake_method": "ssh",
+            "ssh_host": "my-mac-mini",
+            "service_manager": "launchd",
+            "service_name": "com.example.openbot-peers-bridge",
+        },
+        {
+            "name": "http-webhook",
             "provider": "http",
             "enabled": False,
-            "peer_alias": "Http-Sandbox",
+            "peer_id": "",
+            "peer_alias": "Http-Webhook",
             "wake_method": "http",
-            "wake_url": "https://example.invalid/api/wake",
+            "wake_url": "https://hub.example.com/api/wake",
             "wake_http_method": "POST",
         },
     ],
@@ -1148,6 +1308,7 @@ class Watchdog:
                     "probes": 0,
                     "wake_method": target.wake_method,
                     "ssh_host": target.ssh_host or None,
+                    "service_manager": target.effective_service_manager(),
                     "wake_url": target.wake_url or None,
                     "hub_error": hub_error,
                 },
@@ -1235,10 +1396,15 @@ class Watchdog:
     def _wake_ssh(
         self, target: Target, tstate: Dict[str, Any], now: float, hub_error: Optional[str]
     ) -> TargetResult:
-        if target.service_name:
+        manager = target.effective_service_manager()
+        if manager == "systemd" and target.service_name:
             remote_command = build_remote_command(
                 target.service_user, target.service_uid, target.service_name
             )
+        elif manager == "windows_task":
+            remote_command = build_windows_task_command(target.resolved_windows_task_name())
+        elif manager == "launchd" and target.service_name:
+            remote_command = build_launchd_command(target.service_name, target.service_uid)
         else:
             remote_command = build_probe_command()
         outcome = self.ssh_runner(target.ssh_host, remote_command, target.ssh_timeout_seconds)
@@ -1260,7 +1426,9 @@ class Watchdog:
                 target, tstate, now, hub_error,
                 extra={
                     "ssh_host": target.ssh_host,
+                    "service_manager": manager,
                     "service_name": target.service_name or None,
+                    "windows_task_name": target.resolved_windows_task_name() or None,
                     "restarted": wake_ok.group(1) == "1",
                 },
             )
