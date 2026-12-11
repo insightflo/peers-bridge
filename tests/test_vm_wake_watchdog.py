@@ -739,6 +739,30 @@ class InjectionSafetyTests(EnvIsolatedTestCase):
         self.assertNotIsInstance(argv, str)
         self.assertNotIn("shell", run.call_args[1])
 
+    def test_default_ssh_runner_decodes_non_utf8_cp949_stdout(self):
+        """A real ssh subprocess emitting CP949 bytes must not raise."""
+        bindir = os.path.join(self.tmpdir, "bin")
+        os.makedirs(bindir, exist_ok=True)
+        fake_ssh = os.path.join(bindir, "ssh")
+        with open(fake_ssh, "w", encoding="utf-8") as handle:
+            handle.write(
+                "#!/bin/sh\n"
+                "exec %s -c 'import sys; "
+                "sys.stdout.buffer.write("
+                "b\"\\xc0\\xfd WAKE_OK service=active restarted=0\\n\"); "
+                "sys.stdout.buffer.flush()'\n" % sys.executable
+            )
+        os.chmod(fake_ssh, stat.S_IRWXU)
+        os.environ["PATH"] = bindir + os.pathsep + "/usr/bin:/bin:/usr/local/bin"
+
+        outcome = wd.default_ssh_runner("my-vm", "echo", 5)
+
+        self.assertEqual(outcome["returncode"], 0)
+        self.assertIsNone(outcome["error"])
+        self.assertIn("WAKE_OK service=active restarted=0", outcome["stdout"])
+        # Invalid CP949 lead/trail bytes are replaced, never fatal.
+        self.assertIn("\ufffd", outcome["stdout"])
+
 
 class RedactionAndStateTests(EnvIsolatedTestCase):
     def setUp(self):
@@ -1156,6 +1180,27 @@ class WindowsTaskCommandTests(EnvIsolatedTestCase):
         self.assertIn("WAKE_FAIL service=inactive", script)
         self.assertIn("Start-Sleep -Seconds 2", script)
 
+    def test_command_sets_utf8_console_encoding_guardedly(self):
+        script = self._decode(wd.build_windows_task_command("OpenBotPeersBridge"))
+        self.assertIn(
+            "try { [Console]::OutputEncoding = "
+            "[System.Text.Encoding]::UTF8 } catch { }",
+            script,
+        )
+        self.assertIn(
+            "try { $OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }",
+            script,
+        )
+        # The guard runs before any WAKE_* output and before task lookups.
+        self.assertLess(
+            script.index("[System.Text.Encoding]::UTF8"),
+            script.index("Get-ScheduledTask"),
+        )
+        self.assertLess(
+            script.index("$ErrorActionPreference = 'Stop'"),
+            script.index("try { [Console]::OutputEncoding"),
+        )
+
     def test_command_shell_surface_has_zero_metacharacters(self):
         command = wd.build_windows_task_command("My Task 01.v2")
         encoded = command[len(self.PREFIX):]
@@ -1275,6 +1320,7 @@ class CrossOsRecoveryTests(EnvIsolatedTestCase):
         self.assertNotIn("sudo", command)
         self.assertIn("systemctl --user", command)
         self.assertEqual(result.targets["linux"].extra["service_manager"], "systemd")
+        self.assertNotIn("windows_task_name", result.targets["linux"].extra)
 
     def test_windows_missing_task_reports_ssh_error_backoff(self):
         target = self.make_target(
