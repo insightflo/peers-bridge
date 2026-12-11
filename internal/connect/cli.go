@@ -1,12 +1,14 @@
 package connect
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -36,9 +38,16 @@ type CliResult struct {
 	Raw       any
 }
 
-var SupportedCLITools = []string{"claude", "codex", "agy", "pi", "gemini", "opencode"}
+var SupportedCLITools = []string{"claude", "codex", "agy", "pi", "gemini", "opencode", "grok"}
 
 const maxCLIBotCwdLength = 512
+
+// cliActivityInterval throttles live headless CLI progress updates so the hub
+// is not flooded while a subprocess streams NDJSON events.
+const cliActivityInterval = 2 * time.Second
+
+// maxCLIStreamToken bounds a single streamed stdout token (NDJSON line).
+const maxCLIStreamToken = 2 << 20
 
 type InstalledCLICapability struct {
 	CLI        string `json:"cli"`
@@ -387,7 +396,7 @@ func ResolveCLITool(cli string) (string, error) {
 			return candidate, nil
 		}
 	}
-	return "", errors.New("no supported CLI found in PATH (tried claude, codex, agy, pi, gemini, opencode)")
+	return "", errors.New("no supported CLI found in PATH (tried claude, codex, agy, pi, gemini, opencode, grok)")
 }
 
 func BuildCLIInvocation(cli, prompt, cwd, persona, model, sessionID string, autoApprove bool, outputPath, sessionFile string) (CliInvocation, error) {
@@ -471,6 +480,17 @@ func BuildCLIInvocation(cli, prompt, cwd, persona, model, sessionID string, auto
 		}
 		inv.Argv = append(inv.Argv, "-p", prompt)
 		inv.Env["GEMINI_CLI_TRUST_WORKSPACE"] = "true"
+	case "grok":
+		inv.Argv = []string{"grok"}
+		if model != "" {
+			inv.Argv = append(inv.Argv, "--model", model)
+		}
+		if sessionID != "" {
+			inv.Argv = append(inv.Argv, "--session", sessionID)
+		}
+		inv.Argv = append(inv.Argv, "-p", prompt)
+	case "custom":
+		return inv, errors.New("custom headless CLI requires a command template (--headless-cmd)")
 	case "opencode":
 		inv.Argv = []string{"opencode", "run", "--format", "json"}
 		if model != "" {
@@ -487,6 +507,119 @@ func BuildCLIInvocation(cli, prompt, cwd, persona, model, sessionID string, auto
 		return inv, fmt.Errorf("unsupported CLI: %s", cli)
 	}
 	return inv, nil
+}
+
+// ParseCommandArgv splits a headless CLI command template into an argv slice
+// with quote-aware tokenization. It never invokes a shell: characters such as
+// ';', '|', '$', '`', '>' and '*' are passed through to the child process
+// verbatim instead of being interpreted.
+func ParseCommandArgv(raw string) ([]string, error) {
+	template := strings.TrimSpace(raw)
+	if template == "" {
+		return nil, errors.New("headless CLI command template is empty")
+	}
+	args := make([]string, 0, 8)
+	var cur strings.Builder
+	inSingle, inDouble, escaped, hasToken := false, false, false, false
+	flush := func() {
+		if hasToken {
+			args = append(args, cur.String())
+			cur.Reset()
+			hasToken = false
+		}
+	}
+	for _, r := range template {
+		if escaped {
+			cur.WriteRune(r)
+			hasToken = true
+			escaped = false
+			continue
+		}
+		switch {
+		case r == '\\' && !inSingle:
+			escaped = true
+		case r == '\'' && !inDouble:
+			inSingle = !inSingle
+			hasToken = true
+		case r == '"' && !inSingle:
+			inDouble = !inDouble
+			hasToken = true
+		case (r == ' ' || r == '\t' || r == '\n' || r == '\r') && !inSingle && !inDouble:
+			flush()
+		default:
+			cur.WriteRune(r)
+			hasToken = true
+		}
+	}
+	if escaped {
+		return nil, errors.New("headless CLI command template ends with a dangling escape")
+	}
+	if inSingle || inDouble {
+		return nil, errors.New("headless CLI command template has an unterminated quote")
+	}
+	flush()
+	if len(args) == 0 {
+		return nil, errors.New("headless CLI command template is empty")
+	}
+	return args, nil
+}
+
+// BuildCustomCLIInvocation builds a safe argv invocation for an arbitrary
+// headless CLI command template. Every {prompt} placeholder (as a whole token
+// or embedded in one) is replaced with the prompt; when no placeholder is
+// present the prompt is appended as the trailing argument.
+func BuildCustomCLIInvocation(template, prompt, cwd string) (CliInvocation, error) {
+	argv, err := ParseCommandArgv(template)
+	if err != nil {
+		return CliInvocation{}, err
+	}
+	if strings.TrimSpace(argv[0]) == "" {
+		return CliInvocation{}, errors.New("headless CLI command binary is empty")
+	}
+	out := make([]string, len(argv))
+	replaced := false
+	for i, arg := range argv {
+		if strings.Contains(arg, "{prompt}") {
+			out[i] = strings.ReplaceAll(arg, "{prompt}", prompt)
+			replaced = true
+			continue
+		}
+		out[i] = arg
+	}
+	if !replaced {
+		out = append(out, prompt)
+	}
+	return CliInvocation{Argv: out, Cwd: cwd, Env: map[string]string{}, StdinDevNull: true}, nil
+}
+
+// VerifyCLIBackend checks that the configured headless CLI (or custom command
+// binary) can be resolved before the first turn runs. It is used to report
+// honest backend_status health instead of failing on every message.
+func VerifyCLIBackend(cli, customCmd string) error {
+	kind := strings.ToLower(strings.TrimSpace(cli))
+	if kind == "custom" {
+		argv, err := ParseCommandArgv(customCmd)
+		if err != nil {
+			return err
+		}
+		return verifyCLIBinary(argv[0])
+	}
+	resolved, err := ResolveCLITool(kind)
+	if err != nil {
+		return err
+	}
+	return verifyCLIBinary(resolved)
+}
+
+func verifyCLIBinary(bin string) error {
+	bin = strings.TrimSpace(bin)
+	if bin == "" {
+		return errors.New("headless CLI binary is empty")
+	}
+	if _, err := exec.LookPath(bin); err != nil {
+		return fmt.Errorf("headless CLI %q not found in PATH: %w", bin, err)
+	}
+	return nil
 }
 
 func jsonValues(stdout string) []any {
@@ -656,6 +789,36 @@ func ParseCLIOutput(cli, stdout, outputFileText string) CliResult {
 			text = friendlyCLIError(text)
 		}
 		return CliResult{Text: text, SessionID: sid, IsError: isErr, Raw: obj}
+	case "grok":
+		obj := lastObj()
+		text := strings.TrimSpace(objstr(obj, "result", "response", "text", "content", "message"))
+		sid := objstr(obj, "session_id", "sessionId", "conversation_id")
+		isErr := strings.ToLower(objstr(obj, "status")) == "error"
+		if v, ok := obj["is_error"].(bool); ok && v {
+			isErr = true
+		}
+		if strings.TrimSpace(text) == "" && !isErr {
+			text = strings.TrimSpace(stdout)
+		}
+		if isErr {
+			sid = ""
+			text = friendlyCLIError(text)
+		}
+		return CliResult{Text: text, SessionID: sid, IsError: isErr, Raw: obj}
+	case "custom":
+		obj := lastObj()
+		text := strings.TrimSpace(objstr(obj, "result", "response", "text", "content", "message"))
+		if strings.TrimSpace(text) == "" {
+			text = strings.TrimSpace(stdout)
+		}
+		isErr := false
+		if v, ok := obj["is_error"].(bool); ok && v {
+			isErr = true
+		}
+		if isErr {
+			text = friendlyCLIError(text)
+		}
+		return CliResult{Text: text, SessionID: objstr(obj, "session_id", "sessionId"), IsError: isErr, Raw: vals}
 	case "opencode":
 		sid := ""
 		parts := []string{}
@@ -730,14 +893,68 @@ func BuildAgentPersona(alias, cli, extra string) string {
 type CLIAgent struct {
 	Hub                             *hub.Client
 	CLI, Alias, Cwd, Model, Persona string
-	AutoApprove                     bool
-	Timeout                         time.Duration
-	State                           *StateStore
-	Daemon                          *Daemon
-	Activity                        *ActivityStreamer
+	// CustomCmd is the argv template used when CLI is "custom" (headless
+	// mode). It is parsed without a shell and supports {prompt} substitution.
+	CustomCmd   string
+	AutoApprove bool
+	Timeout     time.Duration
+	State       *StateStore
+	Daemon      *Daemon
+	Activity    *ActivityStreamer
+
+	cancelMu      sync.Mutex
+	activeCancels map[string]context.CancelFunc
+	// activityInterval overrides cliActivityInterval in tests.
+	activityInterval time.Duration
 }
 
-func (a *CLIAgent) Interrupt(reason string) {}
+// Interrupt cancels every in-flight headless CLI subprocess, mirroring the
+// cancel-map pattern used by AsyncDispatcher and the Hermes host. process() may
+// run concurrently per room under async dispatch, so the map is mutex guarded.
+func (a *CLIAgent) Interrupt(reason string) {
+	if a == nil {
+		return
+	}
+	a.cancelMu.Lock()
+	cancels := make([]context.CancelFunc, 0, len(a.activeCancels))
+	for _, cancel := range a.activeCancels {
+		cancels = append(cancels, cancel)
+	}
+	a.activeCancels = nil
+	a.cancelMu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+}
+
+func (a *CLIAgent) registerCancel(room string, cancel context.CancelFunc) {
+	a.cancelMu.Lock()
+	if a.activeCancels == nil {
+		a.activeCancels = map[string]context.CancelFunc{}
+	}
+	a.activeCancels[room] = cancel
+	a.cancelMu.Unlock()
+}
+
+func (a *CLIAgent) deregisterCancel(room string) {
+	a.cancelMu.Lock()
+	delete(a.activeCancels, room)
+	a.cancelMu.Unlock()
+}
+
+func (a *CLIAgent) setBackendHealth(status, errMsg string) {
+	if a == nil || a.Hub == nil {
+		return
+	}
+	a.Hub.SetBackendHealth(status, errMsg)
+}
+
+func (a *CLIAgent) resolvedCLIKind() (string, error) {
+	if strings.EqualFold(strings.TrimSpace(a.CLI), "custom") {
+		return "custom", nil
+	}
+	return ResolveCLITool(a.CLI)
+}
 
 func (a *CLIAgent) sessionFile(room string) string {
 	safe := slug(strings.ReplaceAll(room, ":", "-"), "room")
@@ -791,8 +1008,9 @@ func (a *CLIAgent) process(ctx context.Context, m hub.Message, room string) erro
 		_, _ = a.Hub.SetActivity(ctx, "working", "peers 메시지 처리중")
 		defer a.Hub.SetActivity(context.Background(), "idle", "")
 	}
-	cliKind, err := ResolveCLITool(a.CLI)
+	cliKind, err := a.resolvedCLIKind()
 	if err != nil {
+		a.setBackendHealth("degraded", err.Error())
 		return err
 	}
 	persona := BuildAgentPersona(a.Alias, cliKind, a.Persona)
@@ -803,6 +1021,11 @@ func (a *CLIAgent) process(ctx context.Context, m hub.Message, room string) erro
 	} else {
 		prompt = "[system persona]\n" + persona + "\n\n" + prompt
 	}
+	if verr := VerifyCLIBackend(cliKind, a.CustomCmd); verr != nil {
+		a.setBackendHealth("degraded", verr.Error())
+	} else {
+		a.setBackendHealth("ok", "")
+	}
 	sess := a.State.Session(slug(a.Alias, "bot"), room)
 	outputPath := ""
 	if cliKind == "codex" {
@@ -810,12 +1033,19 @@ func (a *CLIAgent) process(ctx context.Context, m hub.Message, room string) erro
 		_ = os.MkdirAll(dir, 0700)
 		outputPath = filepath.Join(dir, fmt.Sprintf("codex-%d.txt", time.Now().UnixNano()))
 	}
-	inv, err := BuildCLIInvocation(cliKind, prompt, a.Cwd, personaArg, a.Model, sess["session_id"], a.AutoApprove, outputPath, mapBool(cliKind == "pi", a.sessionFile(room), ""))
+	var inv CliInvocation
+	if cliKind == "custom" {
+		inv, err = BuildCustomCLIInvocation(a.CustomCmd, prompt, a.Cwd)
+	} else {
+		inv, err = BuildCLIInvocation(cliKind, prompt, a.Cwd, personaArg, a.Model, sess["session_id"], a.AutoApprove, outputPath, mapBool(cliKind == "pi", a.sessionFile(room), ""))
+	}
 	if err != nil {
+		a.setBackendHealth("degraded", err.Error())
 		return err
 	}
-	code, stdout, stderr, interrupted := a.runCLI(ctx, inv)
+	code, stdout, stderr, interrupted := a.runCLI(ctx, inv, room)
 	if interrupted {
+		a.setBackendHealth("ok", "")
 		_, _ = a.Hub.SendMessage(ctx, m.FromID, "중단했습니다.", room, m.ID, false, nil)
 		return nil
 	}
@@ -830,6 +1060,11 @@ func (a *CLIAgent) process(ctx context.Context, m hub.Message, room string) erro
 		a.State.SetSession(slug(a.Alias, "bot"), room, map[string]string{"session_id": res.SessionID})
 	}
 	text := res.Text
+	if code != 0 || res.IsError {
+		a.setBackendHealth("degraded", first(friendlyCLIError(first(stderr, text)), fmt.Sprintf("exit %d", code)))
+	} else {
+		a.setBackendHealth("ok", "")
+	}
 	if code != 0 && text == "" {
 		text = "CLI 실행에 실패했습니다. " + truncate(first(stderr, stdout, fmt.Sprintf("exit %d", code)), 700)
 	}
@@ -847,13 +1082,24 @@ func mapBool(cond bool, a, b string) string {
 	return b
 }
 
-func (a *CLIAgent) runCLI(parent context.Context, inv CliInvocation) (int, string, string, bool) {
+func (a *CLIAgent) runCLI(parent context.Context, inv CliInvocation, rooms ...string) (int, string, string, bool) {
+	room := ""
+	if len(rooms) > 0 {
+		room = rooms[0]
+	}
 	timeout := a.Timeout
 	if timeout <= 0 {
 		timeout = 15 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
+	if room != "" {
+		a.registerCancel(room, cancel)
+		defer a.deregisterCancel(room)
+	}
+	if len(inv.Argv) == 0 {
+		return 1, "", "empty CLI argv", false
+	}
 	cmd := exec.CommandContext(ctx, inv.Argv[0], inv.Argv[1:]...)
 	cmd.Dir = inv.Cwd
 	env := os.Environ()
@@ -868,10 +1114,17 @@ func (a *CLIAgent) runCLI(parent context.Context, inv CliInvocation) (int, strin
 		cmd.Stdin = strings.NewReader(inv.StdinText)
 	}
 	proc.PrepareCommand(cmd)
-	var out, errb bytes.Buffer
-	cmd.Stdout = &out
+	progress := newCLIProgressReporter(a.progressEmitter(ctx))
+	if a.activityInterval > 0 {
+		progress.interval = a.activityInterval
+	}
+	pr, pw := io.Pipe()
+	var errb bytes.Buffer
+	cmd.Stdout = pw
 	cmd.Stderr = &errb
 	if err := cmd.Start(); err != nil {
+		_ = pw.Close()
+		_ = pr.Close()
 		return 1, "", err.Error(), false
 	}
 	pid := cmd.Process.Pid
@@ -879,8 +1132,31 @@ func (a *CLIAgent) runCLI(parent context.Context, inv CliInvocation) (int, strin
 		a.Daemon.RegisterProcess(pid, func() error { return proc.TerminateGroup(pid) }, func() error { return proc.KillGroup(pid) })
 		defer a.Daemon.UnregisterProcess(pid)
 	}
+	// Drain stdout line-by-line so live NDJSON progress reaches the hub while the
+	// full output is still accumulated for ParseCLIOutput.
+	var stdout strings.Builder
+	scanDone := make(chan struct{})
+	go func() {
+		defer close(scanDone)
+		scanner := bufio.NewScanner(pr)
+		scanner.Buffer(make([]byte, 0, 64*1024), maxCLIStreamToken)
+		for scanner.Scan() {
+			line := strings.TrimSuffix(scanner.Text(), "\r")
+			stdout.WriteString(line)
+			stdout.WriteString("\n")
+			progress.observe(line)
+		}
+		if err := scanner.Err(); err != nil {
+			// An over-long token stops the scanner; drain the rest so the
+			// subprocess stdout copy never blocks and Wait can complete.
+			rest, _ := io.ReadAll(pr)
+			stdout.Write(rest)
+		}
+	}()
 	err := cmd.Wait()
-	interrupted := errors.Is(ctx.Err(), context.DeadlineExceeded) || (a.Daemon != nil && a.Daemon.ConsumeInterruptPending())
+	_ = pw.Close()
+	<-scanDone
+	interrupted := (ctx.Err() != nil && parent.Err() == nil) || (a.Daemon != nil && a.Daemon.ConsumeInterruptPending())
 	code := 0
 	if cmd.ProcessState != nil {
 		code = cmd.ProcessState.ExitCode()
@@ -888,7 +1164,111 @@ func (a *CLIAgent) runCLI(parent context.Context, inv CliInvocation) (int, strin
 	if err != nil && code == 0 {
 		code = 1
 	}
-	return code, out.String(), errb.String(), interrupted
+	return code, stdout.String(), errb.String(), interrupted
+}
+
+// progressEmitter returns a callback that reports live headless CLI progress to
+// the hub. Emits are asynchronous so a slow hub never blocks stdout draining.
+func (a *CLIAgent) progressEmitter(ctx context.Context) func(string) {
+	if a == nil || a.Hub == nil {
+		return nil
+	}
+	return func(detail string) {
+		detail = textutil.TruncateRunes(strings.TrimSpace(detail), 120)
+		if detail == "" {
+			return
+		}
+		go func() {
+			_, _ = a.Hub.SetActivity(ctx, "working", detail)
+		}()
+	}
+}
+
+// cliProgressReporter extracts human-readable progress from streamed CLI
+// output and throttles hub updates to at most once per interval.
+type cliProgressReporter struct {
+	emit     func(string)
+	interval time.Duration
+	now      func() time.Time
+	last     time.Time
+}
+
+func newCLIProgressReporter(emit func(string)) *cliProgressReporter {
+	return &cliProgressReporter{emit: emit, interval: cliActivityInterval, now: time.Now}
+}
+
+func (r *cliProgressReporter) observe(line string) {
+	if r == nil || r.emit == nil {
+		return
+	}
+	detail := cliProgressDetail(line)
+	if detail == "" {
+		return
+	}
+	now := r.now()
+	if !r.last.IsZero() && now.Sub(r.last) < r.interval {
+		return
+	}
+	r.last = now
+	r.emit(detail)
+}
+
+func cliProgressDetail(line string) string {
+	s := strings.TrimSpace(line)
+	if s == "" {
+		return ""
+	}
+	if strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}") {
+		var obj map[string]any
+		if json.Unmarshal([]byte(s), &obj) == nil {
+			if d := cliJSONProgress(obj); d != "" {
+				return d
+			}
+			return ""
+		}
+	}
+	return textutil.TruncateRunes(s, 120)
+}
+
+func cliJSONProgress(obj map[string]any) string {
+	typ := strings.ToLower(objstr(obj, "type", "event"))
+	trim := func(s string) string { return textutil.TruncateRunes(strings.TrimSpace(s), 120) }
+	if strings.Contains(typ, "tool") {
+		name := objstr(obj, "name", "tool_name", "tool")
+		if name == "" {
+			if item, ok := obj["item"].(map[string]any); ok {
+				name = objstr(item, "name", "tool_name", "tool")
+			}
+		}
+		if name != "" {
+			return trim("tool: " + name)
+		}
+	}
+	if text := objstr(obj, "result", "response", "text", "delta", "content"); text != "" {
+		return trim(text)
+	}
+	if msg, ok := obj["message"].(map[string]any); ok {
+		if t := contentText(msg["content"]); strings.TrimSpace(t) != "" {
+			return trim(t)
+		}
+		if t := objstr(msg, "text", "content"); t != "" {
+			return trim(t)
+		}
+	}
+	if item, ok := obj["item"].(map[string]any); ok {
+		if t := objstr(item, "text", "message", "content"); t != "" {
+			return trim(t)
+		}
+	}
+	if strings.Contains(typ, "thinking") || strings.Contains(typ, "step") || strings.Contains(typ, "status") {
+		if status := objstr(obj, "status", "detail"); status != "" {
+			return trim(status)
+		}
+		if typ != "" {
+			return trim(typ)
+		}
+	}
+	return ""
 }
 
 func removeEnv(env []string, key string) []string {

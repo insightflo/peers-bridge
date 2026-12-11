@@ -312,6 +312,7 @@ Usage:
 
 Connect & Bridges:
   connect           Bridge a local CLI, OpenBot, Herdr, GrokBot, Hermes, or OpenAI service
+                    (modes: --headless <cli> | --herdr | --acp)
   register          Register this peer identity with the hub
   heartbeat         Send a presence heartbeat and inspect peer status
   peers             List currently connected peers on the hub
@@ -349,6 +350,7 @@ Global Flags:
 Quickstart Examples:
   peers doctor --env-file ~/.peers-bridge/hub.env
   peers connect --cli auto --env-file ~/.peers-bridge/hub.env
+  peers connect --headless grok --env-file ~/.peers-bridge/hub.env
   peers setup-mcp --dry-run
 `
 }
@@ -1201,6 +1203,115 @@ func registerAsyncConnectFlags(f *flag.FlagSet, dst *asyncConnectFlags) {
 	f.BoolVar(&dst.asyncSilentAck, "async-silent-ack", false, "Dispatch asynchronously but never post an instant '⏳ 접수했습니다' chat ack (env: PEERS_ASYNC_SILENT_ACK)")
 }
 
+func applyHeadlessFlagEnvFallbacks(explicit map[string]bool, headless, headlessCmd, cliCmd *string) {
+	if !explicit["headless"] {
+		if v := strings.TrimSpace(os.Getenv("PEERS_HEADLESS_CLI")); v != "" {
+			*headless = v
+		}
+	}
+	envCmd := strings.TrimSpace(os.Getenv("PEERS_HEADLESS_CMD"))
+	if envCmd == "" {
+		return
+	}
+	if !explicit["headless-cmd"] && strings.TrimSpace(*headlessCmd) == "" {
+		*headlessCmd = envCmd
+	}
+	if !explicit["cli-cmd"] && strings.TrimSpace(*cliCmd) == "" {
+		*cliCmd = envCmd
+	}
+}
+
+// connectCLISelection is the resolved Headless CLI mode selector plus any
+// custom argv template, after honoring --cli, --headless, --headless-cmd,
+// --cli-cmd, and their environment fallbacks.
+type connectCLISelection struct {
+	CLI       string
+	CustomCmd string
+}
+
+func resolveConnectCLISelection(cliVal, headlessVal, headlessCmd, cliCmd string, cliExplicit, headlessExplicit bool) (connectCLISelection, error) {
+	cliTrim := strings.TrimSpace(cliVal)
+	headlessTrim := strings.TrimSpace(headlessVal)
+	cmdHeadless := strings.TrimSpace(headlessCmd)
+	cmdAlias := strings.TrimSpace(cliCmd)
+	if cmdHeadless != "" && cmdAlias != "" && cmdHeadless != cmdAlias {
+		return connectCLISelection{}, errors.New("connect: --headless-cmd and --cli-cmd were both set with different values")
+	}
+	customCmd := cmdHeadless
+	if customCmd == "" {
+		customCmd = cmdAlias
+	}
+	selected := cliTrim
+	if headlessTrim != "" {
+		if cliExplicit && cliTrim != "" && !strings.EqualFold(cliTrim, headlessTrim) {
+			return connectCLISelection{}, fmt.Errorf("connect: --cli %q conflicts with --headless %q (use a single headless CLI selector)", cliTrim, headlessTrim)
+		}
+		selected = headlessTrim
+	}
+	explicitSelector := cliExplicit || headlessExplicit
+	if customCmd != "" {
+		if explicitSelector && selected != "" && !strings.EqualFold(selected, "custom") && !strings.EqualFold(selected, "auto") {
+			return connectCLISelection{}, fmt.Errorf("connect: --headless-cmd conflicts with --cli/--headless %q (drop the tool selector or use 'custom')", selected)
+		}
+		if !explicitSelector || selected == "" || strings.EqualFold(selected, "auto") {
+			selected = "custom"
+		}
+	}
+	if selected == "" {
+		selected = "claude"
+	}
+	if strings.EqualFold(selected, "custom") {
+		if customCmd == "" {
+			return connectCLISelection{}, errors.New("connect: --headless custom requires --headless-cmd \"<command> [args]\"")
+		}
+		return connectCLISelection{CLI: "custom", CustomCmd: customCmd}, nil
+	}
+	return connectCLISelection{CLI: selected}, nil
+}
+
+func wantsHelpFlag(args []string) bool {
+	for _, a := range args {
+		if a == "--" {
+			return false
+		}
+		switch a {
+		case "-h", "--help", "-help":
+			return true
+		}
+	}
+	return false
+}
+
+func connectUsageText() string {
+	return `Usage: peers connect [flags]
+
+Connects this peer to the hub through one of three CLI connection modes:
+
+  1. Herdr Bridge   (--herdr)             attach to live terminal sessions managed by Herdr
+  2. Headless CLI   (--headless <cli>)    spawn the CLI per turn in structured headless/JSON
+                                          mode - no terminal, no Herdr required (alias: --cli)
+  3. ACP            (--acp)               persistent JSON-RPC 2.0 stdio Agent Client Protocol
+                                          subprocess
+
+Headless CLI tools:
+  claude, codex, agy, gemini, pi, opencode, grok, auto, custom
+
+Custom headless commands:
+  --headless custom --headless-cmd '<binary> [args...]'
+  Arguments are split quote-aware and executed by argv (never through sh -c).
+  Use the {prompt} placeholder to place the prompt, otherwise it is appended as
+  the final argument. --cli-cmd is an alias of --headless-cmd.
+
+Examples:
+  peers connect --headless claude
+  peers connect --headless grok --env-file ~/.peers-bridge/hub.env
+  peers connect --headless auto --auto-approve
+  peers connect --headless custom --headless-cmd 'my-agent --channel peers --prompt {prompt}'
+  peers connect --herdr --session main
+  peers connect --acp --acp-cmd my-acp-agent
+`
+}
+
 func applyAsyncFlagEnvFallbacks(explicit map[string]bool, af *asyncConnectFlags) {
 	if !explicit["async-reception"] {
 		af.asyncReception = config.ParseBoolEnv("PEERS_ASYNC_RECEPTION", af.asyncReception)
@@ -1450,6 +1561,7 @@ func cmdConnect(ctx context.Context, hc *hub.Client, cfg config.Config, args []s
 
 func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, args []string, stdout, stderr io.Writer) int {
 	var cli, mode, agent, terminal, sessionAlias, cdpEndpoint, cdpURL, endpoint, apiKey, model, systemPrompt, persona, cwd, configPath, openbotURLFlag, agentsCSV *string
+	var headless, headlessCmd, cliCmd *string
 	var autoApprove, once, openbotMode, herdrMode, grokbotMode, hermesMode, acpMode, serviceMode, setupMCP, setupMCPOnly *bool
 	var timeout, poll, hb *int
 	var grokTimeout *string
@@ -1457,8 +1569,11 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 	hermesFlags := hermesConnectFlags{}
 	acpFlags := acpConnectFlags{}
 	asyncFlags := asyncConnectFlags{}
-	connectFS, pos, err := parseFlagsTo("connect", args, stdout, func(f *flag.FlagSet) {
-		cli = f.String("cli", "claude", "cli")
+	defs := func(f *flag.FlagSet) {
+		cli = f.String("cli", "claude", "headless CLI tool: claude|codex|agy|gemini|pi|opencode|grok|auto|custom")
+		headless = f.String("headless", "", "Headless CLI mode tool (explicit alias of --cli; env: PEERS_HEADLESS_CLI)")
+		headlessCmd = f.String("headless-cmd", "", "Custom headless CLI argv template; supports {prompt} (env: PEERS_HEADLESS_CMD)")
+		cliCmd = f.String("cli-cmd", "", "Alias of --headless-cmd")
 		mode = f.String("mode", "cli", "mode")
 		agent = f.String("agent", "", "agent")
 		terminal = f.String("terminal", "", "terminal")
@@ -1477,7 +1592,7 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 		autoApprove = f.Bool("auto-approve", false, "auto approve")
 		once = f.Bool("once", false, "once")
 		openbotMode = f.Bool("openbot", false, "openbot mode")
-		herdrMode = f.Bool("herdr", false, "herdr mode")
+		herdrMode = f.Bool("herdr", false, "Herdr Bridge mode (live terminal sessions)")
 		grokbotMode = f.Bool("grokbot", false, "grokbot mode")
 		hermesMode = f.Bool("hermes", false, "Hermes Agent Bot Mode bridge")
 		acpMode = f.Bool("acp", false, "ACP (Agent Client Protocol) stdio bridge")
@@ -1492,7 +1607,18 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 		registerHermesConnectFlags(f, &hermesFlags)
 		registerACPConnectFlags(f, &acpFlags)
 		registerAsyncConnectFlags(f, &asyncFlags)
-	})
+	}
+	if wantsHelpFlag(args) {
+		fs := flag.NewFlagSet("connect", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		defs(fs)
+		fmt.Fprint(stdout, connectUsageText())
+		fmt.Fprintln(stdout, "\nFlags:")
+		fs.SetOutput(stdout)
+		fs.PrintDefaults()
+		return 0
+	}
+	connectFS, pos, err := parseFlagsTo("connect", args, stdout, defs)
 	if errors.Is(err, errHelpShown) {
 		return 0
 	}
@@ -1507,6 +1633,13 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 	applyHermesFlagEnvFallbacks(explicitConnect, &hermesFlags)
 	acpFlagErr := applyACPFlagEnvFallbacks(explicitConnect, &acpFlags)
 	applyAsyncFlagEnvFallbacks(explicitConnect, &asyncFlags)
+	applyHeadlessFlagEnvFallbacks(explicitConnect, headless, headlessCmd, cliCmd)
+	cliSelection, cliSelectionErr := resolveConnectCLISelection(*cli, *headless, *headlessCmd, *cliCmd, explicitConnect["cli"], explicitConnect["headless"])
+	if cliSelectionErr != nil {
+		fmt.Fprintf(stderr, "%v\n", cliSelectionErr)
+		return 1
+	}
+	*cli = cliSelection.CLI
 	if *openbotMode {
 		*mode = "openbot"
 	}
@@ -1525,7 +1658,11 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 	if *serviceMode {
 		*mode = "service"
 	}
-	_ = maybeSetupConnectMCP(ctx, hc, cfg, *cli, *setupMCP, *setupMCPOnly)
+	setupTarget := *cli
+	if strings.EqualFold(setupTarget, "custom") {
+		setupTarget = "auto"
+	}
+	_ = maybeSetupConnectMCP(ctx, hc, cfg, setupTarget, *setupMCP, *setupMCPOnly)
 	var activity *connect.ActivityStreamer
 	if hc != nil {
 		activity = connect.NewActivityStreamer(connect.ActivityStreamerConfig{Sender: hc})
@@ -1910,7 +2047,15 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 	if *cwd == "" {
 		*cwd, _ = os.Getwd()
 	}
-	ag := &connect.CLIAgent{Hub: hc, CLI: *cli, Alias: cfg.Name, Cwd: *cwd, Model: *model, Persona: *persona, AutoApprove: *autoApprove, Timeout: time.Duration(*timeout) * time.Second, State: connect.NewStateStore(cfg.StateDir), Activity: activity}
+	ag := &connect.CLIAgent{Hub: hc, CLI: *cli, CustomCmd: cliSelection.CustomCmd, Alias: cfg.Name, Cwd: *cwd, Model: *model, Persona: *persona, AutoApprove: *autoApprove, Timeout: time.Duration(*timeout) * time.Second, State: connect.NewStateStore(cfg.StateDir), Activity: activity}
+	if hc != nil {
+		if verr := connect.VerifyCLIBackend(*cli, cliSelection.CustomCmd); verr != nil {
+			hc.SetBackendHealth("degraded", verr.Error())
+			fmt.Fprintf(stderr, "connect headless: %v\n", verr)
+		} else {
+			hc.SetBackendHealth("ok", "")
+		}
+	}
 	wrapped := wrapConnectHandler(hc, ag, activity, asyncCfg, true)
 	d := connect.NewDaemon(hc, wrapped)
 	ag.Daemon = d
