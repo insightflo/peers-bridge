@@ -656,3 +656,120 @@ func TestDynamicOpenBotFirstAgentTargetRejectsMultiAgentAmbiguity(t *testing.T) 
 		t.Fatalf("single-agent target=%+v", target)
 	}
 }
+
+func TestDynamicOpenBotHostPerAgentRoomIsolationAndFailureGuard(t *testing.T) {
+	type sentPrompt struct {
+		agent string
+		text  string
+	}
+	var mu sync.Mutex
+	var sent []sentPrompt
+	var failNextSend int32
+
+	openbotTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/agents":
+			fmt.Fprint(w, `[{"id":"agent-a","name":"맥대표"},{"id":"agent-b","name":"헌터"}]`)
+		case strings.HasSuffix(r.URL.Path, "/messages") && r.Method == "POST":
+			b, _ := io.ReadAll(r.Body)
+			var body struct {
+				Text string `json:"text"`
+			}
+			_ = json.Unmarshal(b, &body)
+			agent := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/agents/"), "/messages")
+			mu.Lock()
+			sent = append(sent, sentPrompt{agent: agent, text: body.Text})
+			mu.Unlock()
+			if atomic.CompareAndSwapInt32(&failNextSend, 1, 0) {
+				w.WriteHeader(500)
+				fmt.Fprint(w, `{"error":"transient failure"}`)
+				return
+			}
+			fmt.Fprintf(w, `{"deliveries":[{"id":"del-1","recipientAgentId":%q}]}`, agent)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer openbotTS.Close()
+
+	brokerTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"ok":true}`)
+	}))
+	defer brokerTS.Close()
+
+	hc := hub.New(config.Config{BrokerURL: brokerTS.URL, BrokerAuth: "tok", Name: "OpenBot-Mac", StateDir: t.TempDir()})
+	if err := hc.SavePeerID("host-mac"); err != nil {
+		t.Fatal(err)
+	}
+	ob := NewOpenBotClient("", "", t.TempDir(), "api")
+	ob.APIURL = openbotTS.URL
+	host := NewDynamicOpenBotHost(hc, ob, "OpenBot-Mac")
+	host.UpdateServed([]hub.ServedPeer{
+		{ID: "peer-a", Alias: "맥대표", AgentID: "agent-a"},
+		{ID: "peer-b", Alias: "헌터", AgentID: "agent-b"},
+	})
+
+	msg := func(id int64, toID, roomID, text string) hub.Message {
+		return hub.Message{
+			ID: id, FromID: "human-ceo", FromAlias: "CEO", FromKind: "human",
+			ToID: toID, RoomID: roomID, Text: text,
+		}
+	}
+
+	// 1. Agent A first turn in task:3 -> no switch banner.
+	if err := host.HandleMessages(context.Background(), []hub.Message{msg(1, "peer-a", "task:3", "a-1")}); err != nil {
+		t.Fatal(err)
+	}
+	// 2. Agent B first turn in grp:hackathon -> MUST NOT get switch banner from Agent A's task:3!
+	if err := host.HandleMessages(context.Background(), []hub.Message{msg(2, "peer-b", "grp:hackathon", "b-1")}); err != nil {
+		t.Fatal(err)
+	}
+	// 3. Agent A switches to grp:hackathon, but Send FAILS -> lastRoomByAgent[agent-a] MUST stay task:3!
+	atomic.StoreInt32(&failNextSend, 1)
+	if err := host.HandleMessages(context.Background(), []hub.Message{msg(3, "peer-a", "grp:hackathon", "a-fail")}); err == nil {
+		t.Fatal("expected send failure on turn 3")
+	}
+	// 4. Agent A stays in task:3 -> MUST NOT emit false switch banner from failed turn 3!
+	if err := host.HandleMessages(context.Background(), []hub.Message{msg(4, "peer-a", "task:3", "a-2")}); err != nil {
+		t.Fatal(err)
+	}
+	// 5. Agent A switches to grp:hackathon and succeeds -> emits task:3 -> grp:hackathon banner.
+	if err := host.HandleMessages(context.Background(), []hub.Message{msg(5, "peer-a", "grp:hackathon", "a-3")}); err != nil {
+		t.Fatal(err)
+	}
+	// 6. Agent B stays in grp:hackathon -> MUST NOT emit switch banner (isolated from Agent A).
+	if err := host.HandleMessages(context.Background(), []hub.Message{msg(6, "peer-b", "grp:hackathon", "b-2")}); err != nil {
+		t.Fatal(err)
+	}
+	// 7. Agent B switches grp:hackathon -> direct:peer-b -> emits grp:hackathon -> direct:peer-b banner.
+	if err := host.HandleMessages(context.Background(), []hub.Message{msg(7, "peer-b", "direct:peer-b", "b-3")}); err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(sent) != 7 {
+		t.Fatalf("expected 7 sends, got %d", len(sent))
+	}
+	if strings.Contains(sent[0].text, "[ROOM SWITCH:") {
+		t.Fatalf("agent-a first turn unexpectedly has switch banner:\n%s", sent[0].text)
+	}
+	if strings.Contains(sent[1].text, "[ROOM SWITCH:") {
+		t.Fatalf("agent-b first turn falsely inherited agent-a room:\n%s", sent[1].text)
+	}
+	if !strings.Contains(sent[2].text, "[ROOM SWITCH: 이전 방(task:3) → 현재 방(grp:hackathon · Group Chat)") {
+		t.Fatalf("agent-a failed switch attempt missing banner:\n%s", sent[2].text)
+	}
+	if strings.Contains(sent[3].text, "[ROOM SWITCH:") {
+		t.Fatalf("agent-a turn after failed switch fabricated false switch banner:\n%s", sent[3].text)
+	}
+	if !strings.Contains(sent[4].text, "[ROOM SWITCH: 이전 방(task:3) → 현재 방(grp:hackathon · Group Chat)") || !strings.Contains(sent[4].text, `--from "peer-a"`) || !strings.Contains(sent[4].text, `--room "grp:hackathon"`) {
+		t.Fatalf("agent-a successful switch missing banner/flags:\n%s", sent[4].text)
+	}
+	if strings.Contains(sent[5].text, "[ROOM SWITCH:") {
+		t.Fatalf("agent-b same-room turn unexpectedly has switch banner:\n%s", sent[5].text)
+	}
+	if !strings.Contains(sent[6].text, "[ROOM SWITCH: 이전 방(grp:hackathon) → 현재 방(direct:peer-b · 1:1 DM)") || !strings.Contains(sent[6].text, `--from "peer-b"`) || !strings.Contains(sent[6].text, `--room "direct:peer-b"`) {
+		t.Fatalf("agent-b switch missing banner/flags:\n%s", sent[6].text)
+	}
+}

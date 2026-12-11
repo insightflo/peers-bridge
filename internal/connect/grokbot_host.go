@@ -193,6 +193,7 @@ type DynamicGrokBotHost struct {
 	state            GrokBridgeState
 	served           map[string]hub.ServedPeer
 	lastHumanTurn    map[string]GrokHumanRoute
+	lastRoomByBot    map[string]string
 	seededBots       map[string]bool
 	followupPending  map[string]grokFollowupPending
 	followupBusy     map[string]string
@@ -222,7 +223,8 @@ func NewDynamicGrokBotHost(hc *hub.Client, driver GrokBotDriver, alias string) *
 	h := &DynamicGrokBotHost{
 		Hub: hc, Driver: driver, Alias: alias, Logger: func(string) {},
 		state: *st, served: map[string]hub.ServedPeer{}, lastHumanTurn: map[string]GrokHumanRoute{},
-		seededBots: map[string]bool{}, followupPending: map[string]grokFollowupPending{},
+		lastRoomByBot: map[string]string{},
+		seededBots:    map[string]bool{}, followupPending: map[string]grokFollowupPending{},
 		followupBusy: map[string]string{}, interruptSeqs: map[string]int64{},
 		mediaCache: map[string]string{}, interruptEvent: NewGrokInterruptEvent(),
 		wakeCh: make(chan struct{}, 1),
@@ -1192,6 +1194,53 @@ func FormatGrokPrompt(m hub.Message, localFiles []string, downloadErr string) st
 	return out
 }
 
+func grokBotRoomKey(botName string) string {
+	return strings.ToLower(normalizeGrokLabel(botName))
+}
+
+func (h *DynamicGrokBotHost) lastRoomForBot(botName string) string {
+	botKey := grokBotRoomKey(botName)
+	if botKey == "" {
+		return ""
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.lastRoomByBot[botKey]
+}
+
+func (h *DynamicGrokBotHost) setLastRoomForBot(botName, roomID string) {
+	botKey := grokBotRoomKey(botName)
+	roomID = strings.TrimSpace(roomID)
+	if botKey == "" || roomID == "" {
+		return
+	}
+	h.mu.Lock()
+	if h.lastRoomByBot == nil {
+		h.lastRoomByBot = map[string]string{}
+	}
+	h.lastRoomByBot[botKey] = roomID
+	h.mu.Unlock()
+}
+
+func FormatGrokPromptWithRoomContext(m hub.Message, localFiles []string, downloadErr, currRoomID, prevRoomID string) string {
+	base := FormatGrokPrompt(m, localFiles, downloadErr)
+	currRoomID = strings.TrimSpace(currRoomID)
+	prevRoomID = strings.TrimSpace(prevRoomID)
+	if currRoomID == "" {
+		return base
+	}
+	prefix := []string{}
+	if notice := formatRoomSwitchNotice(prevRoomID, currRoomID, false); notice != "" {
+		prefix = append(prefix, notice)
+	}
+	roomHeader := "[Room: " + currRoomID + "]"
+	if kind := classifyRoomKind(currRoomID); kind != "" {
+		roomHeader += " (" + kind + ")"
+	}
+	prefix = append(prefix, roomHeader)
+	return strings.Join(prefix, "\n") + "\n" + base
+}
+
 func (h *DynamicGrokBotHost) uploadAttachmentBytes(ctx context.Context, data []byte, filename, mimeType, fromID string) (string, error) {
 	if len(data) == 0 {
 		return "", errors.New("empty media data")
@@ -1376,7 +1425,12 @@ func (h *DynamicGrokBotHost) processMessage(ctx context.Context, m hub.Message) 
 			h.log("incoming attachment download failed: " + err.Error())
 		}
 	}
-	prompt := FormatGrokPrompt(m, localFiles, downloadErr)
+	currRoom := roomID
+	if currRoom == "" && strings.TrimSpace(replyFromID) != "" {
+		currRoom = "direct:" + strings.TrimSpace(replyFromID)
+	}
+	prevRoom := h.lastRoomForBot(botName)
+	prompt := FormatGrokPromptWithRoomContext(m, localFiles, downloadErr, currRoom, prevRoom)
 
 	botDM := isBotPeerDMMessage(m)
 	if botDM && fromID != "" {
@@ -1433,6 +1487,9 @@ func (h *DynamicGrokBotHost) processMessage(ctx context.Context, m hub.Message) 
 		_ = h.sendGrokMessage(ctx, replyFromID, targetToID, fmt.Sprintf("⚠️ [%s] 처리 중 오류: %v", botName, err), targetRoomID, attachReplyTo, nil)
 		_ = h.saveState()
 		return
+	}
+	if currRoom != "" {
+		h.setLastRoomForBot(botName, currRoom)
 	}
 	if emitBubbleErr != nil {
 		h.log("streamed bubble delivery warning: " + emitBubbleErr.Error())

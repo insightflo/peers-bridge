@@ -2,10 +2,13 @@ package connect
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -220,5 +223,187 @@ func TestResolveRoutineSenderDeterministicPriorityAndSuffixMatch(t *testing.T) {
 	// 4. Unregistered agent falls back to hostID + subAgentLabel.
 	if fromID, sub := host.resolveRoutineSender("unregistered-id"); fromID != "host-mac" || sub != "미등록" {
 		t.Fatalf("fallback got (%q, %q) want (host-mac, 미등록)", fromID, sub)
+	}
+}
+
+func TestFormatOpenBotPeerPromptWithRoomContext(t *testing.T) {
+	baseMsg := func(roomID, text string) hub.Message {
+		return hub.Message{
+			ID:        77,
+			FromID:    "human-ceo",
+			FromAlias: "CEO",
+			FromKind:  "human",
+			RoomID:    roomID,
+			Text:      text,
+		}
+	}
+
+	// 1. First turn (prevRoom == ""): no switch banner, includes room_scope and --from/--room.
+	first := FormatOpenBotPeerPromptWithRoomContext(baseMsg("task:3", "check task 3"), "맥대표", "krru4prd", "")
+	if strings.Contains(first, "[ROOM SWITCH:") {
+		t.Fatalf("first turn must not emit room switch banner:\n%s", first)
+	}
+	for _, want := range []string{
+		"room_id: task:3\n",
+		"room_scope: Task Topic Room\n",
+		`Reply command: peers send --from "krru4prd" "human-ceo" "<your reply>" --room "task:3" --reply-to 77`,
+	} {
+		if !strings.Contains(first, want) {
+			t.Fatalf("first turn missing %q:\n%s", want, first)
+		}
+	}
+
+	// 2. Same room: no switch banner.
+	same := FormatOpenBotPeerPromptWithRoomContext(baseMsg("task:3", "follow-up"), "맥대표", "krru4prd", "task:3")
+	if strings.Contains(same, "[ROOM SWITCH:") {
+		t.Fatalf("same room must not emit room switch banner:\n%s", same)
+	}
+
+	// 3. Switch task:3 -> grp:hackathon.
+	toGroup := FormatOpenBotPeerPromptWithRoomContext(baseMsg("grp:hackathon", "hackathon sync"), "맥대표", "krru4prd", "task:3")
+	for _, want := range []string{
+		"room_id: grp:hackathon\n",
+		"room_scope: Group Chat\n",
+		"[ROOM SWITCH: 이전 방(task:3) → 현재 방(grp:hackathon · Group Chat)",
+		`--room "grp:hackathon"`,
+		`Reply command: peers send --from "krru4prd" "human-ceo" "<your reply>" --room "grp:hackathon" --reply-to 77`,
+	} {
+		if !strings.Contains(toGroup, want) {
+			t.Fatalf("task->grp switch missing %q:\n%s", want, toGroup)
+		}
+	}
+
+	// 4. Switch grp:hackathon -> direct:krru4prd.
+	toDirect := FormatOpenBotPeerPromptWithRoomContext(baseMsg("direct:krru4prd", "private check"), "맥대표", "krru4prd", "grp:hackathon")
+	for _, want := range []string{
+		"room_id: direct:krru4prd\n",
+		"room_scope: 1:1 DM\n",
+		"[ROOM SWITCH: 이전 방(grp:hackathon) → 현재 방(direct:krru4prd · 1:1 DM)",
+		`--room "direct:krru4prd"`,
+		`Reply command: peers send --from "krru4prd" "human-ceo" "<your reply>" --room "direct:krru4prd" --reply-to 77`,
+	} {
+		if !strings.Contains(toDirect, want) {
+			t.Fatalf("grp->direct switch missing %q:\n%s", want, toDirect)
+		}
+	}
+
+	// 5. Bot-to-Bot DM and Broadcast classification.
+	toPeer := FormatOpenBotPeerPromptWithRoomContext(baseMsg("peer:70gey445:krru4prd", "bot ping"), "맥대표", "krru4prd", "direct:krru4prd")
+	if !strings.Contains(toPeer, "room_scope: Bot-to-Bot DM\n") || !strings.Contains(toPeer, "현재 방(peer:70gey445:krru4prd · Bot-to-Bot DM)") {
+		t.Fatalf("peer room classification missing:\n%s", toPeer)
+	}
+	toAll := FormatOpenBotPeerPromptWithRoomContext(baseMsg("all", "broadcast"), "맥대표", "krru4prd", "peer:70gey445:krru4prd")
+	if !strings.Contains(toAll, "room_scope: Broadcast\n") || !strings.Contains(toAll, "현재 방(all · Broadcast)") {
+		t.Fatalf("broadcast room classification missing:\n%s", toAll)
+	}
+}
+
+func TestOpenBotAgentRoomSwitchTracksOnlySuccessfulDeliveries(t *testing.T) {
+	var sendFail int32
+	var deliveryFail int32
+	var mu sync.Mutex
+	var prompts []string
+	var deliverySeq int32
+
+	openbotTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/agents":
+			fmt.Fprint(w, `[{"id":"agent-a","name":"맥대표"}]`)
+		case r.URL.Path == "/v1/agents/agent-a/messages" && r.Method == "POST":
+			b, _ := io.ReadAll(r.Body)
+			var body struct {
+				Text string `json:"text"`
+			}
+			_ = json.Unmarshal(b, &body)
+			mu.Lock()
+			prompts = append(prompts, body.Text)
+			mu.Unlock()
+			if atomic.LoadInt32(&sendFail) == 1 {
+				w.WriteHeader(500)
+				fmt.Fprint(w, `{"error":"send failed"}`)
+				return
+			}
+			seq := atomic.AddInt32(&deliverySeq, 1)
+			fmt.Fprintf(w, `{"deliveries":[{"id":"del-%d","recipientAgentId":"agent-a"}]}`, seq)
+		case strings.HasPrefix(r.URL.Path, "/v1/agents/agent-a/deliveries/"):
+			if atomic.LoadInt32(&deliveryFail) == 1 {
+				fmt.Fprint(w, `{"status":"failed","error":"turn crashed"}`)
+				return
+			}
+			fmt.Fprint(w, `{"status":"completed"}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer openbotTS.Close()
+
+	brokerTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"ok":true}`)
+	}))
+	defer brokerTS.Close()
+
+	hc := hub.New(config.Config{BrokerURL: brokerTS.URL, BrokerAuth: "tok", Name: "맥대표", StateDir: t.TempDir()})
+	if err := hc.SavePeerID("krru4prd"); err != nil {
+		t.Fatal(err)
+	}
+	ob := NewOpenBotClient("", "", t.TempDir(), "api")
+	ob.APIURL = openbotTS.URL
+	agent := &OpenBotAgent{Hub: hc, Client: ob, AgentRef: "agent-a", Alias: "맥대표", DeliveryTimeout: time.Second}
+
+	msg := func(id int64, room, text string) hub.Message {
+		return hub.Message{ID: id, FromID: "human-ceo", FromAlias: "CEO", FromKind: "human", RoomID: room, Text: text}
+	}
+	promptAt := func(idx int) string {
+		mu.Lock()
+		defer mu.Unlock()
+		if idx >= len(prompts) {
+			t.Fatalf("expected prompt %d, only got %d", idx, len(prompts))
+		}
+		return prompts[idx]
+	}
+
+	// 1. First turn in task:3 succeeds -> no switch banner.
+	if err := agent.HandleMessages(context.Background(), []hub.Message{msg(1, "task:3", "m1")}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(promptAt(0), "[ROOM SWITCH:") {
+		t.Fatalf("turn 1 should not emit switch banner:\n%s", promptAt(0))
+	}
+
+	// 2. Switch to grp:hackathon FAILS on Send -> lastRoom must stay task:3.
+	atomic.StoreInt32(&sendFail, 1)
+	_ = agent.HandleMessages(context.Background(), []hub.Message{msg(2, "grp:hackathon", "m2")})
+	atomic.StoreInt32(&sendFail, 0)
+	if !strings.Contains(promptAt(1), "[ROOM SWITCH: 이전 방(task:3) → 현재 방(grp:hackathon · Group Chat)") {
+		t.Fatalf("turn 2 expected task:3->grp switch banner:\n%s", promptAt(1))
+	}
+
+	// 3. Back in task:3 -> must NOT fabricate a false grp:hackathon->task:3 switch banner!
+	if err := agent.HandleMessages(context.Background(), []hub.Message{msg(3, "task:3", "m3")}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(promptAt(2), "[ROOM SWITCH:") {
+		t.Fatalf("turn 3 fabricated false switch banner after failed turn 2:\n%s", promptAt(2))
+	}
+
+	// 4. Switch to grp:hackathon FAILS on delivery status -> lastRoom must STILL stay task:3.
+	atomic.StoreInt32(&deliveryFail, 1)
+	_ = agent.HandleMessages(context.Background(), []hub.Message{msg(4, "grp:hackathon", "m4")})
+	atomic.StoreInt32(&deliveryFail, 0)
+
+	// 5. Retry in grp:hackathon succeeds -> must STILL get task:3->grp:hackathon switch banner!
+	if err := agent.HandleMessages(context.Background(), []hub.Message{msg(5, "grp:hackathon", "m5")}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(promptAt(4), "[ROOM SWITCH: 이전 방(task:3) → 현재 방(grp:hackathon · Group Chat)") {
+		t.Fatalf("turn 5 retry after failed delivery lost switch banner:\n%s", promptAt(4))
+	}
+
+	// 6. Follow-up in grp:hackathon succeeds -> no switch banner.
+	if err := agent.HandleMessages(context.Background(), []hub.Message{msg(6, "grp:hackathon", "m6")}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(promptAt(5), "[ROOM SWITCH:") {
+		t.Fatalf("turn 6 same room should not emit switch banner:\n%s", promptAt(5))
 	}
 }
