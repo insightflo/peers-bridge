@@ -1971,6 +1971,52 @@ class DemoHubApiClient extends HubApiClient {
     return {'ok': true, 'seeded': true, 'id': msg.id};
   }
 
+  /// Demo-only hook: toggles HubBot's live working state so widgets/tests can
+  /// exercise presence surfaces without a real backend.
+  void demoSetHubBotWorking({bool working = true, String? detail}) {
+    final detailText = (detail ?? '').trim();
+    _hubBotInfo = HubBotInfo(
+      id: _hubBotInfo.id,
+      name: _hubBotInfo.name,
+      displayName: _hubBotInfo.displayName,
+      kind: _hubBotInfo.kind,
+      isBuiltin: _hubBotInfo.isBuiltin,
+      status: _hubBotInfo.status,
+      online: _hubBotInfo.online,
+      roomId: _hubBotInfo.roomId,
+      activity: working ? 'working' : 'idle',
+      activityDetail: working
+          ? (detailText.isNotEmpty
+                ? detailText
+                : _t('입력 중…', 'Typing…'))
+          : '',
+      activityUpdatedAt: working
+          ? DateTime.now().millisecondsSinceEpoch
+          : null,
+      summary: _hubBotInfo.summary,
+      mode: _hubBotInfo.mode,
+      provider: _hubBotInfo.provider,
+      authType: _hubBotInfo.authType,
+      model: _hubBotInfo.model,
+      configured: _hubBotInfo.configured,
+      confirmBeforeAction: _hubBotInfo.confirmBeforeAction,
+      autoWelcome: _hubBotInfo.autoWelcome,
+      avatarId: _hubBotInfo.avatarId,
+      avatarColor: _hubBotInfo.avatarColor,
+      pendingAction: _hubBotInfo.pendingAction,
+      lastMessage: _hubBotInfo.lastMessage,
+      proactiveWatchdog: _hubBotInfo.proactiveWatchdog,
+      stallThresholdMinutes: _hubBotInfo.stallThresholdMinutes,
+      needsYouCount: _hubBotInfo.needsYouCount,
+      activeMemoriesCount: _hubBotInfo.activeMemoriesCount,
+      runningMissionsCount: _hubBotInfo.runningMissionsCount,
+      enabledSkills: _hubBotInfo.enabledSkills,
+      lastDreamAt: _hubBotInfo.lastDreamAt,
+      pendingEvolutionsCount: _hubBotInfo.pendingEvolutionsCount,
+    );
+    _emitSnapshot();
+  }
+
   @override
   Future<HubBotBriefing> fetchHubBotBriefing() async => _hubBotBriefing;
 

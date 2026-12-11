@@ -1873,6 +1873,10 @@ class _PeersTabState extends State<PeersTab> {
               ),
             ),
             const SizedBox(height: 6),
+            if (controller.hubbot != null) ...[
+              _buildHubBotCard(context, s),
+              const SizedBox(height: 8),
+            ],
             Row(
               children: [
                 Expanded(
@@ -2881,6 +2885,170 @@ class _PeersTabState extends State<PeersTab> {
           content: Text(msg),
         ),
       );
+  }
+
+  Widget _buildHubBotCard(BuildContext context, AppStrings s) {
+    final hubbot = controller.hubbot;
+    if (hubbot == null) return const SizedBox.shrink();
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isWorking = hubbot.isWorking;
+    final statusColor = isWorking
+        ? (isDark ? AppColors.cyan : AppColors.cyanLightText)
+        : (isDark ? AppColors.emerald : AppColors.emeraldLightText);
+    final modeLabel = hubbot.isAutonomous
+        ? s.t('AI 자율', 'AI Autonomous')
+        : s.t('기본 모드', 'Built-in');
+    final detail = hubbot.activityDetail.trim();
+    final summary = detail.isNotEmpty
+        ? detail
+        : (hubbot.summary.trim().isNotEmpty
+              ? hubbot.summary.trim()
+              : s.t(
+                  '내 봇·업무·설정을 안내하는 기본 내장 AI',
+                  'Built-in AI guide for bots, tasks & settings',
+                ));
+    return Card(
+      margin: EdgeInsets.zero,
+      color: isDark
+          ? AppColors.teal.withValues(alpha: 0.10)
+          : AppColors.teal.withValues(alpha: 0.06),
+      child: InkWell(
+        key: const ValueKey('peers-hubbot-card'),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        onTap: () {
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => ChatRoomScreen(
+                controller: controller,
+                roomId: hubbot.roomId.trim().isNotEmpty
+                    ? hubbot.roomId.trim()
+                    : 'direct:hubbot',
+              ),
+            ),
+          );
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              BotAvatarWidget(
+                key: const ValueKey('peers-hubbot-avatar'),
+                characterOverride: hubbot.avatarId.trim().isNotEmpty
+                    ? hubbot.avatarId.trim()
+                    : 'spark',
+                colorOverride: hubbot.avatarColor.trim().isNotEmpty
+                    ? hubbot.avatarColor.trim()
+                    : 'teal',
+                size: 42,
+                isOffline: !hubbot.online,
+                slimeState: resolveBotSlimeState(
+                  status: hubbot.online ? hubbot.status : 'offline',
+                  activity: hubbot.activity,
+                  isBusy: isWorking,
+                ),
+                animate: false,
+                semanticLabel: s.t('허브봇 아바타', 'HubBot avatar'),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          s.t('허브봇', 'HubBot'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                        Container(
+                          key: const ValueKey('peers-hubbot-mode-badge'),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.teal.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            modeLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: isDark
+                                  ? AppColors.teal
+                                  : AppColors.chatUnreadLight,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          key: const ValueKey('peers-hubbot-status-badge'),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: statusColor.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            isWorking
+                                ? s.t('작업 중', 'Working')
+                                : s.t('대기 중', 'Idle'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: statusColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      isWorking
+                          ? '${s.t('입력 중…', 'Typing…')}${detail.isNotEmpty ? ' · $detail' : ''}'
+                          : summary,
+                      key: const ValueKey('peers-hubbot-summary'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.35,
+                        fontWeight: isWorking ? FontWeight.w600 : null,
+                        color: isWorking
+                            ? statusColor
+                            : cs.onSurface.withValues(alpha: 0.78),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: cs.onSurface.withValues(alpha: 0.55),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildPeerCard(BuildContext context, AppStrings s, PeerInfo peer) {

@@ -1790,10 +1790,13 @@ class _ChatsTabState extends State<ChatsTab> {
     final hubbot = controller.hubbot;
     if (hubbot == null) return const SizedBox.shrink();
     final accent = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final isWorking = hubbot.isWorking;
+    final workingColor = isDark ? AppColors.cyan : AppColors.cyanLightText;
+    final activityDetail = hubbot.activityDetail.trim();
     final badgeLabel = hubbot.isAutonomous
         ? s.t('AI 자율', 'AI Autonomous')
         : s.t('기본 모드', 'Built-in');
-    final preview = (hubbot.lastMessage?.text.trim().isNotEmpty ?? false)
+    final rawPreview = (hubbot.lastMessage?.text.trim().isNotEmpty ?? false)
         ? hubbot.lastMessage!.text.trim()
         : (hubbot.summary.trim().isNotEmpty
               ? hubbot.summary.trim()
@@ -1801,6 +1804,9 @@ class _ChatsTabState extends State<ChatsTab> {
                   '내 봇·업무·설정을 안내하는 기본 내장 AI',
                   'Built-in AI guide for bots, tasks & settings',
                 ));
+    final preview = isWorking
+        ? '${s.t('입력 중…', 'Typing…')}${activityDetail.isNotEmpty ? ' · $activityDetail' : ''}'
+        : rawPreview;
     return Semantics(
       button: true,
       label: s.t(
@@ -1922,6 +1928,28 @@ class _ChatsTabState extends State<ChatsTab> {
                             ),
                           ),
                         ),
+                        if (isWorking)
+                          Container(
+                            key: const ValueKey('hubbot-working-badge'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: workingColor.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              s.t('작업 중', 'Working'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: workingColor,
+                              ),
+                            ),
+                          ),
                         if (hubbot.needsYouCount > 0)
                           Container(
                             key: const ValueKey('chats-hubbot-needs-you-pill'),
@@ -1952,16 +1980,38 @@ class _ChatsTabState extends State<ChatsTab> {
                       ],
                     ),
                     const SizedBox(height: 3),
-                    Text(
-                      preview,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        height: 1.3,
-                        color: cs.onSurface.withValues(alpha: mutedAlpha),
+                    if (isWorking)
+                      Row(
+                        key: const ValueKey('chats-hubbot-typing-preview'),
+                        children: [
+                          TypingDots(color: workingColor, size: 4),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              preview,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                height: 1.3,
+                                fontWeight: FontWeight.w600,
+                                color: workingColor,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      Text(
+                        preview,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.3,
+                          color: cs.onSurface.withValues(alpha: mutedAlpha),
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
