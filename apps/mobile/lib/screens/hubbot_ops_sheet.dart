@@ -249,98 +249,15 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.92,
         ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
-          child: Column(
-            key: const ValueKey('hubbot-ops-sheet'),
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          s.t('허브봇 운영 허브', 'HubBot Ops'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.2,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          s.t(
-                            '확인 필요 · 공유 규칙 · 미션을 한 곳에서',
-                            'Needs-you, shared rules and missions in one place',
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: cs.onSurface.withValues(alpha: 0.66),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    key: const ValueKey('hubbot-ops-close-btn'),
-                    tooltip: s.t('닫기', 'Close'),
-                    constraints: const BoxConstraints(
-                      minWidth: 48,
-                      minHeight: 48,
-                    ),
-                    onPressed: () => Navigator.of(context).maybePop(),
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: SegmentedButton<String>(
-                  showSelectedIcon: false,
-                  style: ButtonStyle(
-                    visualDensity: VisualDensity.compact,
-                    tapTargetSize: MaterialTapTargetSize.padded,
-                    minimumSize: WidgetStateProperty.all(const Size(48, 48)),
-                  ),
-                  segments: [
-                    ButtonSegment<String>(
-                      value: 'needs_you',
-                      label: Text(s.t('확인 필요', 'Needs You')),
-                    ),
-                    ButtonSegment<String>(
-                      value: 'memories',
-                      label: Text(s.t('공유 규칙', 'Shared Rules')),
-                    ),
-                    ButtonSegment<String>(
-                      value: 'missions',
-                      label: Text(s.t('미션', 'Missions')),
-                    ),
-                  ],
-                  selected: {_tab},
-                  onSelectionChanged: (selection) =>
-                      setState(() => _tab = selection.first),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Flexible(
-                child: SingleChildScrollView(
-                  key: const ValueKey('hubbot-ops-scroll'),
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: switch (_tab) {
-                    'memories' => _buildMemoriesTab(s, cs, isDark),
-                    'missions' => _buildMissionsTab(s, cs, isDark),
-                    _ => _buildNeedsYouTab(s, cs, isDark),
-                  },
-                ),
-              ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isCompact = constraints.maxHeight < 360;
+            final body = switch (_tab) {
+              'memories' => _buildMemoriesTab(s, cs, isDark),
+              'missions' => _buildMissionsTab(s, cs, isDark),
+              _ => _buildNeedsYouTab(s, cs, isDark),
+            };
+            final feedback = <Widget>[
               if (_feedback != null && _feedback!.trim().isNotEmpty) ...[
                 const SizedBox(height: 6),
                 Semantics(
@@ -362,9 +279,133 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
                   ),
                 ),
               ],
+            ];
+
+            // Compact / landscape / split-screen: the whole sheet scrolls so
+            // TextFields never collapse to 0px above the soft keyboard.
+            if (isCompact) {
+              return SingleChildScrollView(
+                key: const ValueKey('hubbot-ops-scroll'),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
+                child: Column(
+                  key: const ValueKey('hubbot-ops-sheet'),
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildHeader(s, cs),
+                    const SizedBox(height: 6),
+                    _buildTabs(s),
+                    const SizedBox(height: 8),
+                    body,
+                    ...feedback,
+                  ],
+                ),
+              );
+            }
+
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
+              child: Column(
+                key: const ValueKey('hubbot-ops-sheet'),
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildHeader(s, cs),
+                  const SizedBox(height: 6),
+                  _buildTabs(s),
+                  const SizedBox(height: 8),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      key: const ValueKey('hubbot-ops-scroll'),
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: body,
+                    ),
+                  ),
+                  ...feedback,
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader(AppStrings s, ColorScheme cs) {
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                s.t('허브봇 운영 허브', 'HubBot Ops'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.2,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                s.t(
+                  '확인 필요 · 공유 규칙 · 미션을 한 곳에서',
+                  'Needs-you, shared rules and missions in one place',
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: cs.onSurface.withValues(alpha: 0.66),
+                ),
+              ),
             ],
           ),
         ),
+        IconButton(
+          key: const ValueKey('hubbot-ops-close-btn'),
+          tooltip: s.t('닫기', 'Close'),
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: const Icon(Icons.close_rounded, size: 20),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTabs(AppStrings s) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: SegmentedButton<String>(
+        showSelectedIcon: false,
+        style: ButtonStyle(
+          visualDensity: VisualDensity.compact,
+          tapTargetSize: MaterialTapTargetSize.padded,
+          minimumSize: WidgetStateProperty.all(const Size(48, 48)),
+        ),
+        segments: [
+          ButtonSegment<String>(
+            value: 'needs_you',
+            label: Text(s.t('확인 필요', 'Needs You')),
+          ),
+          ButtonSegment<String>(
+            value: 'memories',
+            label: Text(s.t('공유 규칙', 'Shared Rules')),
+          ),
+          ButtonSegment<String>(
+            value: 'missions',
+            label: Text(s.t('미션', 'Missions')),
+          ),
+        ],
+        selected: {_tab},
+        onSelectionChanged: (selection) =>
+            setState(() => _tab = selection.first),
       ),
     );
   }
@@ -606,6 +647,7 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
           controller: _memoryTitleCtrl,
           enabled: !_busy,
           textInputAction: TextInputAction.next,
+          scrollPadding: const EdgeInsets.only(bottom: 72),
           decoration: InputDecoration(
             labelText: s.t('규칙 제목', 'Rule title'),
             hintText: s.t('예: 승인 기준', 'e.g. Approval policy'),
@@ -619,6 +661,7 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
           enabled: !_busy,
           minLines: 2,
           maxLines: 4,
+          scrollPadding: const EdgeInsets.only(bottom: 72),
           decoration: InputDecoration(
             labelText: s.t('규칙 내용', 'Rule content'),
             hintText: s.t(
@@ -771,6 +814,7 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
           controller: _missionGoalCtrl,
           enabled: !_busy,
           textInputAction: TextInputAction.done,
+          scrollPadding: const EdgeInsets.only(bottom: 72),
           decoration: InputDecoration(
             labelText: s.t('미션 목표', 'Mission goal'),
             hintText: s.t(
