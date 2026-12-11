@@ -1077,7 +1077,7 @@ func TestAsyncDispatcherSilentAckSendsNoAckButCompletesTurn(t *testing.T) {
 		Enabled:       true,
 		AckDelay:      20 * time.Millisecond,
 		SilentAck:     true,
-		AutoSplitTask: true,
+		AutoSplitTask: false,
 		Hub:           hc,
 		Activity:      act,
 	})
@@ -1104,6 +1104,217 @@ func TestAsyncDispatcherSilentAckSendsNoAckButCompletesTurn(t *testing.T) {
 	calls := sender.snapshot()
 	if len(calls) < 2 || calls[0].state != "working" || calls[len(calls)-1].state != "idle" {
 		t.Fatalf("SilentAck must still stream activity updates: %+v", calls)
+	}
+}
+
+func TestAsyncDispatcherSilentAckAutoSplitSplitsQuietlyAndCompletesTask(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	broker.splitTaskID = 55
+	hc := broker.newHubClient(t, "bot-1")
+	sender := &fakeActivitySender{}
+	clk := &fakeClock{now: time.Date(2026, 12, 11, 17, 0, 0, 0, time.UTC)}
+	act := NewActivityStreamer(ActivityStreamerConfig{
+		Sender:   sender,
+		Interval: 25 * time.Second,
+		Clock:    clk.Now,
+	})
+
+	gate := make(chan struct{})
+	var sawAckSent atomic.Bool
+	inner := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			<-gate
+			// The split must mark the turn as acknowledged so downstream handlers
+			// suppress a duplicate ⏳ notice, even though no chat ack was sent.
+			sawAckSent.Store(AsyncAckWasSent(ctx))
+			return nil
+		},
+	}
+
+	disp := NewAsyncDispatcher(inner, AsyncReceptionConfig{
+		Enabled:       true,
+		AckDelay:      20 * time.Millisecond,
+		SilentAck:     true,
+		AutoSplitTask: true,
+		Hub:           hc,
+		Activity:      act,
+	})
+	if err := disp.HandleMessages(context.Background(), []hub.Message{{
+		ID:       80,
+		FromID:   "human-1",
+		FromRole: "human",
+		FromKind: "human",
+		RoomID:   "direct:bot-1",
+		Text:     "장기 리팩터링 작업을 백그라운드로 진행해줘",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for len(broker.splitSnapshot()) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for silent auto-split")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// Surface the split phase through the streamer before the turn completes.
+	clk.Advance(10 * time.Second)
+	act.tick(context.Background())
+	close(gate)
+	disp.Wait()
+
+	splits := broker.splitSnapshot()
+	if len(splits) != 1 {
+		t.Fatalf("expected 1 split under SilentAck+AutoSplitTask, got %d: %+v", len(splits), splits)
+	}
+	if sent := broker.sentSnapshot(); len(sent) != 0 {
+		t.Fatalf("SilentAck split must send 0 chat acks, got %+v", sent)
+	}
+	if !sawAckSent.Load() {
+		t.Fatal("silent split must mark AsyncAckWasSent so duplicate ⏳ notices are suppressed")
+	}
+	updates := broker.updateSnapshot()
+	if len(updates) != 1 || updates[0]["status"] != "done" || int64(updates[0]["id"].(float64)) != 55 {
+		t.Fatalf("expected UpdateTask(55, done) on completion, got %+v", updates)
+	}
+	foundTaskPhase := false
+	for _, c := range sender.snapshot() {
+		if c.state == "working" && strings.Contains(c.detail, "업무 #55 처리 중") {
+			foundTaskPhase = true
+		}
+	}
+	if !foundTaskPhase {
+		t.Fatalf("expected ActivityStreamer phase update for 업무 #55, got %+v", sender.snapshot())
+	}
+}
+
+func TestAsyncDispatcherSilentAckAutoSplitFastTurnDoesNothing(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	hc := broker.newHubClient(t, "bot-1")
+
+	inner := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			return nil
+		},
+	}
+
+	disp := NewAsyncDispatcher(inner, AsyncReceptionConfig{
+		Enabled:       true,
+		AckDelay:      200 * time.Millisecond,
+		SilentAck:     true,
+		AutoSplitTask: true,
+		Hub:           hc,
+	})
+	if err := disp.HandleMessages(context.Background(), []hub.Message{{
+		ID:       81,
+		FromID:   "human-1",
+		FromRole: "human",
+		FromKind: "human",
+		RoomID:   "direct:bot-1",
+		Text:     "빠르게 끝나는 장문 요청입니다만 즉시 처리됩니다",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	disp.Wait()
+
+	if splits := broker.splitSnapshot(); len(splits) != 0 {
+		t.Fatalf("fast turn must not split, got %+v", splits)
+	}
+	if sent := broker.sentSnapshot(); len(sent) != 0 {
+		t.Fatalf("fast turn must not ack, got %+v", sent)
+	}
+}
+
+func TestAsyncDispatcherSilentAckAutoSplitFailureStaysSilent(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	broker.splitFailCode = http.StatusInternalServerError
+	hc := broker.newHubClient(t, "bot-1")
+
+	gate := make(chan struct{})
+	var sawAckSent atomic.Bool
+	inner := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			<-gate
+			sawAckSent.Store(AsyncAckWasSent(ctx))
+			return nil
+		},
+	}
+
+	disp := NewAsyncDispatcher(inner, AsyncReceptionConfig{
+		Enabled:       true,
+		AckDelay:      20 * time.Millisecond,
+		SilentAck:     true,
+		AutoSplitTask: true,
+		Hub:           hc,
+	})
+	if err := disp.HandleMessages(context.Background(), []hub.Message{{
+		ID:       82,
+		FromID:   "human-1",
+		FromRole: "human",
+		FromKind: "human",
+		RoomID:   "direct:bot-1",
+		Text:     "분할 엔드포인트가 500으로 실패하는 장문 요청",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for len(broker.splitSnapshot()) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for split attempt")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// Give the failed split time to (not) fall back to a plain ack before finishing.
+	time.Sleep(50 * time.Millisecond)
+	close(gate)
+	disp.Wait()
+
+	if splits := broker.splitSnapshot(); len(splits) != 1 {
+		t.Fatalf("expected 1 split attempt, got %d", len(splits))
+	}
+	if sent := broker.sentSnapshot(); len(sent) != 0 {
+		t.Fatalf("SilentAck split failure must stay silent (0 acks), got %+v", sent)
+	}
+	if sawAckSent.Load() {
+		t.Fatal("SilentAck split failure must not mark AsyncAckWasSent")
+	}
+	if updates := broker.updateSnapshot(); len(updates) != 0 {
+		t.Fatalf("unexpected UpdateTask after failed split: %+v", updates)
+	}
+}
+
+func TestAsyncDispatcherSilentAckAutoSplitSkipsTrivialShortMessages(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	hc := broker.newHubClient(t, "bot-1")
+
+	inner := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			time.Sleep(60 * time.Millisecond)
+			return nil
+		},
+	}
+
+	disp := NewAsyncDispatcher(inner, AsyncReceptionConfig{
+		Enabled:       true,
+		AckDelay:      20 * time.Millisecond,
+		SilentAck:     true,
+		AutoSplitTask: true,
+		Hub:           hc,
+	})
+	if err := disp.HandleMessages(context.Background(), []hub.Message{
+		{ID: 83, FromID: "human-1", FromRole: "human", FromKind: "human", RoomID: "direct:bot-1", Text: "응"},
+		{ID: 84, FromID: "human-1", FromRole: "human", FromKind: "human", RoomID: "direct:bot-2", Text: "잠깐만."},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	disp.Wait()
+
+	if splits := broker.splitSnapshot(); len(splits) != 0 {
+		t.Fatalf("short trivial messages must not split (min %d runes), got %+v", DefaultAsyncSplitMinRunes, splits)
+	}
+	if sent := broker.sentSnapshot(); len(sent) != 0 {
+		t.Fatalf("SilentAck short turns must send 0 acks, got %+v", sent)
 	}
 }
 
