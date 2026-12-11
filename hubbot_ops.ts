@@ -145,6 +145,8 @@ export interface HubBotWatchdogScanResult {
 // Shared decision memory shapes
 // ---------------------------------------------------------------------------
 
+export type HubBotMemoryKind = "rule" | "canon" | "mistake";
+
 export interface SharedMemoryCard {
   id: number;
   title: string;
@@ -155,6 +157,11 @@ export interface SharedMemoryCard {
   active: boolean;
   created_at: number;
   updated_at: number;
+  kind?: HubBotMemoryKind;
+  evidence?: string;
+  verified?: boolean;
+  superseded_by?: number | null;
+  coupled_tags?: string[];
 }
 
 export interface SharedMemoryInput {
@@ -164,6 +171,19 @@ export interface SharedMemoryInput {
   tags?: string[];
   source_bot?: string;
   active?: boolean;
+  kind?: HubBotMemoryKind;
+  evidence?: string;
+  verified?: boolean;
+  coupled_tags?: string[];
+}
+
+/**
+ * Narrow bridge the broker wires to `HubBotSkillsManager` so ops can use the
+ * MISTOLOGY compact preflight without importing the whole skill pack.
+ */
+export interface HubBotOpsSkillsBridge {
+  isSkillEnabled(id: string): boolean;
+  buildMistologyPreflight(queryText: string, limit?: number): string;
 }
 
 // ---------------------------------------------------------------------------
@@ -248,6 +268,11 @@ function parseTagsJson(raw: string | null | undefined): string[] {
   } catch {
     return [];
   }
+}
+
+function parseMemoryKind(raw: unknown): HubBotMemoryKind {
+  const value = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  return value === "canon" || value === "mistake" ? value : "rule";
 }
 
 function parseStepsJson(raw: string | null | undefined): HubBotMissionStep[] {
@@ -404,6 +429,19 @@ export function ensureHubBotOpsSchema(db: Database): void {
       updated_at INTEGER NOT NULL
     )
   `);
+  // Additive MISTOLOGY columns (safe for existing databases).
+  const memoryColumns = new Set(
+    (db.query("PRAGMA table_info(hubbot_memories)").all() as Array<{ name: string }>).map((column) => column.name),
+  );
+  for (const [column, definition] of [
+    ["kind", "TEXT NOT NULL DEFAULT 'rule'"],
+    ["evidence", "TEXT NOT NULL DEFAULT ''"],
+    ["verified", "INTEGER NOT NULL DEFAULT 0"],
+    ["superseded_by", "INTEGER"],
+    ["coupled_tags_json", "TEXT NOT NULL DEFAULT '[]'"],
+  ] as const) {
+    if (!memoryColumns.has(column)) db.run(`ALTER TABLE hubbot_memories ADD COLUMN ${column} ${definition}`);
+  }
   db.run(`
     CREATE TABLE IF NOT EXISTS hubbot_missions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -632,7 +670,14 @@ export class HubBotOps {
 
   // -- shared decision memory -------------------------------------------
 
+  private skillsBridge: HubBotOpsSkillsBridge | null = null;
+
+  setSkillsManager(skills: HubBotOpsSkillsBridge | null): void {
+    this.skillsBridge = skills;
+  }
+
   private rowToMemory(row: Record<string, unknown>): SharedMemoryCard {
+    const supersededBy = Number(row.superseded_by ?? 0);
     return {
       id: Number(row.id),
       title: String(row.title ?? ""),
@@ -643,6 +688,11 @@ export class HubBotOps {
       active: Number(row.active ?? 1) !== 0,
       created_at: Number(row.created_at ?? 0),
       updated_at: Number(row.updated_at ?? 0),
+      kind: parseMemoryKind(row.kind),
+      evidence: String(row.evidence ?? ""),
+      verified: Number(row.verified ?? 0) !== 0,
+      superseded_by: Number.isFinite(supersededBy) && supersededBy > 0 ? supersededBy : null,
+      coupled_tags: parseTagsJson(row.coupled_tags_json as string | null),
     };
   }
 
@@ -665,6 +715,9 @@ export class HubBotOps {
 
   injectIntoText(text: string): string {
     try {
+      if (this.skillsBridge?.isSkillEnabled("mistology")) {
+        return appendSharedMemoriesBlock(text ?? "", this.skillsBridge.buildMistologyPreflight(text ?? ""));
+      }
       return appendSharedMemoriesBlock(text ?? "", this.activeMemoriesBlock());
     } catch {
       return (text ?? "").trim();
@@ -682,11 +735,16 @@ export class HubBotOps {
     const tags = parseStringArray(input.tags);
     const sourceBot = asString(input.source_bot, 120);
     const active = input.active === false ? 0 : 1;
+    const kind = parseMemoryKind(input.kind);
+    const evidence = asString(input.evidence, 2000);
+    const verified = input.verified === true ? 1 : 0;
+    const coupledTags = parseStringArray(input.coupled_tags);
     const now = Date.now();
     this.db.run(
-      `INSERT INTO hubbot_memories (title, rule, scope, tags_json, source_bot, active, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [title, rule, scope, JSON.stringify(tags), sourceBot, active, now, now],
+      `INSERT INTO hubbot_memories
+         (title, rule, scope, tags_json, source_bot, active, created_at, updated_at, kind, evidence, verified, superseded_by, coupled_tags_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+      [title, rule, scope, JSON.stringify(tags), sourceBot, active, now, now, kind, evidence, verified, JSON.stringify(coupledTags)],
     );
     const row = this.db.query("SELECT * FROM hubbot_memories ORDER BY id DESC LIMIT 1").get() as Record<string, unknown>;
     return this.rowToMemory(row);
@@ -711,11 +769,19 @@ export class HubBotOps {
     const tags = "tags" in patch ? parseStringArray(patch.tags) : existing.tags;
     const active = typeof patch.active === "boolean" ? (patch.active ? 1 : 0) : (existing.active ? 1 : 0);
     const sourceBot = "source_bot" in patch ? asString(patch.source_bot, 120) : existing.source_bot;
+    const kind = "kind" in patch ? parseMemoryKind(patch.kind) : (existing.kind ?? "rule");
+    const evidence = "evidence" in patch ? asString(patch.evidence, 2000) : (existing.evidence ?? "");
+    const verified = "verified" in patch ? (patch.verified === true ? 1 : 0) : (existing.verified ? 1 : 0);
+    const coupledTags = "coupled_tags" in patch ? parseStringArray(patch.coupled_tags) : (existing.coupled_tags ?? []);
     const now = Date.now();
     this.db.run(
-      `UPDATE hubbot_memories SET title = ?, rule = ?, scope = ?, tags_json = ?, source_bot = ?, active = ?, updated_at = ?
+      `UPDATE hubbot_memories SET title = ?, rule = ?, scope = ?, tags_json = ?, source_bot = ?, active = ?, updated_at = ?,
+         kind = ?, evidence = ?, verified = ?, coupled_tags_json = ?
        WHERE id = ?`,
-      [title, rule, scope, JSON.stringify(tags), sourceBot, active, now, id],
+      [
+        title, rule, scope, JSON.stringify(tags), sourceBot, active, now,
+        kind, evidence, verified, JSON.stringify(coupledTags), id,
+      ],
     );
     return this.getMemory(id)!;
   }
