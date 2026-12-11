@@ -2,7 +2,7 @@ FROM oven/bun:1-slim
 
 WORKDIR /app
 
-COPY VERSION broker.remote-hub.ts dashboard.html peers_client.py openbot_bridge.py herdr_bridge.py grokbot_bridge.py service_bridge.py cli_bridge.py ./
+COPY VERSION broker.remote-hub.ts hubbot_auth.ts hubbot_engine.ts dashboard.html peers_client.py openbot_bridge.py herdr_bridge.py grokbot_bridge.py service_bridge.py cli_bridge.py ./
 COPY skills/peers/SKILL.md ./skills/peers/SKILL.md
 COPY scripts/install.sh scripts/install.ps1 ./scripts/
 COPY assets/pwa ./assets/pwa
