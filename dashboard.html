@@ -164,6 +164,8 @@ dialog.ob-dialog{width:min(600px,calc(100vw - 24px))}dialog.ob-dialog .ob-foot .
 .popover-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-top:1px solid var(--kt-foot-border);background:var(--kt-foot-bg)}.kt-foot-hint{font-size:10px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.popover-foot button{padding:5px 11px;font-size:11px;flex-shrink:0}
 .host-shell{pointer-events:none;vector-effect:non-scaling-stroke;fill:var(--host-shell-bg);fill-opacity:var(--host-shell-opacity)}.host-shell.offline{fill-opacity:.22}.anchor-dot{pointer-events:none;stroke:var(--anchor-stroke);stroke-width:1.2}
 .peer-node.human .card-shell{stroke:var(--amber);stroke-width:1.8}
+.peer-node.hubbot .card-shell{stroke:var(--teal);stroke-width:1.8}
+.peer-node.hubbot .peer-accent{fill:var(--teal)!important}
 .peer-node.offline{opacity:.40;filter:grayscale(.7);transition:opacity .18s,filter .18s}
 .peer-node.offline:hover,.peer-node.offline.selected{opacity:.85;filter:grayscale(.15)}
 .peer-node .status-dot.online{filter:drop-shadow(0 0 4px var(--live-dot))}
@@ -4808,6 +4810,19 @@ const isHost = peer => peer.kind === 'openbot-host';
 const isAgent = peer => peer.kind === 'openbot';
 const isService = peer => peer && (peer.kind === 'service' || !!peer.service_config);
 const isHuman = peer => peer && text(peer.role).toLowerCase() === 'human';
+// The built-in HubBot is never a broker peer: keep it out of peers()/filtered()/botPeers()
+// so counters, the peer list editor, and message-target selects stay untouched.
+const isHubBot = peer => Boolean(peer && (peer.id === 'hubbot' || peer.kind === 'hubbot'));
+function peerOrHubBotById(id) {
+ const key = text(id);
+ const peer = peers().find(candidate => candidate.id === key);
+ if (peer) return peer;
+ if (key === 'hubbot') {
+  const hb = typeof hubBotSnapshot === 'function' ? hubBotSnapshot() : null;
+  return hb ? hubBotPeer(hb) : null;
+ }
+ return null;
+}
 function hermesLegacyPluginUpdateCommand() {
  const origin = text(typeof location !== 'undefined' && location.origin ? location.origin : 'http://127.0.0.1:7899');
  const rawBase = 'https://raw.githubusercontent.com/insightflo/peers-bridge/main';
@@ -9399,6 +9414,17 @@ let peerColors = loadColors();
 const FLOW_LIFETIME = 12000, BUBBLE_LIFETIME = 60000, BUBBLE_FADE = 15000;
 const peers = () => displayed ? displayed.peers : [];
 function filtered() { return orderedPeers().filter(peer => filter === 'all' || (filter === 'online' && online(peer)) || (filter === 'offline' && !online(peer)) || (filter === 'managed' && managed(peer))); }
+// Dedicated Topology-only composer. `peers()` never grows a synthetic HubBot entry: the
+// managed built-in node exists solely inside the live topology canvas.
+function topologyPeers() {
+ const visible = filtered();
+ if (filter === 'offline') return visible;
+ const hb = typeof hubBotSnapshot === 'function' ? hubBotSnapshot() : null;
+ if (!hb) return visible;
+ if (visible.some(peer => isHubBot(peer))) return visible;
+ const topologyHubBotPeer = { ...hubBotPeer(hb), managed: true };
+ return topologyHubBotPeer ? [...visible, topologyHubBotPeer] : visible;
+}
 function normalize(data) {
  if (!data || typeof data !== 'object' || !Array.isArray(data.peers)) throw new Error('Invalid broker snapshot');
  const normalizedApprovals = Array.isArray(data.approvals) ? data.approvals : [];
@@ -10736,7 +10762,18 @@ function hostAgentActivity(agent, childPeer) {
  return {state:'idle',label:'',detail:'',since:0};
 }
 function peerActivity(peer) {
- if (!peer || !online(peer) || isHuman(peer)) return {state:'idle',label:'',detail:'',since:0};
+ if (!peer || isHuman(peer)) return {state:'idle',label:'',detail:'',since:0};
+ // HubBot is a built-in node, not a broker peer: read its dedicated snapshot instead of
+ // relying on peer status fields (works even on older hubs without activity_updated_at).
+ if (isHubBot(peer)) {
+  const hb = typeof hubBotSnapshot === 'function' ? hubBotSnapshot() : null;
+  if (!hb || hb.online === false) return {state:'idle',label:'',detail:'',since:0};
+  const raw = hb.activity_updated_at;
+  const since = (typeof raw === 'number' && raw > 0) ? raw : (Date.parse(raw) || 0);
+  if (hb.activity === 'working') return {state:'working',label:t('작업중','Working'),detail:text(hb.activity_detail) || t('작업중','Working'),since,explicit:true};
+  return {state:'idle',label:'',detail:'',since:0};
+ }
+ if (!online(peer) || isHuman(peer)) return {state:'idle',label:'',detail:'',since:0};
  if (isHost(peer)) {
   const kids = hostChildren(peer.id), childByAgent = new Map(kids.map(c => [text(c.agent_id),c]));
   const activeWorking = [], activeWaiting = [];
@@ -10906,6 +10943,9 @@ function updateWorkingLight() {
    if (bot.host_id && bot.agent_id) seenAgentKeys.add(bot.host_id + ':' + bot.agent_id);
   }
  }
+ // Built-in HubBot works without polluting botPeers(): it lights the same status LED.
+ const hbLight = typeof hubBotSnapshot === 'function' ? hubBotSnapshot() : null;
+ if (hbLight && hbLight.activity === 'working') activeLabels.push(text(hbLight.display_name) || t('허브봇','HubBot'));
  for (const host of hosts().filter(online)) {
   for (const agent of Array.isArray(host.agents) ? host.agents : []) {
    const key = host.id + ':' + text(agent && agent.id);
@@ -11166,14 +11206,15 @@ function drawHostShells(layer,visible) {
  }
 }
 function renderTopology() {
- const root = $('topology'), visible = filtered(), count = visible.length;
+ const visible = topologyPeers(), count = visible.length;
+ const root = $('topology');
  const transientSignals = signalLayer ? [...signalLayer.querySelectorAll('.transient-signal')] : [];
  const clusterInfo = visibleClusterInfo(visible), clusterCount = clusterInfo.clusters.size, totalSlots = Math.max(1,count + .8 * clusterCount);
  // Elliptical orbit matches the landscape canvas; camera fits tightly to actual node bounds instead of reserving phantom bubble margin.
  const radius = Math.max(230, totalSlots * 166 / (2*Math.PI)), rx = Math.round(radius * 1.18), ry = Math.round(radius * .84);
  const size = Math.max(rx, ry) * 2 + 640, center = size / 2;
  topologySize = size; topologyRadius = radius;
- if (displayed) pruneLayout(new Set(peers().map(peer => peer.id)));
+ if (displayed) pruneLayout(new Set(topologyPeers().map((p) => p.id)));
  root.replaceChildren(); paths = new Map(); autoPositions = new Map(); wireNodes = new Map(); signalNodes = new Map();
  const staticDefs = svg('defs'), cardClip = svg('clipPath',{id:'peerCardClip'});
  cardClip.append(svg('rect',{x:-82.3,y:-34.3,width:164.6,height:68.6,rx:10.3}));
@@ -11192,19 +11233,24 @@ function renderTopology() {
   autoPositions.set(peer.id,{x:autoX,y:autoY});
   const position = positionWithLayout(autoX,autoY,layout[peer.id],center,Math.max(ry * .55,165)), x = position.x, y = position.y;
   const d = wirePath(x,y,center);
-  paths.set(peer.id,{x,y,d,center}); const isActive = active.has(peer.id);
+  paths.set(peer.id,{x,y,d,center});
+  // Explicit registration keeps HubBot addressed by the same live `paths` map that
+  // topology_edges, drawPairLinks(), drawFlows() and layoutBubbles() resolve against.
+  if (isHubBot(peer)) paths.set('hubbot',{x,y,d,center});
+  const isActive = active.has(peer.id);
   const label = peerLabel(peer), alias = text(peer.alias || peer.id), host = isAgent(peer) ? peers().find(p => p.id === peer.host_id) : null;
-  const isLive = online(peer), statusText = isLive ? 'online' : 'offline', color = paintColor(peer);
+  const isLive = online(peer), statusText = isLive ? 'online' : 'offline', color = isHubBot(peer) ? 'var(--teal)' : paintColor(peer);
   if (!isHost(peer)) {
    const wireStyle = isLive ? 'fill:none;stroke:' + color + ';stroke-opacity:.75' : 'fill:none;stroke:var(--muted);stroke-opacity:.32';
    const wire = addInteractivePath(wires,{d,class:'wire' + (!isLive ? ' offline' : '') + (isActive ? ' traffic' : ''),'data-peer':peer.id,style:wireStyle},label + ' ↔ Broker Hub · ' + statusText);
    wireNodes.set(peer.id,wire);
    if (isActive) { const signal = svg('path',{d,class:'signal' + (motion === 'pulse' ? ' pulse' : '')}); signalNodes.set(peer.id,signal); flow.append(signal); }
   }
-  const sub = isAgent(peer) ? text(host ? host.alias || host.id : peer.host_id || 'unknown') : (isHost(peer) ? 'host · ' + agentCount(peer) + ' agents' : (isService(peer) && peer.service_config ? (text(peer.service_config.provider || peer.service_config.adapter) + (peer.service_config.adapter === 'api' && peer.service_config.model ? ' · ' + text(peer.service_config.model) : (peer.service_config.adapter === 'web' ? ' · ' + (peer.service_config.cloud_connected ? t('자체 연결됨','direct') : t('자체 연결','direct setup')) : ''))) : text(peer.role || 'peer')));
+  const sub = isHubBot(peer) ? ('HubBot · ' + hubBotModeLabel(hubBotSnapshot())) : (isAgent(peer) ? text(host ? host.alias || host.id : peer.host_id || 'unknown') : (isHost(peer) ? 'host · ' + agentCount(peer) + ' agents' : (isService(peer) && peer.service_config ? (text(peer.service_config.provider || peer.service_config.adapter) + (peer.service_config.adapter === 'api' && peer.service_config.model ? ' · ' + text(peer.service_config.model) : (peer.service_config.adapter === 'web' ? ' · ' + (peer.service_config.cloud_connected ? t('자체 연결됨','direct') : t('자체 연결','direct setup')) : ''))) : text(peer.role || 'peer'))));
   const act = peerActivity(peer), isWorking = act.state === 'working', isWaiting = act.state === 'waiting', isBusy = isWorking || isWaiting;
-  const openNodeChat = () => { if (isHuman(peer)) openMessengerRoom(activeRoomId === 'history' ? 'all' : (activeRoomId || 'all')); else if (!isHost(peer)) openMessengerRoom('direct:' + peer.id); else { const rep = hostChildren(peer.id)[0]; openMessengerRoom(rep ? 'direct:' + rep.id : 'all'); } };
+  const openNodeChat = () => { if (isHubBot(peer)) openMessengerRoom('direct:hubbot'); else if (isHuman(peer)) openMessengerRoom(activeRoomId === 'history' ? 'all' : (activeRoomId || 'all')); else if (!isHost(peer)) openMessengerRoom('direct:' + peer.id); else { const rep = hostChildren(peer.id)[0]; openMessengerRoom(rep ? 'direct:' + rep.id : 'all'); } };
   const activateNode = event => {
+   if (isHubBot(peer)) { openMessengerRoom('direct:hubbot'); return; }
    if (isHost(peer)) {
     const rect = group.getBoundingClientRect();
     const cx = event && Number.isFinite(event.clientX) && event.clientX > 0 ? event.clientX : rect.left + rect.width / 2;
@@ -11216,7 +11262,7 @@ function renderTopology() {
    if (isHuman(peer) || inspectorCollapsed) openNodeChat();
    else selectPeer(peer.id);
   };
-  const group = svg('g',{class:'peer-node' + (isHuman(peer) ? ' human' : '') + (!isLive ? ' offline' : '') + (isWorking ? ' working' : '') + (isWaiting ? ' waiting' : '') + (peer.id === selected ? ' selected topo-highlighted' : ''),transform:'translate('+x+' '+y+')',role:'button',tabindex:'0','aria-label':(isHost(peer) ? 'Agents on ' : (isHuman(peer) || inspectorCollapsed ? 'Chat with ' : 'Inspect ')) + label + ' (' + (isBusy ? act.label : statusText) + ')','data-peer':peer.id,'data-act-state':act.state});
+  const group = svg('g',{class:'peer-node' + (isHuman(peer) ? ' human' : '') + (isHubBot(peer) ? ' hubbot' : '') + (!isLive ? ' offline' : '') + (isWorking ? ' working' : '') + (isWaiting ? ' waiting' : '') + (peer.id === selected ? ' selected topo-highlighted' : ''),transform:'translate('+x+' '+y+')',role:'button',tabindex:'0','aria-label':(isHost(peer) ? 'Agents on ' : (isHubBot(peer) || isHuman(peer) || inspectorCollapsed ? 'Chat with ' : 'Inspect ')) + label + ' (' + (isBusy ? act.label : statusText) + ')','data-peer':peer.id,'data-act-state':act.state});
   const tip = (isAgent(peer) ? label + ' · ' + alias + ' · ' + text(peer.id) : label + ' · ' + text(peer.id)) + ' · ' + (isBusy ? act.label + (act.detail ? ' (' + act.detail + ')' : '') : statusText);
   const parts = [svg('title',{},tip),svg('rect',{x:-83,y:-35,width:166,height:70,rx:11,class:'card-shell'}),svg('rect',{x:-83,y:-35,width:5,height:70,'clip-path':'url(#peerCardClip)',class:'peer-accent',style:'fill:' + (isHuman(peer) ? 'var(--amber)' : color) + (isHost(peer) ? ';fill-opacity:.7' : '')})];
   const nodeAv = resolveBotAvatar(peer);
@@ -11226,12 +11272,12 @@ function renderTopology() {
    if (isBusy) parts.push(svg('circle',{cx:-42,cy:13.5,r:4,class:'status-ping ' + act.state}));
    parts.push(svg('circle',{cx:-42,cy:13.5,r:4,class:'status-dot ' + (isLive ? 'online' : 'offline'),style:isWaiting ? 'fill:var(--amber)' : (isWorking ? 'fill:var(--cyan)' : '')}),svg('text',{x:-34,y:-10,class:'title',style:'fill:' + color + (isHost(peer) ? ';fill-opacity:.9' : '')},clipText(label,14)),svg('text',{x:-34,y:7,class:'sub','data-act-sub':'1'},clipText(isBusy ? (act.detail + (act.since ? ' · ' + formatElapsed(act.since) : '')) : sub,16)));
    if (isHost(peer)) parts.push(svg('text',{x:-34,y:23,class:'sub'},clipText(isBusy ? t('에이전트 보기','click agents') : t('클릭해 에이전트 보기','click for agents'),isBusy ? 10 : 12)));
-   else parts.push(svg('text',{x:-34,y:23,class:'sub'},clipText(isAgent(peer) ? alias : peer.id,isBusy ? 10 : 12)));
+   else parts.push(svg('text',{x:-34,y:23,class:'sub'},clipText(isHubBot(peer) ? sub : (isAgent(peer) ? alias : peer.id),isBusy ? 10 : 12)));
   } else {
    if (isBusy) parts.push(svg('circle',{cx:-64,cy:-12,r:4,class:'status-ping ' + act.state}));
    parts.push(svg('circle',{cx:-64,cy:-12,r:4,class:'status-dot ' + (isLive ? 'online' : 'offline'),style:isWaiting ? 'fill:var(--amber)' : (isWorking ? 'fill:var(--cyan)' : '')}),svg('text',{x:-52,y:-8,class:'title',style:'fill:' + (isHuman(peer) ? 'var(--amber)' : color) + (isHost(peer) ? ';fill-opacity:.9' : '')},clipText(isHuman(peer) ? '★ ' + label : label,16)),svg('text',{x:-64,y:10,class:'sub','data-act-sub':'1'},clipText(isHuman(peer) ? (alias + ' · operator') : (isBusy ? (act.detail + (act.since ? ' · ' + formatElapsed(act.since) : '')) : sub),20)));
    if (isHost(peer)) parts.push(svg('text',{x:-64,y:25,class:'sub'},clipText(isBusy ? t('에이전트 보기','click agents') : t('클릭해 에이전트 보기','click for agents'),isBusy ? 12 : 16)));
-   else parts.push(svg('text',{x:-64,y:25,class:'sub'},clipText(isHuman(peer) ? t('클릭해 대화','click to chat') : (isAgent(peer) ? alias : peer.id),isBusy ? 12 : 15)));
+   else parts.push(svg('text',{x:-64,y:25,class:'sub'},clipText(isHubBot(peer) ? sub : (isHuman(peer) ? t('클릭해 대화','click to chat') : (isAgent(peer) ? alias : peer.id)),isBusy ? 12 : 15)));
   }
   const pillClass = isBusy ? act.state : (isLive ? 'online' : 'offline');
   const pillText = isHuman(peer) ? t('나','ME') : (isBusy ? act.label : (isLive ? 'ON' : 'OFF'));
@@ -15588,7 +15634,7 @@ function activeWorkForRoom(cfg) {
  const allPeers = peers(), byId = new Map(allPeers.map(p => [p.id, p]));
  const items = [], seenHostAgents = new Set(), hostIds = new Set(), memberAgentKeys = new Set();
  for (const memberId of cfg.members) {
-  const peer = byId.get(memberId);
+  const peer = byId.get(memberId) || (text(memberId) === 'hubbot' ? peerOrHubBotById(memberId) : null);
   if (!peer || !online(peer) || isHuman(peer) || isMuted(peer)) continue;
   const hid = text(peer.host_id).trim();
   const aid = text(peer.agent_id).trim();
@@ -15659,7 +15705,7 @@ function workingBotsForRoom(cfg, raw) {
  const allPeers = peers(), byId = new Map(allPeers.map(p => [p.id, p]));
  const out = [], seen = new Set();
  for (const memberId of cfg.members) {
-  const p = byId.get(memberId);
+  const p = byId.get(memberId) || (text(memberId) === 'hubbot' ? peerOrHubBotById(memberId) : null);
   if (!p || !online(p) || isHuman(p) || isMuted(p)) continue;
   const act = peerActivity(p);
   if (act.state === 'working' || act.state === 'waiting') {
@@ -16189,7 +16235,7 @@ function roomTypingPeers(cfg, raw) {
  const now = Date.now(), allPeers = peers(), msgs = Array.isArray(raw) ? raw : [];
  const out = [];
  for (const memberId of cfg.members) {
-  const bot = allPeers.find(p => p.id === memberId);
+  const bot = allPeers.find(p => p.id === memberId) || (text(memberId) === 'hubbot' ? (typeof peerOrHubBotById === 'function' ? peerOrHubBotById(memberId) : null) : null);
   if (!bot || !online(bot) || isHuman(bot) || isMuted(bot)) continue;
   let lastMeMs = 0, lastMeDelivered = false, lastBotMs = 0;
   for (const m of msgs) {
@@ -16230,6 +16276,17 @@ function roomTypingPeers(cfg, raw) {
    since = lastMeMs;
   }
   if (phase) out.push({bot,id:bot.id,name:peerLabel(bot),phase,label,since});
+ }
+ // Built-in HubBot emits the exact canonical typing entry shape every consumer reads
+ // (syncTypingHost, makeTypingSidebarEl, workingBotsForRoom). Older hubs without
+ // activity_updated_at fall back to "now" so the elapsed timer still starts cleanly.
+ const hbTyping = typeof hubBotSnapshot === 'function' ? hubBotSnapshot() : null;
+ const hubRoom = text(cfg.id) === 'direct:hubbot' || (Array.isArray(cfg.members) && cfg.members.some(id => text(id) === 'hubbot'));
+ if (hubRoom && hbTyping && hbTyping.activity === 'working') {
+  const hbPeer = hubBotPeer(hbTyping);
+  const hbStamp = hbTyping.activity_updated_at;
+  const since = (typeof hbStamp === 'number' && hbStamp > 0) ? hbStamp : Date.now();
+  out.push({ bot: hbPeer, id: 'hubbot', name: hbPeer.display_name || '허브봇', phase: 'working', label: hbTyping.activity_detail || t('입력 중…', 'Typing…'), since });
  }
  return out;
 }
@@ -16611,6 +16668,8 @@ function renderMessengerSidebar() {
   const hbPeer = hubBotPeer(hbSidebar);
   const last = hbSidebar.last_message && typeof hbSidebar.last_message === 'object' ? hbSidebar.last_message : null;
   const working = hbSidebar.activity === 'working';
+  const hbCfg = {id:HUBBOT_ROOM_ID,type:'direct',name:hbSidebar.display_name,members:['hubbot'],sendTargets:['hubbot']};
+  const hbTypingList = roomTypingPeers(hbCfg, roomRawMessages(hbCfg, roomIdx));
   const hbSub = last && text(last.text).trim()
    ? clipText(last.text, 26)
    : (working && text(hbSidebar.activity_detail).trim()
@@ -16621,7 +16680,7 @@ function renderMessengerSidebar() {
    avKind: '', avLabel: '', avColor: '', isOnline: true, filterOnline: true, unreadCnt: 0, subtitle: hbSub,
    lastTime: last ? (localHourMinute(last.created_at) || relative(last.created_at)) : '',
    lastTs: last ? (Date.parse(last.created_at) || 0) : 0,
-   activityState: working ? 'working' : '', typingList: null, notifyMuted: false, bot: hbPeer,
+   activityState: working ? 'working' : '', typingList: hbTypingList, notifyMuted: false, bot: hbPeer,
    pendingApprovals: 0, unansweredCount: 0, hasDraft: draftStore.has(HUBBOT_ROOM_ID),
    modeBadge: hubBotModeLabel(hbSidebar), liveWorkingDot: working,
    needsYouCount: hubBotNeedsCount(hbSidebar),
@@ -17772,7 +17831,7 @@ function syncTypingHost(log, typingPeers) {
    row.setAttribute('role','status');
    row.setAttribute('aria-live','polite');
    row.dataset.typingPeerId = tp.id;
-   const tpPeer = peers().find(p => p.id === tp.id);
+   const tpPeer = peers().find(p => p.id === tp.id) || (typeof peerOrHubBotById === 'function' ? peerOrHubBotById(tp.id) : null);
    const tpBotAv = tpPeer && !isHuman(tpPeer) ? createBotAvatarEl(tpPeer, 'sm', { state: 'busy' }) : null;
    const av = el('div', 'kt-avatar' + (tpBotAv ? ' has-bot-av' : ''), tpBotAv ? null : peerInitials(tp.name));
    if (tpBotAv) av.append(tpBotAv);
@@ -29221,6 +29280,7 @@ function hubBotPeer(hb) {
   alias: hb.display_name,
   alias_custom: true,
   name: hb.display_name,
+  display_name: hb.display_name,
   kind: 'hubbot',
   role: 'hubbot',
   status: hb.online === false ? 'offline' : 'online',
