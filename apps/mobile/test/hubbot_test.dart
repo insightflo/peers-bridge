@@ -1,0 +1,710 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:peers_bridge_mobile/models/hub_models.dart';
+import 'package:peers_bridge_mobile/screens/chat_room_screen.dart';
+import 'package:peers_bridge_mobile/screens/chats_tab.dart';
+import 'package:peers_bridge_mobile/screens/hubbot_settings_sheet.dart';
+import 'package:peers_bridge_mobile/services/hub_api_client.dart';
+import 'package:peers_bridge_mobile/state/hub_controller.dart';
+import 'package:peers_bridge_mobile/theme/app_theme.dart';
+
+Map<String, dynamic> _hubBotPayload({
+  String mode = 'autonomous',
+  String displayName = '허브봇',
+}) => <String, dynamic>{
+  'id': 'hubbot',
+  'name': 'hubbot',
+  'display_name': displayName,
+  'kind': 'hubbot',
+  'is_builtin': true,
+  'status': 'online',
+  'online': true,
+  'room_id': 'direct:hubbot',
+  'activity': 'idle',
+  'activity_detail': '',
+  'summary': '내 봇·업무·설정을 안내하는 기본 내장 AI',
+  'mode': mode,
+  'provider': 'chatgpt-sub',
+  'auth_type': 'subscription',
+  'model': 'gpt-5.2',
+  'configured': true,
+  'confirm_before_action': true,
+  'auto_welcome': true,
+  'avatar_id': 'spark',
+  'avatar_color': 'teal',
+  'pending_action': null,
+  'last_message': {
+    'id': 7,
+    'from_id': 'hubbot',
+    'text': '안녕하세요! 허브봇입니다.',
+    'created_at': '2026-12-08T01:00:00Z',
+  },
+};
+
+Map<String, dynamic> _configPayload({
+  String provider = 'chatgpt-sub',
+  String mode = 'autonomous',
+}) => <String, dynamic>{
+  'configured': true,
+  'mode': mode,
+  'provider': provider,
+  'auth_type': 'subscription',
+  'model': 'gpt-5.2',
+  'base_url': '',
+  'api_key_set': false,
+  'api_key_hint': '',
+  'confirm_before_action': true,
+  'auto_welcome': true,
+  'system_prompt': '간결하게 안내합니다.',
+  'providers': [
+    {'id': 'chatgpt-sub', 'label': 'ChatGPT 구독', 'auth_type': 'subscription'},
+    {'id': 'claude-sub', 'label': 'Claude 구독', 'auth_type': 'subscription'},
+    {'id': 'grok-sub', 'label': 'Grok 구독', 'auth_type': 'subscription'},
+    {'id': 'oauth-bearer', 'label': 'OAuth 토큰 직접 연결', 'auth_type': 'oauth'},
+    {'id': 'openai', 'label': 'OpenAI', 'auth_type': 'api_key', 'default_model': 'gpt-5.2'},
+    {'id': 'anthropic', 'label': 'Anthropic', 'auth_type': 'api_key'},
+    {'id': 'gemini', 'label': 'Gemini', 'auth_type': 'api_key'},
+    {'id': 'openrouter', 'label': 'OpenRouter', 'auth_type': 'api_key'},
+    {'id': 'ollama', 'label': 'Ollama / Custom', 'auth_type': 'api_key'},
+  ],
+  'cli_status': [
+    {'id': 'claude', 'label': 'Claude Code CLI', 'installed': true, 'authenticated': true},
+    {'id': 'codex', 'label': 'Codex CLI', 'installed': true, 'authenticated': false},
+  ],
+};
+
+class _FakeHub {
+  _FakeHub({this.includeHubBot = true});
+
+  final bool includeHubBot;
+  final List<StreamController<List<int>>> _sse = [];
+  final List<http.Request> requests = [];
+  final List<Map<String, dynamic>> sentBodies = [];
+  final List<Map<String, dynamic>> messages = <Map<String, dynamic>>[];
+  int nextMessageId = 100;
+
+  http.StreamedResponse _json(Object data, [int status = 200]) {
+    return http.StreamedResponse(
+      Stream.value(utf8.encode(jsonEncode(data))),
+      status,
+      headers: const {'content-type': 'application/json; charset=utf-8'},
+    );
+  }
+
+  HubApiClient buildClient(HubProfile profile) {
+    final mock = MockClient.streaming((req, bodyStream) async {
+      final rawBody = await bodyStream.bytesToString();
+      Map<String, dynamic> body = const {};
+      if (rawBody.trim().isNotEmpty) {
+        try {
+          final decoded = jsonDecode(rawBody);
+          if (decoded is Map<String, dynamic>) body = decoded;
+        } catch (_) {}
+      }
+      requests.add(http.Request(req.method, req.url)..body = rawBody);
+      final p = req.url.path;
+
+      if (p == '/api/stream') {
+        final ctrl = StreamController<List<int>>();
+        _sse.add(ctrl);
+        return http.StreamedResponse(
+          ctrl.stream,
+          200,
+          headers: const {'content-type': 'text/event-stream'},
+        );
+      }
+
+      if (p == '/api/snapshot') {
+        return _json({
+          'peers': [
+            {'id': 'me1', 'alias': 'CEO', 'role': 'human', 'status': 'online'},
+          ],
+          'recent_messages': messages,
+          'rooms': const [],
+          'tasks': const [],
+          'task_counts': const {},
+          if (includeHubBot) 'hubbot': _hubBotPayload(),
+        });
+      }
+
+      if (p == '/api/messages' && req.method == 'GET') {
+        final room = req.url.queryParameters['room_id'];
+        final filtered = room == null || room.isEmpty
+            ? messages
+            : messages.where((m) => m['room_id'] == room).toList();
+        return _json({'messages': filtered, 'has_more': false});
+      }
+
+      if (p == '/api/messages' && req.method == 'POST') {
+        sentBodies.add(body);
+        final id = nextMessageId++;
+        messages.add({
+          'id': id,
+          'from_id': body['from_id'] ?? 'me1',
+          'from_alias': 'CEO',
+          'to_id': body['to_id'] ?? 'hubbot',
+          'room_id': body['room_id'] ?? 'direct:hubbot',
+          'text': body['text'] ?? '',
+          'sent_at': '2026-12-08T02:00:00Z',
+          'delivered': true,
+        });
+        return _json({'ok': true, 'id': id});
+      }
+
+      if (p == '/hubbot/welcome' && req.method == 'POST') {
+        messages.add({
+          'id': nextMessageId++,
+          'from_id': 'hubbot',
+          'to_alias': 'hubbot',
+          'from_alias': 'hubbot',
+          'to_id': 'me1',
+          'room_id': 'direct:hubbot',
+          'text':
+              '안녕하세요! 허브봇입니다.\n\n[선택지]\n- 봇 연결 안내\n- 프로젝트 상태 요약',
+          'sent_at': '2026-12-08T01:30:00Z',
+          'delivered': true,
+        });
+        return _json({'ok': true, 'seeded': true});
+      }
+
+      if (p == '/hubbot/config') {
+        if (req.method == 'GET') return _json(_configPayload());
+        if (req.method == 'PUT') {
+          return _json({
+            ..._configPayload(provider: body['provider']?.toString() ?? 'openai'),
+            ...body,
+          });
+        }
+        if (req.method == 'DELETE') {
+          return _json({
+            'configured': false,
+            'mode': 'builtin_stage1',
+            'provider': '',
+            'auth_type': 'none',
+          });
+        }
+      }
+
+      if (p == '/hubbot/test' && req.method == 'POST') {
+        return _json({'ok': true, 'message': '연결 테스트 성공', 'latency_ms': 12});
+      }
+
+      if (p == '/hubbot/auth/start' && req.method == 'POST') {
+        final provider = body['provider']?.toString() ?? 'chatgpt-sub';
+        final paste = provider == 'claude-sub';
+        return _json({
+          'flow_id': 'flow-$provider',
+          'provider': provider,
+          'status': paste ? 'awaiting_code' : 'pending',
+          'method': paste ? 'paste_code' : 'device_code',
+          'verification_url': paste
+              ? 'https://claude.ai/login'
+              : 'https://chatgpt.com/auth/device',
+          'user_code': paste ? '' : 'HUB-4242',
+        });
+      }
+
+      if (p == '/hubbot/auth/status' && req.method == 'GET') {
+        return _json({
+          'flow_id': req.url.queryParameters['flow_id'] ?? 'flow',
+          'provider': 'chatgpt-sub',
+          'status': 'pending',
+          'method': 'device_code',
+        });
+      }
+
+      if (p == '/hubbot/auth/submit-code' && req.method == 'POST') {
+        return _json({
+          'flow_id': body['flow_id'] ?? '',
+          'provider': 'claude-sub',
+          'status': (body['code']?.toString().trim().isNotEmpty ?? false)
+              ? 'authorized'
+              : 'error',
+          'method': 'paste_code',
+        });
+      }
+
+      if (p == '/hubbot/auth/cancel' && req.method == 'POST') {
+        return _json({
+          'flow_id': body['flow_id'] ?? '',
+          'status': 'cancelled',
+        });
+      }
+
+      if (p == '/hubbot/auth/signout' && req.method == 'POST') {
+        return _json({'provider': body['provider'] ?? '', 'status': 'signed_out'});
+      }
+
+      if (p == '/api/version') {
+        return _json({
+          'server_version': kAppVersion,
+          'app_version': kAppVersion,
+          'update_available': false,
+        });
+      }
+      if (p == '/api/voice/config') return _json({'livekit_enabled': false});
+      if (p == '/api/telephony/config') {
+        return _json({'enabled': false});
+      }
+      if (p == '/api/peers') return _json({'peers': const []});
+      if (p == '/health') return _json({'status': 'ok'});
+
+      return _json(const {});
+    });
+
+    return HubApiClient(
+      baseUrl: profile.url,
+      token: profile.token,
+      httpClient: mock,
+    );
+  }
+
+  Future<void> dispose() async {
+    for (final c in _sse) {
+      if (!c.isClosed) await c.close();
+    }
+  }
+}
+
+Future<HubController> _createController(_FakeHub fake) async {
+  SharedPreferences.setMockInitialValues({});
+  final controller = HubController(
+    enableNotifications: false,
+    reconnectDelays: const [Duration(milliseconds: 20)],
+    maxReconnectAttempts: 1,
+    clientFactory: fake.buildClient,
+  );
+  await controller.init();
+  await controller.addAndActivateHub(
+    name: 'HubBot Hub',
+    url: 'https://hub.example.test',
+    token: 'tok',
+  );
+  return controller;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('HubBot models', () {
+    test('HubSnapshot parses snapshot.hubbot cleanly', () {
+      final snapshot = HubSnapshot.fromJson({
+        'peers': const [],
+        'recent_messages': const [],
+        'rooms': const [],
+        'tasks': const [],
+        'task_counts': const {},
+        'hubbot': _hubBotPayload(),
+      });
+      expect(snapshot.hubbot, isNotNull);
+      expect(snapshot.hubbot!.id, 'hubbot');
+      expect(snapshot.hubbot!.label, '허브봇');
+      expect(snapshot.hubbot!.roomId, 'direct:hubbot');
+      expect(snapshot.hubbot!.isAutonomous, isTrue);
+      expect(snapshot.hubbot!.lastMessage?.text, contains('허브봇'));
+    });
+
+    test('older hubs without hubbot yield snapshot.hubbot == null', () {
+      final snapshot = HubSnapshot.fromJson({
+        'peers': const [],
+        'recent_messages': const [],
+        'rooms': const [],
+        'tasks': const [],
+        'task_counts': const {},
+      });
+      expect(snapshot.hubbot, isNull);
+    });
+
+    test('HubBotInfo tolerates missing/garbage fields defensively', () {
+      final info = HubBotInfo.fromJson({
+        'display_name': '  ',
+        'online': 'weird',
+        'pending_action': 'not-a-map',
+        'last_message': 42,
+      });
+      expect(info.label, '허브봇');
+      expect(info.online, isTrue);
+      expect(info.pendingAction, isNull);
+      expect(info.lastMessage, isNull);
+      expect(info.roomId, 'direct:hubbot');
+    });
+
+    test('HubBotConfig parses nested config and auth flow', () {
+      final cfg = HubBotConfig.fromJson({
+        'config': {
+          ..._configPayload(),
+          'auth_flow': {
+            'flow_id': 'f1',
+            'provider': 'claude-sub',
+            'status': 'awaiting_code',
+            'method': 'paste_code',
+            'verification_url': 'https://claude.ai/login',
+          },
+        },
+      });
+      expect(cfg.configured, isTrue);
+      expect(cfg.providers, isNotEmpty);
+      expect(cfg.cliStatus, hasLength(2));
+      expect(cfg.authFlow?.needsCodeInput, isTrue);
+    });
+  });
+
+  group('HubApiClient HubBot endpoints', () {
+    test('fetchHubBotConfig falls back non-/api -> /api only on 404', () async {
+      final calls = <String>[];
+      final mock = MockClient((req) async {
+        calls.add('${req.method} ${req.url.path}');
+        if (req.url.path == '/hubbot/config') {
+          return http.Response('{}', 404, headers: {'content-type': 'application/json'});
+        }
+        if (req.url.path == '/api/hubbot/config') {
+          return http.Response(
+            jsonEncode(_configPayload(provider: 'openai')),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response('{}', 200, headers: {'content-type': 'application/json'});
+      });
+      final client = HubApiClient(
+        baseUrl: 'https://hub.example.test',
+        token: 'tok',
+        httpClient: mock,
+      );
+      final cfg = await client.fetchHubBotConfig();
+      expect(cfg.provider, 'openai');
+      expect(calls, ['GET /hubbot/config', 'GET /api/hubbot/config']);
+    });
+
+    test('401 auth gate NEVER falls back to /api', () async {
+      final calls = <String>[];
+      final mock = MockClient((req) async {
+        calls.add('${req.method} ${req.url.path}');
+        return http.Response(
+          jsonEncode({'message': 'token expired'}),
+          401,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final client = HubApiClient(
+        baseUrl: 'https://hub.example.test',
+        token: 'tok',
+        httpClient: mock,
+      );
+      await expectLater(
+        client.fetchHubBotConfig(),
+        throwsA(
+          isA<HubApiException>()
+              .having((e) => e.statusCode, 'statusCode', 401)
+              .having((e) => e.isAuthGate, 'isAuthGate', isTrue),
+        ),
+      );
+      expect(calls, ['GET /hubbot/config']);
+    });
+
+    test('config save/reset, test, auth flow and welcome endpoints', () async {
+      final calls = <String>[];
+      final bodies = <Map<String, dynamic>>[];
+      final mock = MockClient((req) async {
+        calls.add('${req.method} ${req.url.path}');
+        if (req.method == 'PUT' || req.method == 'POST') {
+          final raw = req.body.trim();
+          if (raw.isNotEmpty) {
+            bodies.add(jsonDecode(raw) as Map<String, dynamic>);
+          }
+        }
+        final p = req.url.path;
+        Object data = const {};
+        if (p == '/hubbot/config' && req.method == 'PUT') {
+          data = _configPayload(provider: 'anthropic');
+        } else if (p == '/hubbot/config' && req.method == 'DELETE') {
+          data = {'configured': false, 'mode': 'builtin_stage1'};
+        } else if (p == '/hubbot/test') {
+          data = {'ok': true, 'message': 'ok', 'latency_ms': 9};
+        } else if (p == '/hubbot/auth/start') {
+          data = {
+            'flow_id': 'f1',
+            'provider': 'chatgpt-sub',
+            'status': 'pending',
+            'method': 'device_code',
+            'verification_url': 'https://chatgpt.com/auth/device',
+            'user_code': 'ABCD-1234',
+          };
+        } else if (p == '/hubbot/auth/status') {
+          data = {'flow_id': 'f1', 'status': 'authorized'};
+        } else if (p == '/hubbot/auth/submit-code') {
+          data = {'flow_id': 'f1', 'status': 'authorized'};
+        } else if (p == '/hubbot/auth/cancel') {
+          data = {'flow_id': 'f1', 'status': 'cancelled'};
+        } else if (p == '/hubbot/auth/signout') {
+          data = {'provider': 'chatgpt-sub', 'status': 'signed_out'};
+        } else if (p == '/hubbot/welcome') {
+          data = {'ok': true, 'seeded': true};
+        }
+        return http.Response(
+          jsonEncode(data),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final client = HubApiClient(
+        baseUrl: 'https://hub.example.test',
+        token: 'tok',
+        httpClient: mock,
+      );
+
+      final saved = await client.saveHubBotConfig({'provider': 'anthropic'});
+      expect(saved.provider, 'anthropic');
+      final reset = await client.resetHubBotConfig();
+      expect(reset.configured, isFalse);
+      final tested = await client.testHubBotConnection();
+      expect(tested.ok, isTrue);
+      expect(tested.latencyMs, 9);
+      final started = await client.startHubBotAuth('chatgpt-sub');
+      expect(started.flowId, 'f1');
+      expect(started.userCode, 'ABCD-1234');
+      final status = await client.fetchHubBotAuthStatus(flowId: 'f1');
+      expect(status.authorized, isTrue);
+      final submitted = await client.submitHubBotAuthCode('f1', '  code-1 ');
+      expect(submitted.authorized, isTrue);
+      final cancelled = await client.cancelHubBotAuth('f1');
+      expect(cancelled.failed, isTrue);
+      final signedOut = await client.signOutHubBotAuth('chatgpt-sub');
+      expect(signedOut.status, 'signed_out');
+      final welcome = await client.triggerHubBotWelcome();
+      expect(welcome['seeded'], isTrue);
+
+      expect(calls, [
+        'PUT /hubbot/config',
+        'DELETE /hubbot/config',
+        'POST /hubbot/test',
+        'POST /hubbot/auth/start',
+        'GET /hubbot/auth/status',
+        'POST /hubbot/auth/submit-code',
+        'POST /hubbot/auth/cancel',
+        'POST /hubbot/auth/signout',
+        'POST /hubbot/welcome',
+      ]);
+      expect(bodies.any((b) => b['provider'] == 'anthropic'), isTrue);
+      expect(bodies.any((b) => b['provider'] == 'chatgpt-sub'), isTrue);
+      expect(
+        bodies.any((b) => b['flow_id'] == 'f1' && b['code'] == 'code-1'),
+        isTrue,
+      );
+    });
+  });
+
+  group('ChatsTab pinned HubBot row', () {
+    testWidgets('renders pinned HubBot with AI 자율 badge above rooms', (
+      tester,
+    ) async {
+      final fake = _FakeHub();
+      final controller = await _createController(fake);
+      addTearDown(() async {
+        controller.dispose();
+        await fake.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildLightTheme(),
+          home: ChatsTab(controller: controller),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.byKey(const ValueKey('chats-hubbot-row')), findsOneWidget);
+      expect(find.byKey(const ValueKey('chats-hubbot-mode-badge')), findsOneWidget);
+      expect(find.text('AI 자율'), findsOneWidget);
+      expect(find.text('허브봇'), findsWidgets);
+
+      final hubbotY = tester
+          .getTopLeft(find.byKey(const ValueKey('chats-hubbot-row')))
+          .dy;
+      final allY = tester
+          .getTopLeft(find.byKey(const ValueKey('chat-room-row-all')))
+          .dy;
+      expect(hubbotY, lessThan(allY));
+    });
+
+    testWidgets('older hub without hubbot hides the pinned row gracefully', (
+      tester,
+    ) async {
+      final fake = _FakeHub(includeHubBot: false);
+      final controller = await _createController(fake);
+      addTearDown(() async {
+        controller.dispose();
+        await fake.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildLightTheme(),
+          home: ChatsTab(controller: controller),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(controller.hasHubBot, isFalse);
+      expect(find.byKey(const ValueKey('chats-hubbot-row')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('ChatRoomScreen direct:hubbot', () {
+    testWidgets('seeds welcome, shows choices and sends reply to hubbot', (
+      tester,
+    ) async {
+      final fake = _FakeHub();
+      final controller = await _createController(fake);
+      addTearDown(() async {
+        controller.dispose();
+        await fake.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildLightTheme(),
+          home: ChatRoomScreen(controller: controller, roomId: 'direct:hubbot'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('허브봇'), findsWidgets);
+      expect(find.byKey(const ValueKey('chat-hubbot-settings-btn')), findsOneWidget);
+      expect(
+        fake.requests.where((r) => r.url.path == '/hubbot/welcome'),
+        hasLength(1),
+      );
+      expect(find.text('봇 연결 안내'), findsOneWidget);
+
+      await tester.tap(find.text('봇 연결 안내'));
+      await tester.pumpAndSettle();
+
+      expect(fake.sentBodies, isNotEmpty);
+      final sent = fake.sentBodies.last;
+      expect(sent['to_id'], 'hubbot');
+      expect(sent['room_id'], 'direct:hubbot');
+      expect(sent['text'], '봇 연결 안내');
+    });
+  });
+
+  group('HubBotSettingsSheet', () {
+    testWidgets('switches tabs, handles device/paste code UI, and 0 overflow '
+        'at 360x640 @ 1.3x', (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final fake = _FakeHub();
+      final controller = await _createController(fake);
+      addTearDown(() async {
+        controller.dispose();
+        await fake.dispose();
+      });
+
+      Future<void> pumpSheet() async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildLightTheme(),
+            home: MediaQuery(
+              data: const MediaQueryData(
+                size: Size(360, 640),
+                textScaler: TextScaler.linear(1.3),
+              ),
+              child: Scaffold(
+                body: HubBotSettingsSheet(controller: controller),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+
+      await pumpSheet();
+
+      expect(find.byKey(const ValueKey('hubbot-settings-sheet')), findsOneWidget);
+      expect(find.byKey(const ValueKey('hubbot-pane-subscription')), findsOneWidget);
+      expect(find.byKey(const ValueKey('hubbot-cli-status-claude')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Device-code flow renders clickable URL + user code.
+      await tester.tap(
+        find.byKey(const ValueKey('hubbot-auth-provider-chatgpt-sub')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byKey(const ValueKey('hubbot-auth-url')), findsOneWidget);
+      expect(find.byKey(const ValueKey('hubbot-auth-user-code')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Cancel cancels the polling timer cleanly.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('hubbot-cancel-auth-btn')),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('hubbot-cancel-auth-btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+
+      // Paste-code flow for Claude.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('hubbot-auth-provider-claude-sub')),
+      );
+      await tester.pump();
+      await tester.tap(
+        find.byKey(const ValueKey('hubbot-auth-provider-claude-sub')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byKey(const ValueKey('hubbot-auth-code-field')), findsOneWidget);
+      expect(find.byKey(const ValueKey('hubbot-submit-code-btn')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('hubbot-auth-code-field')),
+        'CODE-123',
+      );
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('hubbot-submit-code-btn')),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('hubbot-submit-code-btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byKey(const ValueKey('hubbot-feedback')), findsOneWidget);
+
+      // API 키 tab.
+      await tester.tap(find.text('API 키').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byKey(const ValueKey('hubbot-pane-api-key')), findsOneWidget);
+      expect(find.byKey(const ValueKey('hubbot-api-provider-dropdown')), findsOneWidget);
+      expect(find.byKey(const ValueKey('hubbot-api-key-field')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // 운영 옵션 tab.
+      await tester.tap(find.text('운영 옵션').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byKey(const ValueKey('hubbot-pane-options')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('hubbot-confirm-before-action-switch')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('hubbot-auto-welcome-switch')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+}

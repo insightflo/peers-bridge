@@ -11,6 +11,7 @@ import '../state/hub_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/hub_auth_sheet.dart';
 import '../widgets/post_auth_connect_dialog.dart';
+import 'chat_room_screen.dart';
 
 /// Result of live inline URL validation on [OnboardingScreen].
 class OnboardingUrlValidation {
@@ -810,6 +811,65 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
       children: [
+        if (widget.controller.isDemoMode ||
+            widget.controller.activeHub != null) ...[
+          Container(
+            key: const ValueKey('onboarding-hubbot-cta-card'),
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+            decoration: BoxDecoration(
+              color: accentFg.withValues(alpha: isDark ? 0.12 : 0.08),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: accentFg.withValues(alpha: 0.34)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  s.t('허브봇과 시작하기', 'Start with HubBot'),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  s.t(
+                    '허브에 연결된 기본 내장 AI가 봇 연결·업무·설정을 바로 안내합니다.',
+                    'The built-in AI helps with bots, tasks and settings right away.',
+                  ),
+                  style: TextStyle(
+                    fontSize: 11.8,
+                    height: 1.35,
+                    color: cs.onSurface.withValues(alpha: 0.72),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  key: const ValueKey('onboarding-hubbot-start-btn'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                  ),
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ChatRoomScreen(
+                          controller: widget.controller,
+                          roomId: 'direct:hubbot',
+                        ),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.smart_toy_outlined, size: 18),
+                  label: Text(s.t('허브봇과 시작하기', 'Start with HubBot')),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
         Text(
           s.t('내 AI 봇 허브에 연결하세요', 'Connect to your AI Bot Hub'),
           style: Theme.of(

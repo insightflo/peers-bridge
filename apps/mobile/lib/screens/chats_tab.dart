@@ -63,6 +63,10 @@ class _BotPairHeaderEntry extends _ChatListEntry {
   final int count;
 }
 
+class _HubBotEntry extends _ChatListEntry {
+  const _HubBotEntry();
+}
+
 class _BotPairEntry extends _ChatListEntry {
   const _BotPairEntry(this.pair);
   final BotPairRoom pair;
@@ -869,6 +873,12 @@ class _ChatsTabState extends State<ChatsTab> {
     final entries = <_ChatListEntry>[
       if (controller.outboxItems.isNotEmpty) const _OutboxBannerEntry(),
       if (showPendingApprovalBanner) const _ApprovalBannerEntry(),
+      if (controller.hasHubBot &&
+          activeFolder == null &&
+          (_filter == 'all' ||
+              _filter == 'needs_you' ||
+              _filter == 'online'))
+        const _HubBotEntry(),
       for (final id in pinnedRooms) _RoomEntry(id),
       if (userPinnedRooms.isNotEmpty) ...[
         _SectionHeaderEntry(
@@ -1184,8 +1194,10 @@ class _ChatsTabState extends State<ChatsTab> {
                             : null;
                         if (cur is _OutboxBannerEntry ||
                             cur is _ApprovalBannerEntry ||
+                            cur is _HubBotEntry ||
                             cur is _SectionHeaderEntry ||
                             cur is _BotPairHeaderEntry ||
+                            next is _HubBotEntry ||
                             next is _SectionHeaderEntry ||
                             next is _BotPairHeaderEntry) {
                           return const SizedBox.shrink();
@@ -1455,6 +1467,14 @@ class _ChatsTabState extends State<ChatsTab> {
                                   ),
                                 ],
                               ),
+                            );
+                          case _HubBotEntry():
+                            return _buildHubBotRow(
+                              context,
+                              cs,
+                              s,
+                              isDark,
+                              mutedAlpha,
                             );
                           case _BotPairEntry(:final pair):
                             return _buildBotPairRow(
@@ -1757,6 +1777,177 @@ class _ChatsTabState extends State<ChatsTab> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildHubBotRow(
+    BuildContext context,
+    ColorScheme cs,
+    AppStrings s,
+    bool isDark,
+    double mutedAlpha,
+  ) {
+    final hubbot = controller.hubbot;
+    if (hubbot == null) return const SizedBox.shrink();
+    final accent = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final badgeLabel = hubbot.isAutonomous
+        ? s.t('AI 자율', 'AI Autonomous')
+        : s.t('기본 모드', 'Built-in');
+    final preview = (hubbot.lastMessage?.text.trim().isNotEmpty ?? false)
+        ? hubbot.lastMessage!.text.trim()
+        : (hubbot.summary.trim().isNotEmpty
+              ? hubbot.summary.trim()
+              : s.t(
+                  '내 봇·업무·설정을 안내하는 기본 내장 AI',
+                  'Built-in AI guide for bots, tasks & settings',
+                ));
+    return Semantics(
+      button: true,
+      label: s.t(
+        '허브봇, $badgeLabel, $preview',
+        'HubBot, $badgeLabel, $preview',
+      ),
+      child: InkWell(
+        key: const ValueKey('chats-hubbot-row'),
+        onTap: () {
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => ChatRoomScreen(
+                controller: controller,
+                roomId: hubbot.roomId.trim().isNotEmpty
+                    ? hubbot.roomId.trim()
+                    : 'direct:hubbot',
+              ),
+            ),
+          );
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: isDark ? 0.10 : 0.07),
+            border: Border(
+              bottom: BorderSide(
+                color: isDark
+                    ? AppColors.darkBorderSubtle
+                    : const Color(0xFFE2EAE8),
+                width: 0.6,
+              ),
+            ),
+          ),
+          child: Row(
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  BotAvatarWidget(
+                    key: const ValueKey('chats-hubbot-avatar'),
+                    characterOverride: hubbot.avatarId.trim().isNotEmpty
+                        ? hubbot.avatarId.trim()
+                        : 'spark',
+                    colorOverride: hubbot.avatarColor.trim().isNotEmpty
+                        ? hubbot.avatarColor.trim()
+                        : 'teal',
+                    size: 50,
+                    isOffline: !hubbot.online,
+                    slimeState: resolveBotSlimeState(
+                      status: hubbot.online ? hubbot.status : 'offline',
+                      activity: hubbot.activity,
+                      isBusy: hubbot.isWorking,
+                    ),
+                    semanticLabel: s.t('허브봇 아바타', 'HubBot avatar'),
+                    animate: false,
+                  ),
+                  Positioned(
+                    right: -2,
+                    bottom: -2,
+                    child: Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: hubbot.isWorking
+                            ? AppColors.cyan
+                            : (hubbot.online
+                                  ? AppColors.emerald
+                                  : (isDark
+                                        ? AppColors.darkChrome
+                                        : Colors.white)),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isDark ? AppColors.darkChrome : Colors.white,
+                          width: 2.4,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            s.t('허브봇', 'HubBot'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          key: const ValueKey('chats-hubbot-mode-badge'),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            badgeLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: accent,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      preview,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.3,
+                        color: cs.onSurface.withValues(alpha: mutedAlpha),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: cs.onSurface.withValues(alpha: mutedAlpha),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

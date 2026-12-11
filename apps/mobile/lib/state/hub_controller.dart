@@ -336,6 +336,25 @@ class HubController extends ChangeNotifier {
   TelephonyConfig _telephonyConfig = const TelephonyConfig.empty();
   TelephonyConfig get telephonyConfig => _telephonyConfig;
 
+  // ---- Built-in HubBot ----
+  HubBotInfo? _hubbot;
+
+  /// Built-in HubBot descriptor from the hub snapshot.
+  ///
+  /// `null` on older hubs that do not send `snapshot.hubbot`; every HubBot UI
+  /// surface hides itself in that case.
+  HubBotInfo? get hubbot => _hubbot;
+
+  bool get hasHubBot => _hubbot != null;
+
+  HubBotConfig _hubBotConfig = const HubBotConfig.empty();
+  HubBotConfig get hubBotConfig => _hubBotConfig;
+
+  HubBotAuthFlow? _hubBotAuthFlow;
+  HubBotAuthFlow? get hubBotAuthFlow => _hubBotAuthFlow;
+
+  bool _hubBotWelcomeRequested = false;
+
   /// `'auto'` (cloud/LiveKit when hub enables it, else device), `'local'`
   /// (on-device Cohere Transcribe 2.0 Nano when installed, else safe `'device'`
   /// fallback), `'livekit'`, or `'device'`.
@@ -610,7 +629,12 @@ class HubController extends ChangeNotifier {
     return '$base/mcp?peer=${Uri.encodeQueryComponent(peerId)}';
   }
 
-  String peerLabelById(String id) => peerById(id)?.label ?? id;
+  String peerLabelById(String id) {
+    if (id.trim() == 'hubbot') {
+      return _hubbot?.label ?? strings.t('허브봇', 'HubBot');
+    }
+    return peerById(id)?.label ?? id;
+  }
 
   String senderLabelFor(ChatMessage m) {
     final peer = peerById(m.fromId);
@@ -2192,6 +2216,157 @@ class HubController extends ChangeNotifier {
   ///
   /// Older hubs do not implement `/api/telephony/config` yet; their 404 is
   /// intentionally fail-open and becomes the empty/disabled configuration.
+  /// Refreshes HubBot AI-brain settings without disrupting the connection.
+  ///
+  /// Older hubs that do not implement `/hubbot/config` fail open to the
+  /// empty/built-in configuration instead of breaking the settings sheet.
+  Future<void> refreshHubBotConfig() async {
+    final c = _client;
+    if (c == null) return;
+    final epoch = _connectionEpoch;
+    try {
+      final cfg = await c.fetchHubBotConfig();
+      if (epoch != _connectionEpoch) return;
+      _hubBotConfig = cfg;
+      _hubBotAuthFlow = cfg.authFlow ?? _hubBotAuthFlow;
+      notifyListeners();
+    } catch (_) {
+      if (epoch != _connectionEpoch) return;
+      _hubBotConfig = const HubBotConfig.empty();
+      notifyListeners();
+    }
+  }
+
+  /// Refreshes the hub snapshot. Alias kept for HubBot config/auth flows.
+  Future<void> refreshSnapshot() => refresh();
+
+  Future<HubBotConfig> saveHubBotConfig(Map<String, dynamic> changes) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final cfg = await c.saveHubBotConfig(changes);
+    _hubBotConfig = cfg;
+    _hubBotAuthFlow = cfg.authFlow ?? _hubBotAuthFlow;
+    notifyListeners();
+    await refreshSnapshot();
+    return cfg;
+  }
+
+  Future<HubBotConfig> resetHubBotConfig() async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final cfg = await c.resetHubBotConfig();
+    _hubBotConfig = cfg;
+    _hubBotAuthFlow = null;
+    _hubBotWelcomeRequested = false;
+    notifyListeners();
+    await refreshSnapshot();
+    return cfg;
+  }
+
+  Future<HubBotTestResult> testHubBotConnection() async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    return c.testHubBotConnection();
+  }
+
+  Future<HubBotAuthFlow> startHubBotAuth(String provider) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final flow = await c.startHubBotAuth(provider);
+    _hubBotAuthFlow = flow;
+    notifyListeners();
+    return flow;
+  }
+
+  Future<HubBotAuthFlow> fetchHubBotAuthStatus({String? flowId}) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final flow = await c.fetchHubBotAuthStatus(
+      flowId: flowId ?? _hubBotAuthFlow?.flowId,
+    );
+    _hubBotAuthFlow = flow;
+    notifyListeners();
+    if (flow.authorized) {
+      await refreshHubBotConfig();
+      await refreshSnapshot();
+    }
+    return flow;
+  }
+
+  Future<HubBotAuthFlow> submitHubBotAuthCode(
+    String flowId,
+    String code,
+  ) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final flow = await c.submitHubBotAuthCode(flowId, code);
+    _hubBotAuthFlow = flow;
+    notifyListeners();
+    if (flow.authorized) {
+      await refreshHubBotConfig();
+      await refreshSnapshot();
+    }
+    return flow;
+  }
+
+  Future<HubBotAuthFlow> cancelHubBotAuth(String flowId) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final flow = await c.cancelHubBotAuth(flowId);
+    _hubBotAuthFlow = flow;
+    notifyListeners();
+    return flow;
+  }
+
+  Future<HubBotAuthFlow> signOutHubBotAuth(String provider) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final flow = await c.signOutHubBotAuth(provider);
+    _hubBotAuthFlow = null;
+    notifyListeners();
+    await refreshHubBotConfig();
+    await refreshSnapshot();
+    return flow;
+  }
+
+  /// Seeds the HubBot welcome/onboarding choices exactly once per session.
+  ///
+  /// [ChatRoomScreen] calls this when opening `direct:hubbot` with zero cached
+  /// messages, so it must be idempotent and must not throw into the UI.
+  Future<void> ensureHubBotWelcome() async {
+    if (_hubBotWelcomeRequested) return;
+    final c = _client;
+    if (c == null) return;
+    _hubBotWelcomeRequested = true;
+    try {
+      final result = await c.triggerHubBotWelcome();
+      final seeded = result['seeded'] != false && result['ok'] != false;
+      if (seeded) {
+        await loadRoomInitial('direct:hubbot');
+        await refreshSnapshot();
+      }
+    } catch (_) {
+      // Allow a later retry (e.g. transient reconnect) without spamming now.
+      _hubBotWelcomeRequested = false;
+    }
+  }
+
   Future<void> refreshTelephonyConfig() async {
     final c = _client;
     if (c == null) return;
@@ -2844,6 +3019,10 @@ class HubController extends ChangeNotifier {
     _highestNotifiedMsgId = 0;
     _resetUpdateState();
     _telephonyConfig = const TelephonyConfig.empty();
+    _hubbot = null;
+    _hubBotConfig = const HubBotConfig.empty();
+    _hubBotAuthFlow = null;
+    _hubBotWelcomeRequested = false;
     _approvals = const [];
     notifyListeners();
 
@@ -3118,6 +3297,7 @@ class HubController extends ChangeNotifier {
     _approvals = snap.approvals;
     _taskCounts = snap.taskCounts;
     _autoTaskEnabled = snap.autoTaskEnabled;
+    _hubbot = snap.hubbot;
 
     if (!_hasSeededNotifBaseline) {
       for (final m in snap.recentMessages) {

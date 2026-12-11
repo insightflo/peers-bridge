@@ -17,6 +17,7 @@ import '../widgets/kubai_icon.dart';
 import '../widgets/pure_qr_painter.dart';
 import '../widgets/telephony_settings_sheet.dart';
 import '../widgets/voice_settings_sheet.dart';
+import 'hubbot_settings_sheet.dart';
 import 'onboarding_screen.dart';
 
 const String kOnboardingDismissedPrefKey = 'peers_bridge.onboardingDismissed';
@@ -1919,6 +1920,41 @@ class _HubsTabState extends State<HubsTab> {
                 ),
               ),
               const Divider(height: 1),
+              ListTile(
+                key: const ValueKey('hubs-hubbot-settings-tile'),
+                leading: Icon(
+                  Icons.smart_toy_outlined,
+                  color: controller.hubBotConfig.isAutonomous
+                      ? AppColors.teal
+                      : null,
+                ),
+                title: Text(
+                  s.t('🤖 허브봇 AI 두뇌 설정', '🤖 HubBot AI Brain'),
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  controller.hubBotConfig.isAutonomous
+                      ? s.t(
+                          'AI 자율 · ${controller.hubBotConfig.provider.trim().isNotEmpty ? controller.hubBotConfig.provider : '연결됨'}',
+                          'AI Autonomous · ${controller.hubBotConfig.provider.trim().isNotEmpty ? controller.hubBotConfig.provider : 'connected'}',
+                        )
+                      : s.t('기본 모드 (무키)', 'Built-in mode (keyless)'),
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+                trailing: OutlinedButton(
+                  key: const ValueKey('hubs-hubbot-settings-btn'),
+                  onPressed: () =>
+                      showHubBotSettingsSheet(context, controller),
+                  child: Text(
+                    s.t('설정', 'Configure'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ),
+              const Divider(height: 0.6),
               ListTile(
                 key: const ValueKey('hubs-privacy-policy-tile'),
                 leading: const Icon(Icons.privacy_tip_outlined, size: 20),

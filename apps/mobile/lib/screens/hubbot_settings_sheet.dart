@@ -1,0 +1,1090 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../l10n/app_strings.dart';
+import '../models/hub_models.dart';
+import '../state/hub_controller.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_sheet.dart';
+
+/// Opens the built-in HubBot AI-brain settings as a modal bottom sheet.
+Future<void> showHubBotSettingsSheet(
+  BuildContext context,
+  HubController controller,
+) async {
+  try {
+    await controller.refreshHubBotConfig();
+  } catch (_) {}
+  if (!context.mounted) return;
+  await showAppModalBottomSheet<void>(
+    context: context,
+    builder: (_) => HubBotSettingsSheet(controller: controller),
+  );
+}
+
+/// Three-tab HubBot settings: 구독 인증 / API 키 / 운영 옵션.
+///
+/// Renders cleanly at `360x640` with `1.3x` text scaling and owns (and always
+/// cancels) its auth polling [Timer] plus all text controllers in [dispose].
+class HubBotSettingsSheet extends StatefulWidget {
+  const HubBotSettingsSheet({super.key, required this.controller});
+
+  final HubController controller;
+
+  @override
+  State<HubBotSettingsSheet> createState() => _HubBotSettingsSheetState();
+}
+
+const _kAuthProviders = <({String id, String label})>[
+  (id: 'chatgpt-sub', label: 'ChatGPT 구독'),
+  (id: 'claude-sub', label: 'Claude 구독'),
+  (id: 'grok-sub', label: 'Grok 구독'),
+  (id: 'oauth-bearer', label: 'OAuth 토큰 직접 연결'),
+];
+
+const _kApiProviders = <String>[
+  'openai',
+  'anthropic',
+  'gemini',
+  'openrouter',
+  'ollama',
+];
+
+const _kApiProviderLabels = <String, String>{
+  'openai': 'OpenAI',
+  'anthropic': 'Anthropic',
+  'gemini': 'Gemini',
+  'openrouter': 'OpenRouter',
+  'ollama': 'Ollama / Custom',
+};
+
+class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
+  static const _pollInterval = Duration(seconds: 2);
+
+  String _tab = 'subscription';
+
+  late final TextEditingController _baseUrlCtrl;
+  late final TextEditingController _modelCtrl;
+  late final TextEditingController _apiKeyCtrl;
+  late final TextEditingController _systemPromptCtrl;
+  late final TextEditingController _codeCtrl;
+
+  String _apiProvider = 'openai';
+  bool _confirmBeforeAction = true;
+  bool _autoWelcome = true;
+
+  bool _saving = false;
+  bool _testing = false;
+  bool _resetting = false;
+  bool _startingAuth = false;
+  bool _polling = false;
+
+  String? _feedback;
+  bool _feedbackIsError = false;
+
+  Timer? _pollTimer;
+  HubBotAuthFlow? _flow;
+  String _authProvider = 'chatgpt-sub';
+
+  List<HubBotProviderSpec> _providers = const [];
+  List<HubBotCliStatus> _cliStatus = const [];
+
+  HubController get _controller => widget.controller;
+
+  bool get _busy =>
+      _saving || _testing || _resetting || _startingAuth || _polling;
+
+  @override
+  void initState() {
+    super.initState();
+    _baseUrlCtrl = TextEditingController();
+    _modelCtrl = TextEditingController();
+    _apiKeyCtrl = TextEditingController();
+    _systemPromptCtrl = TextEditingController();
+    _codeCtrl = TextEditingController();
+    _applyConfig(_controller.hubBotConfig);
+    _flow = _controller.hubBotAuthFlow;
+    unawaited(_refreshConfig());
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    _baseUrlCtrl.dispose();
+    _modelCtrl.dispose();
+    _apiKeyCtrl.dispose();
+    _systemPromptCtrl.dispose();
+    _codeCtrl.dispose();
+    super.dispose();
+  }
+
+  void _applyConfig(HubBotConfig cfg) {
+    _providers = cfg.providers;
+    _cliStatus = cfg.cliStatus;
+    _confirmBeforeAction = cfg.confirmBeforeAction;
+    _autoWelcome = cfg.autoWelcome;
+    _apiProvider = _kApiProviders.contains(cfg.provider)
+        ? cfg.provider
+        : 'openai';
+    _baseUrlCtrl.text = cfg.baseUrl;
+    _modelCtrl.text = cfg.model;
+    _systemPromptCtrl.text = cfg.systemPrompt;
+    _apiKeyCtrl.clear();
+  }
+
+  Future<void> _refreshConfig() async {
+    try {
+      await _controller.refreshHubBotConfig();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _applyConfig(_controller.hubBotConfig);
+      _flow = _controller.hubBotAuthFlow ?? _flow;
+    });
+    _syncPolling();
+  }
+
+  void _setFeedback(String message, {bool isError = false}) {
+    if (!mounted) return;
+    setState(() {
+      _feedback = message;
+      _feedbackIsError = isError;
+    });
+  }
+
+  Future<void> _copy(String value, String label) async {
+    final s = AppStrings.of(context, _controller);
+    if (value.trim().isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: value.trim()));
+    _setFeedback(s.t('$label을(를) 복사했습니다.', 'Copied $label.'));
+  }
+
+  Future<void> _openUrl(String url) async {
+    final s = AppStrings.of(context, _controller);
+    if (url.trim().isEmpty) return;
+    final ok = await launchUrl(
+      Uri.parse(url.trim()),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!ok) {
+      _setFeedback(
+        s.t('브라우저를 열 수 없습니다. 주소를 복사해 주세요.', 'Could not open browser. Copy the URL instead.'),
+        isError: true,
+      );
+    }
+  }
+
+  void _syncPolling() {
+    final flow = _flow;
+    if (flow == null || !flow.isPending) {
+      _pollTimer?.cancel();
+      _pollTimer = null;
+      return;
+    }
+    if (_pollTimer != null) return;
+    _pollTimer = Timer.periodic(_pollInterval, (_) => _pollAuth());
+  }
+
+  Future<void> _startAuth(String provider) async {
+    final s = AppStrings.of(context, _controller);
+    setState(() {
+      _startingAuth = true;
+      _authProvider = provider;
+      _feedback = null;
+    });
+    try {
+      final flow = await _controller.startHubBotAuth(provider);
+      if (!mounted) return;
+      setState(() => _flow = flow);
+      final label = _kAuthProviders
+          .firstWhere(
+            (p) => p.id == provider,
+            orElse: () => (id: provider, label: provider),
+          )
+          .label;
+      _setFeedback(s.t('$label 인증을 시작했습니다.', 'Started $label authorization.'));
+      _syncPolling();
+    } catch (e) {
+      if (!mounted) return;
+      _setFeedback(e.toString(), isError: true);
+    } finally {
+      if (mounted) setState(() => _startingAuth = false);
+    }
+  }
+
+  Future<void> _pollAuth() async {
+    final flow = _flow;
+    if (flow == null || flow.flowId.trim().isEmpty || _polling) return;
+    _polling = true;
+    try {
+      final next = await _controller.fetchHubBotAuthStatus(
+        flowId: flow.flowId,
+      );
+      if (!mounted) return;
+      setState(() => _flow = next);
+      if (next.authorized) {
+        _pollTimer?.cancel();
+        _pollTimer = null;
+        setState(() => _applyConfig(_controller.hubBotConfig));
+        _setFeedback(
+          AppStrings.of(context, _controller).t(
+            '인증이 완료되었습니다. AI 자율 모드로 전환되었습니다.',
+            'Authorization complete. Switched to autonomous AI mode.',
+          ),
+        );
+      } else if (next.failed) {
+        _pollTimer?.cancel();
+        _pollTimer = null;
+        _setFeedback(
+          next.error.trim().isNotEmpty
+              ? next.error
+              : AppStrings.of(context, _controller).t(
+                  '인증에 실패했습니다.',
+                  'Authorization failed.',
+                ),
+          isError: true,
+        );
+      }
+    } catch (_) {
+      // Transient polling failures are expected (network hiccup, hub restart);
+      // keep the flow alive and try again on the next tick.
+    } finally {
+      _polling = false;
+    }
+  }
+
+  Future<void> _submitCode() async {
+    final s = AppStrings.of(context, _controller);
+    final flow = _flow;
+    final code = _codeCtrl.text.trim();
+    if (flow == null || flow.flowId.trim().isEmpty) return;
+    if (code.isEmpty) {
+      _setFeedback(s.t('인증 코드를 입력해 주세요.', 'Enter the authorization code.'));
+      return;
+    }
+    setState(() => _polling = true);
+    try {
+      final next = await _controller.submitHubBotAuthCode(flow.flowId, code);
+      if (!mounted) return;
+      setState(() => _flow = next);
+      if (next.authorized) {
+        _pollTimer?.cancel();
+        _pollTimer = null;
+        setState(() => _applyConfig(_controller.hubBotConfig));
+        _setFeedback(s.t('인증 코드가 확인되었습니다.', 'Authorization code accepted.'));
+      } else {
+        _setFeedback(
+          next.error.trim().isNotEmpty
+              ? next.error
+              : s.t('아직 인증이 완료되지 않았습니다.', 'Authorization is not complete yet.'),
+          isError: !next.authorized,
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      _setFeedback(e.toString(), isError: true);
+    } finally {
+      if (mounted) setState(() => _polling = false);
+    }
+  }
+
+  Future<void> _cancelAuth() async {
+    final s = AppStrings.of(context, _controller);
+    final flow = _flow;
+    if (flow == null || flow.flowId.trim().isEmpty) return;
+    try {
+      final next = await _controller.cancelHubBotAuth(flow.flowId);
+      if (!mounted) return;
+      _pollTimer?.cancel();
+      _pollTimer = null;
+      setState(() => _flow = next);
+      _setFeedback(s.t('인증을 취소했습니다.', 'Authorization cancelled.'));
+    } catch (e) {
+      if (!mounted) return;
+      _setFeedback(e.toString(), isError: true);
+    }
+  }
+
+  Future<void> _signOut() async {
+    final s = AppStrings.of(context, _controller);
+    final provider = _flow?.provider.trim().isNotEmpty == true
+        ? _flow!.provider.trim()
+        : _authProvider;
+    try {
+      await _controller.signOutHubBotAuth(provider);
+      if (!mounted) return;
+      _pollTimer?.cancel();
+      _pollTimer = null;
+      setState(() {
+        _flow = null;
+        _applyConfig(_controller.hubBotConfig);
+      });
+      _setFeedback(s.t('로그아웃했습니다.', 'Signed out.'));
+    } catch (e) {
+      if (!mounted) return;
+      _setFeedback(e.toString(), isError: true);
+    }
+  }
+
+  Future<void> _save() async {
+    final s = AppStrings.of(context, _controller);
+    setState(() {
+      _saving = true;
+      _feedback = null;
+    });
+    try {
+      final body = <String, dynamic>{
+        'confirm_before_action': _confirmBeforeAction,
+        'auto_welcome': _autoWelcome,
+        'system_prompt': _systemPromptCtrl.text.trim(),
+      };
+      if (_tab == 'api_key') {
+        body.addAll({
+          'mode': 'autonomous',
+          'provider': _apiProvider,
+          'auth_type': 'api_key',
+          'model': _modelCtrl.text.trim(),
+          'base_url': _baseUrlCtrl.text.trim(),
+        });
+        final key = _apiKeyCtrl.text.trim();
+        if (key.isNotEmpty) body['api_key'] = key;
+      }
+      final cfg = await _controller.saveHubBotConfig(body);
+      if (!mounted) return;
+      setState(() => _applyConfig(cfg));
+      _setFeedback(s.t('허브봇 설정을 저장했습니다.', 'HubBot settings saved.'));
+    } catch (e) {
+      if (!mounted) return;
+      _setFeedback(e.toString(), isError: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _test() async {
+    final s = AppStrings.of(context, _controller);
+    setState(() {
+      _testing = true;
+      _feedback = null;
+    });
+    try {
+      final result = await _controller.testHubBotConnection();
+      if (!mounted) return;
+      final latency = result.latencyMs > 0 ? ' (${result.latencyMs}ms)' : '';
+      _setFeedback(
+        result.ok
+            ? '${result.message.trim().isEmpty ? s.t('연결 테스트 성공', 'Connection test passed') : result.message}$latency'
+            : (result.message.trim().isEmpty
+                  ? s.t('연결 테스트에 실패했습니다.', 'Connection test failed.')
+                  : result.message),
+        isError: !result.ok,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _setFeedback(e.toString(), isError: true);
+    } finally {
+      if (mounted) setState(() => _testing = false);
+    }
+  }
+
+  Future<void> _reset() async {
+    final s = AppStrings.of(context, _controller);
+    setState(() {
+      _resetting = true;
+      _feedback = null;
+    });
+    try {
+      final cfg = await _controller.resetHubBotConfig();
+      if (!mounted) return;
+      _pollTimer?.cancel();
+      _pollTimer = null;
+      setState(() {
+        _flow = null;
+        _applyConfig(cfg);
+      });
+      _setFeedback(
+        s.t('기본 모드(무키)로 초기화했습니다.', 'Reset to built-in keyless mode.'),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _setFeedback(e.toString(), isError: true);
+    } finally {
+      if (mounted) setState(() => _resetting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final s = AppStrings.of(context, _controller);
+    final cs = Theme.of(context).colorScheme;
+
+    return AppSheetSafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.92,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
+          child: Column(
+            key: const ValueKey('hubbot-settings-sheet'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          s.t('허브봇 AI 두뇌 설정', 'HubBot AI Brain Settings'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _controller.hubBotConfig.configured
+                              ? s.t('현재 연결됨 · 저장하면 즉시 반영됩니다', 'Connected · changes apply on save')
+                              : s.t('기본 모드(무키)로 동작 중입니다', 'Running in built-in keyless mode'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: cs.onSurface.withValues(alpha: 0.66),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('hubbot-settings-close-btn'),
+                    tooltip: s.t('닫기', 'Close'),
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SegmentedButton<String>(
+                  showSelectedIcon: false,
+                  style: ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    minimumSize: WidgetStateProperty.all(
+                      const Size(48, 48),
+                    ),
+                  ),
+                  segments: [
+                    ButtonSegment<String>(
+                      value: 'subscription',
+                      label: Text(s.t('구독 인증', 'Subscription')),
+                    ),
+                    ButtonSegment<String>(
+                      value: 'api_key',
+                      label: Text(s.t('API 키', 'API Key')),
+                    ),
+                    ButtonSegment<String>(
+                      value: 'options',
+                      label: Text(s.t('운영 옵션', 'Options')),
+                    ),
+                  ],
+                  selected: {_tab},
+                  onSelectionChanged: (selection) =>
+                      setState(() => _tab = selection.first),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: SingleChildScrollView(
+                  key: const ValueKey('hubbot-settings-scroll'),
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: switch (_tab) {
+                    'api_key' => _buildApiKeyTab(s, cs, isDark),
+                    'options' => _buildOptionsTab(s, cs),
+                    _ => _buildSubscriptionTab(s, cs, isDark),
+                  },
+                ),
+              ),
+              const Divider(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  OutlinedButton.icon(
+                    key: const ValueKey('hubbot-test-btn'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
+                    onPressed: _busy ? null : _test,
+                    icon: const Icon(Icons.network_check_rounded, size: 17),
+                    label: Text(s.t('연결 테스트', 'Test')),
+                  ),
+                  OutlinedButton.icon(
+                    key: const ValueKey('hubbot-reset-btn'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
+                    onPressed: _busy ? null : _reset,
+                    icon: const Icon(Icons.restart_alt_rounded, size: 17),
+                    label: Text(s.t('초기화', 'Reset')),
+                  ),
+                  FilledButton.icon(
+                    key: const ValueKey('hubbot-save-btn'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
+                    onPressed: _busy ? null : _save,
+                    icon: const Icon(Icons.save_outlined, size: 17),
+                    label: Text(s.t('저장', 'Save')),
+                  ),
+                ],
+              ),
+              if (_feedback != null && _feedback!.trim().isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _feedback!,
+                    key: const ValueKey('hubbot-feedback'),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: _feedbackIsError
+                          ? (isDark ? AppColors.rose : AppColors.roseLightText)
+                          : (isDark
+                                ? AppColors.primaryText
+                                : AppColors.emeraldLightText),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSubscriptionTab(
+    AppStrings s,
+    ColorScheme cs,
+    bool isDark,
+  ) {
+    final flow = _flow;
+    final accent = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    return Column(
+      key: const ValueKey('hubbot-pane-subscription'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          s.t(
+            'ChatGPT·Claude·Grok 구독을 그대로 연결하거나 OAuth 토큰을 직접 넣을 수 있습니다.',
+            'Reuse your ChatGPT, Claude or Grok subscription, or connect an OAuth token directly.',
+          ),
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.35,
+            color: cs.onSurface.withValues(alpha: 0.72),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final provider in _kAuthProviders)
+              ChoiceChip(
+                key: ValueKey('hubbot-auth-provider-${provider.id}'),
+                visualDensity: VisualDensity.standard,
+                materialTapTargetSize: MaterialTapTargetSize.padded,
+                label: Text(provider.label),
+                selected: _authProvider == provider.id,
+                onSelected: _busy ? null : (_) => _startAuth(provider.id),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _sectionTitle(s.t('감지된 CLI 상태', 'Detected CLI status'), cs),
+        const SizedBox(height: 6),
+        if (_cliStatus.isEmpty)
+          Text(
+            s.t('감지된 구독 CLI가 없습니다.', 'No subscription CLI detected.'),
+            style: TextStyle(
+              fontSize: 12,
+              color: cs.onSurface.withValues(alpha: 0.66),
+            ),
+          )
+        else
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final cli in _cliStatus)
+                Container(
+                  key: ValueKey('hubbot-cli-status-${cli.id}'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: cs.onSurface.withValues(alpha: 0.05),
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(
+                      color: cs.onSurface.withValues(alpha: 0.12),
+                    ),
+                  ),
+                  child: Text(
+                    '${cli.displayLabel} · ${cli.statusLabel}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        if (flow != null) ...[
+          const SizedBox(height: 12),
+          Container(
+            key: const ValueKey('hubbot-auth-flow-card'),
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: isDark ? 0.12 : 0.08),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: accent.withValues(alpha: 0.34)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _statusChip(
+                      flow.authorized
+                          ? s.t('인증 완료', 'Authorized')
+                          : flow.failed
+                          ? s.t('인증 실패', 'Failed')
+                          : s.t('인증 대기', 'Waiting'),
+                      flow.authorized
+                          ? AppColors.emerald
+                          : flow.failed
+                          ? AppColors.rose
+                          : AppColors.amber,
+                    ),
+                    if (flow.provider.trim().isNotEmpty)
+                      _statusChip(flow.provider, AppColors.violet),
+                  ],
+                ),
+                if (flow.verificationUrl.trim().isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    s.t('아래 주소를 브라우저에서 여세요', 'Open this URL in your browser'),
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  SelectableText(
+                    flow.verificationUrl,
+                    key: const ValueKey('hubbot-auth-url'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isDark
+                          ? AppColors.primaryText
+                          : AppColors.chatUnreadLight,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        key: const ValueKey('hubbot-open-auth-url-btn'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                        ),
+                        onPressed: () => _openUrl(flow.verificationUrl),
+                        icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                        label: Text(s.t('주소 열기', 'Open URL')),
+                      ),
+                      OutlinedButton.icon(
+                        key: const ValueKey('hubbot-copy-auth-url-btn'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          tapTargetSize: MaterialTapTargetSize.padded,
+                        ),
+                        onPressed: () => _copy(
+                          flow.verificationUrl,
+                          s.t('인증 주소', 'authorization URL'),
+                        ),
+                        icon: const Icon(Icons.copy_rounded, size: 16),
+                        label: Text(s.t('주소 복사', 'Copy URL')),
+                      ),
+                    ],
+                  ),
+                ],
+                if (flow.userCode.trim().isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    s.t('일회용 코드', 'One-time code'),
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SelectableText(
+                          flow.userCode,
+                          key: const ValueKey('hubbot-auth-user-code'),
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.4,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        key: const ValueKey('hubbot-copy-user-code-btn'),
+                        tooltip: s.t('코드 복사', 'Copy code'),
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        onPressed: () => _copy(
+                          flow.userCode,
+                          s.t('일회용 코드', 'one-time code'),
+                        ),
+                        icon: const Icon(Icons.copy_rounded, size: 18),
+                      ),
+                    ],
+                  ),
+                ],
+                if (flow.needsCodeInput && !flow.authorized) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    key: const ValueKey('hubbot-auth-code-field'),
+                    controller: _codeCtrl,
+                    enabled: !_busy,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _submitCode(),
+                    decoration: InputDecoration(
+                      labelText: s.t('인증 코드 붙여넣기', 'Paste authorization code'),
+                      hintText: s.t('브라우저에 표시된 코드', 'Code shown in browser'),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                    key: const ValueKey('hubbot-submit-code-btn'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
+                    onPressed: _polling ? null : _submitCode,
+                    icon: const Icon(Icons.check_rounded, size: 17),
+                    label: Text(s.t('코드 확인', 'Submit code')),
+                  ),
+                ],
+                if (flow.error.trim().isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    flow.error,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: isDark
+                          ? AppColors.rose
+                          : AppColors.roseLightText,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    TextButton.icon(
+                      key: const ValueKey('hubbot-cancel-auth-btn'),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                      ),
+                      onPressed: _busy ? null : _cancelAuth,
+                      icon: const Icon(Icons.close_rounded, size: 16),
+                      label: Text(s.t('인증 취소', 'Cancel')),
+                    ),
+                    TextButton.icon(
+                      key: const ValueKey('hubbot-signout-btn'),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                      ),
+                      onPressed: _busy ? null : _signOut,
+                      icon: const Icon(Icons.logout_rounded, size: 16),
+                      label: Text(s.t('로그아웃', 'Sign out')),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildApiKeyTab(AppStrings s, ColorScheme cs, bool isDark) {
+    final providerSpecs = _providers
+        .where((p) => _kApiProviders.contains(p.id))
+        .toList(growable: false);
+    final labels = <String, String>{
+      for (final id in _kApiProviders)
+        id: providerSpecs
+            .firstWhere(
+              (p) => p.id == id,
+              orElse: () => HubBotProviderSpec(id: id, label: _kApiProviderLabels[id]!),
+            )
+            .displayLabel,
+    };
+    return Column(
+      key: const ValueKey('hubbot-pane-api-key'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          s.t(
+            'API 키 방식은 서버에 키를 저장하고 모델을 직접 호출합니다.',
+            'API-key mode stores the key on the hub and calls the model directly.',
+          ),
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.35,
+            color: cs.onSurface.withValues(alpha: 0.72),
+          ),
+        ),
+        const SizedBox(height: 10),
+        DropdownButtonFormField<String>(
+          key: const ValueKey('hubbot-api-provider-dropdown'),
+          initialValue: _apiProvider,
+          isExpanded: true,
+          decoration: InputDecoration(
+            labelText: s.t('제공자', 'Provider'),
+            isDense: true,
+          ),
+          items: [
+            for (final id in _kApiProviders)
+              DropdownMenuItem<String>(
+                value: id,
+                child: Text(
+                  labels[id] ?? id,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+          onChanged: _busy
+              ? null
+              : (value) {
+                  if (value == null) return;
+                  setState(() {
+                    _apiProvider = value;
+                    if (_modelCtrl.text.trim().isEmpty) {
+                      final spec = _providers.firstWhere(
+                        (p) => p.id == value,
+                        orElse: () => HubBotProviderSpec(id: value),
+                      );
+                      _modelCtrl.text = spec.defaultModel;
+                    }
+                  });
+                },
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          key: const ValueKey('hubbot-base-url-field'),
+          controller: _baseUrlCtrl,
+          enabled: !_busy,
+          keyboardType: TextInputType.url,
+          decoration: InputDecoration(
+            labelText: s.t('Base URL (선택)', 'Base URL (optional)'),
+            hintText: 'https://api.openai.com/v1',
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          key: const ValueKey('hubbot-model-field'),
+          controller: _modelCtrl,
+          enabled: !_busy,
+          decoration: InputDecoration(
+            labelText: s.t('모델', 'Model'),
+            hintText: 'gpt-5.2',
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          key: const ValueKey('hubbot-api-key-field'),
+          controller: _apiKeyCtrl,
+          enabled: !_busy,
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: InputDecoration(
+            labelText: s.t('API 키', 'API key'),
+            hintText: _controller.hubBotConfig.apiKeyHint.trim().isNotEmpty
+                ? s.t(
+                    '저장됨: ${_controller.hubBotConfig.apiKeyHint}',
+                    'Saved: ${_controller.hubBotConfig.apiKeyHint}',
+                  )
+                : s.t('sk-...', 'sk-...'),
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          s.t(
+            '키를 비워 저장하면 기존 키를 유지합니다.',
+            'Leave the key empty to keep the existing key.',
+          ),
+          style: TextStyle(
+            fontSize: 11,
+            color: cs.onSurface.withValues(alpha: 0.62),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildOptionsTab(AppStrings s, ColorScheme cs) {
+    return Column(
+      key: const ValueKey('hubbot-pane-options'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SwitchListTile(
+          key: const ValueKey('hubbot-confirm-before-action-switch'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(
+            s.t('실행 전 확인 받기', 'Confirm before actions'),
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          ),
+          subtitle: Text(
+            s.t(
+              '봇·업무·설정을 바꾸기 전에 먼저 확인을 요청합니다.',
+              'Ask for confirmation before changing bots, tasks or settings.',
+            ),
+            style: const TextStyle(fontSize: 11.5),
+          ),
+          value: _confirmBeforeAction,
+          onChanged: _busy
+              ? null
+              : (value) => setState(() => _confirmBeforeAction = value),
+        ),
+        SwitchListTile(
+          key: const ValueKey('hubbot-auto-welcome-switch'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(
+            s.t('첫 진입 자동 환영', 'Auto welcome on first open'),
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          ),
+          subtitle: Text(
+            s.t(
+              '허브봇 방을 처음 열 때 선택지 안내를 자동으로 보여줍니다.',
+              'Show onboarding choices automatically when the HubBot room opens.',
+            ),
+            style: const TextStyle(fontSize: 11.5),
+          ),
+          value: _autoWelcome,
+          onChanged: _busy
+              ? null
+              : (value) => setState(() => _autoWelcome = value),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          key: const ValueKey('hubbot-system-prompt-field'),
+          controller: _systemPromptCtrl,
+          enabled: !_busy,
+          minLines: 3,
+          maxLines: 6,
+          decoration: InputDecoration(
+            labelText: s.t('사용자 지정 시스템 지시', 'Custom system instruction'),
+            hintText: s.t(
+              '허브봇이 항상 따를 말투·규칙을 적어 주세요.',
+              'Describe tone and rules HubBot should always follow.',
+            ),
+            alignLabelWithHint: true,
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          s.t(
+            '저장 후 새 메시지부터 바로 적용됩니다.',
+            'Applies to new messages right after saving.',
+          ),
+          style: TextStyle(
+            fontSize: 11,
+            color: cs.onSurface.withValues(alpha: 0.62),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _sectionTitle(String text, ColorScheme cs) {
+    return Text(
+      text,
+      style: TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.1,
+        color: cs.onSurface.withValues(alpha: 0.78),
+      ),
+    );
+  }
+
+  Widget _statusChip(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.36)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
+      ),
+    );
+  }
+}

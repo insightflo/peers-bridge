@@ -759,6 +759,128 @@ class HubApiClient {
     );
   }
 
+  /// Calls a HubBot endpoint on the non-`/api` route first (Cloudflare
+  /// Access/reverse-proxy safe) and falls back to `/api/...` ONLY on HTTP
+  /// 404/405 that is not an auth gate. A 401/403 or HTML login page NEVER
+  /// triggers a fallback retry, so expired sessions surface immediately.
+  Future<Map<String, dynamic>> _requestHubBot(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    Map<String, String>? query,
+    Duration timeout = const Duration(seconds: 20),
+  }) async {
+    try {
+      return await _requestJson(
+        method,
+        path,
+        body: body,
+        query: query,
+        timeout: timeout,
+      );
+    } on HubApiException catch (e) {
+      final isPathMiss = e.statusCode == 404 || e.statusCode == 405;
+      if (isPathMiss && !e.isAuthGate) {
+        return _requestJson(
+          method,
+          '/api$path',
+          body: body,
+          query: query,
+          timeout: timeout,
+        );
+      }
+      rethrow;
+    }
+  }
+
+  /// Fetches the HubBot AI-brain config (`GET /hubbot/config`).
+  Future<HubBotConfig> fetchHubBotConfig() async {
+    final data = await _requestHubBot('GET', '/hubbot/config');
+    return HubBotConfig.fromJson(data);
+  }
+
+  /// Persists a partial HubBot config (`PUT /hubbot/config`).
+  Future<HubBotConfig> saveHubBotConfig(Map<String, dynamic> body) async {
+    final data = await _requestHubBot(
+      'PUT',
+      '/hubbot/config',
+      body: body,
+    );
+    return HubBotConfig.fromJson(data);
+  }
+
+  /// Resets HubBot back to the keyless built-in mode (`DELETE /hubbot/config`).
+  Future<HubBotConfig> resetHubBotConfig() async {
+    final data = await _requestHubBot('DELETE', '/hubbot/config');
+    return HubBotConfig.fromJson(data);
+  }
+
+  /// Runs a one-shot HubBot brain connectivity check (`POST /hubbot/test`).
+  Future<HubBotTestResult> testHubBotConnection() async {
+    final data = await _requestHubBot('POST', '/hubbot/test');
+    return HubBotTestResult.fromJson(data);
+  }
+
+  /// Starts a dual-auth flow for [provider] (`POST /hubbot/auth/start`).
+  Future<HubBotAuthFlow> startHubBotAuth(String provider) async {
+    final data = await _requestHubBot(
+      'POST',
+      '/hubbot/auth/start',
+      body: {'provider': provider.trim()},
+    );
+    return HubBotAuthFlow.fromJson(data);
+  }
+
+  /// Polls an in-flight auth flow (`GET /hubbot/auth/status`).
+  Future<HubBotAuthFlow> fetchHubBotAuthStatus({String? flowId}) async {
+    final data = await _requestHubBot(
+      'GET',
+      '/hubbot/auth/status',
+      query: flowId != null && flowId.trim().isNotEmpty
+          ? {'flow_id': flowId.trim()}
+          : null,
+    );
+    return HubBotAuthFlow.fromJson(data);
+  }
+
+  /// Submits a pasted authorization code (`POST /hubbot/auth/submit-code`).
+  Future<HubBotAuthFlow> submitHubBotAuthCode(
+    String flowId,
+    String code,
+  ) async {
+    final data = await _requestHubBot(
+      'POST',
+      '/hubbot/auth/submit-code',
+      body: {'flow_id': flowId.trim(), 'code': code.trim()},
+    );
+    return HubBotAuthFlow.fromJson(data);
+  }
+
+  /// Cancels an in-flight auth flow (`POST /hubbot/auth/cancel`).
+  Future<HubBotAuthFlow> cancelHubBotAuth(String flowId) async {
+    final data = await _requestHubBot(
+      'POST',
+      '/hubbot/auth/cancel',
+      body: {'flow_id': flowId.trim()},
+    );
+    return HubBotAuthFlow.fromJson(data);
+  }
+
+  /// Signs the provider CLI/account out (`POST /hubbot/auth/signout`).
+  Future<HubBotAuthFlow> signOutHubBotAuth(String provider) async {
+    final data = await _requestHubBot(
+      'POST',
+      '/hubbot/auth/signout',
+      body: {'provider': provider.trim()},
+    );
+    return HubBotAuthFlow.fromJson(data);
+  }
+
+  /// Seeds the HubBot welcome onboarding choices (`POST /hubbot/welcome`).
+  Future<Map<String, dynamic>> triggerHubBotWelcome() async {
+    return _requestHubBot('POST', '/hubbot/welcome');
+  }
+
   Map<String, dynamic> _decodeJsonBody(Uint8List bytes) {
     final text = utf8.decode(bytes, allowMalformed: true);
     if (text.trim().isEmpty) return const {};

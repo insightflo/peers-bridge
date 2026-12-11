@@ -106,6 +106,9 @@ class DemoHubApiClient extends HubApiClient {
 
   late VoiceSttConfig _voiceConfig;
   late TelephonyConfig _telephonyConfig;
+  late HubBotInfo _hubBotInfo;
+  late HubBotConfig _hubBotConfig;
+  HubBotAuthFlow? _hubBotFlow;
   String? _telephonySecret;
   int _telephonySecretSeq = 0;
   int _telephonyTestSeq = 0;
@@ -154,6 +157,104 @@ class DemoHubApiClient extends HubApiClient {
     _telephonyTestSeq = 0;
     _telephonyDeliveriesLastHour = 0;
     _telephonyConfig = const TelephonyConfig.empty();
+
+    _hubBotInfo = HubBotInfo(
+      displayName: _t('허브봇', 'HubBot'),
+      summary: _t(
+        '내 봇·업무·설정을 안내하는 기본 내장 AI',
+        'Built-in AI guide for bots, tasks & settings',
+      ),
+      mode: 'autonomous',
+      provider: 'chatgpt-sub',
+      authType: 'subscription',
+      model: 'gpt-5.2',
+      configured: true,
+      activity: 'idle',
+      avatarId: 'spark',
+      lastMessage: HubBotLastMessage(
+        id: 0,
+        fromId: 'hubbot',
+        text: _t(
+          '안녕하세요! 허브봇입니다. 무엇을 도와드릴까요?',
+          'Hi, I am HubBot. How can I help?',
+        ),
+        createdAt: _nowIso(),
+      ),
+    );
+    _hubBotConfig = HubBotConfig(
+      configured: true,
+      mode: 'autonomous',
+      provider: 'chatgpt-sub',
+      authType: 'subscription',
+      model: 'gpt-5.2',
+      confirmBeforeAction: true,
+      autoWelcome: true,
+      systemPrompt: _t(
+        '간결하고 친절하게 한국어로 안내합니다.',
+        'Be concise, friendly and helpful.',
+      ),
+      providers: const [
+        HubBotProviderSpec(
+          id: 'chatgpt-sub',
+          label: 'ChatGPT 구독',
+          authType: 'subscription',
+          defaultModel: 'gpt-5.2',
+        ),
+        HubBotProviderSpec(
+          id: 'claude-sub',
+          label: 'Claude 구독',
+          authType: 'subscription',
+          defaultModel: 'claude-sonnet-4.6',
+        ),
+        HubBotProviderSpec(
+          id: 'grok-sub',
+          label: 'Grok 구독',
+          authType: 'subscription',
+          defaultModel: 'grok-4',
+        ),
+        HubBotProviderSpec(
+          id: 'oauth-bearer',
+          label: 'OAuth 토큰 직접 연결',
+          authType: 'oauth',
+        ),
+        HubBotProviderSpec(
+          id: 'openai',
+          label: 'OpenAI',
+          authType: 'api_key',
+          defaultModel: 'gpt-5.2',
+        ),
+        HubBotProviderSpec(
+          id: 'anthropic',
+          label: 'Anthropic',
+          authType: 'api_key',
+          defaultModel: 'claude-sonnet-4.6',
+        ),
+        HubBotProviderSpec(
+          id: 'ollama',
+          label: 'Ollama / Custom',
+          authType: 'api_key',
+          baseUrl: 'http://localhost:11434/v1',
+          requiresBaseUrl: true,
+        ),
+      ],
+      cliStatus: const [
+        HubBotCliStatus(
+          id: 'claude',
+          label: 'Claude Code CLI',
+          installed: true,
+          authenticated: true,
+          version: '2.1.0',
+        ),
+        HubBotCliStatus(
+          id: 'codex',
+          label: 'Codex CLI',
+          installed: true,
+          authenticated: false,
+          version: '0.9.4',
+        ),
+        HubBotCliStatus(id: 'grok', label: 'Grok CLI'),
+      ],
+    );
 
     final now = _nowIso();
 
@@ -596,6 +697,7 @@ class DemoHubApiClient extends HubApiClient {
       autoTaskEnabled: _autoTaskEnabled,
       approvals: List<HumanApproval>.unmodifiable(_approvals),
       pendingApprovalsCount: _approvals.where((a) => a.isPending).length,
+      hubbot: _hubBotInfo,
     );
   }
 
@@ -701,6 +803,36 @@ class DemoHubApiClient extends HubApiClient {
       'auto_task_enabled': snap.autoTaskEnabled,
       'approvals': snap.approvals.map((a) => a.toJson()).toList(),
       'pending_approvals_count': snap.pendingApprovalsCount,
+      if (snap.hubbot != null)
+        'hubbot': <String, dynamic>{
+          'id': snap.hubbot!.id,
+          'name': snap.hubbot!.name,
+          'display_name': snap.hubbot!.displayName,
+          'kind': snap.hubbot!.kind,
+          'is_builtin': snap.hubbot!.isBuiltin,
+          'status': snap.hubbot!.status,
+          'online': snap.hubbot!.online,
+          'room_id': snap.hubbot!.roomId,
+          'activity': snap.hubbot!.activity,
+          'activity_detail': snap.hubbot!.activityDetail,
+          'summary': snap.hubbot!.summary,
+          'mode': snap.hubbot!.mode,
+          'provider': snap.hubbot!.provider,
+          'auth_type': snap.hubbot!.authType,
+          'model': snap.hubbot!.model,
+          'configured': snap.hubbot!.configured,
+          'confirm_before_action': snap.hubbot!.confirmBeforeAction,
+          'auto_welcome': snap.hubbot!.autoWelcome,
+          'avatar_id': snap.hubbot!.avatarId,
+          'avatar_color': snap.hubbot!.avatarColor,
+          if (snap.hubbot!.lastMessage != null)
+            'last_message': <String, dynamic>{
+              'id': snap.hubbot!.lastMessage!.id,
+              'from_id': snap.hubbot!.lastMessage!.fromId,
+              'text': snap.hubbot!.lastMessage!.text,
+              'created_at': snap.hubbot!.lastMessage!.createdAt,
+            },
+        },
     };
   }
 
@@ -1133,11 +1265,14 @@ class DemoHubApiClient extends HubApiClient {
     final replyTarget = replyToId != null ? _messageById(replyToId) : null;
     final sentAt = _nowIso();
     var hadOfflineTarget = false;
+    var hubBotTarget = false;
     final onlineBotTargets = <PeerInfo>[];
 
     for (final targetId in targets) {
+      final isHubBot = targetId == 'hubbot';
+      if (isHubBot) hubBotTarget = true;
       final targetPeer = _peerById(targetId);
-      final isOnline = targetPeer?.isOnline ?? false;
+      final isOnline = targetPeer?.isOnline ?? (isHubBot && _hubBotInfo.online);
       if (!isOnline) {
         hadOfflineTarget = true;
       } else if (targetPeer != null &&
@@ -1152,7 +1287,7 @@ class DemoHubApiClient extends HubApiClient {
         toId: targetId,
         fromAlias: sender?.alias ?? senderId,
         fromDisplayName: sender?.displayName ?? sender?.alias ?? senderId,
-        toAlias: targetPeer?.alias ?? targetId,
+        toAlias: targetPeer?.alias ?? (isHubBot ? _hubBotInfo.label : targetId),
         text: text,
         sentAt: sentAt,
         delivered: isOnline,
@@ -1206,6 +1341,15 @@ class DemoHubApiClient extends HubApiClient {
     // Schedule simulated replies from online demo bots when the human operator
     // sends a message.
     if (senderId == 'me' || senderId == 'dashboard') {
+      if (hubBotTarget && _hubBotInfo.online) {
+        _scheduleHubBotReply(
+          roomId: resolvedRoomId.isNotEmpty ? resolvedRoomId : 'direct:hubbot',
+          userText: text,
+          delay: replyDelay == Duration.zero
+              ? Duration.zero
+              : replyDelay,
+        );
+      }
       for (var i = 0; i < onlineBotTargets.length; i++) {
         final bot = onlineBotTargets[i];
         final stagger = replyDelay == Duration.zero
@@ -1220,6 +1364,302 @@ class DemoHubApiClient extends HubApiClient {
         );
       }
     }
+  }
+
+  void _scheduleHubBotReply({
+    required String roomId,
+    required String userText,
+    required Duration delay,
+  }) {
+    if (_closed) return;
+    late final Timer timer;
+    timer = Timer(delay, () {
+      _pendingTimers.remove(timer);
+      if (_closed) return;
+      final sentAt = _nowIso();
+      final reply = ChatMessage(
+        id: _nextMessageId++,
+        fromId: 'hubbot',
+        toId: 'me',
+        fromAlias: 'hubbot',
+        fromDisplayName: _hubBotInfo.label,
+        toAlias: _peerById('me')?.alias ?? 'Operator',
+        text: _composeHubBotReply(userText),
+        sentAt: sentAt,
+        delivered: true,
+        deliveredAt: sentAt,
+        roomId: roomId,
+      );
+      _messages.add(reply);
+      _hubBotInfo = HubBotInfo(
+        id: _hubBotInfo.id,
+        name: _hubBotInfo.name,
+        displayName: _hubBotInfo.displayName,
+        kind: _hubBotInfo.kind,
+        isBuiltin: _hubBotInfo.isBuiltin,
+        status: _hubBotInfo.status,
+        online: _hubBotInfo.online,
+        roomId: _hubBotInfo.roomId,
+        activity: 'idle',
+        activityDetail: '',
+        summary: _hubBotInfo.summary,
+        mode: _hubBotInfo.mode,
+        provider: _hubBotInfo.provider,
+        authType: _hubBotInfo.authType,
+        model: _hubBotInfo.model,
+        configured: _hubBotInfo.configured,
+        confirmBeforeAction: _hubBotInfo.confirmBeforeAction,
+        autoWelcome: _hubBotInfo.autoWelcome,
+        avatarId: _hubBotInfo.avatarId,
+        avatarColor: _hubBotInfo.avatarColor,
+        pendingAction: _hubBotInfo.pendingAction,
+        lastMessage: HubBotLastMessage(
+          id: reply.id,
+          fromId: 'hubbot',
+          text: reply.text,
+          createdAt: sentAt,
+        ),
+      );
+      _emitEvent(_buildMessageEvent(reply));
+      _emitSnapshot();
+    });
+    _pendingTimers.add(timer);
+  }
+
+  String _composeHubBotReply(String userText) {
+    final trimmed = userText.trim();
+    final lower = trimmed.toLowerCase();
+    if (trimmed.contains('설정') || lower.contains('setup') ||
+        lower.contains('config')) {
+      return _t(
+        '⚙️ **허브봇 AI 두뇌 설정**\n'
+            '• 구독 인증: ChatGPT / Claude / Grok 구독 토큰 연결\n'
+            '• API 키: OpenAI · Anthropic · Gemini · OpenRouter · Ollama\n'
+            '• 운영 옵션: 실행 전 확인, 첫 진입 자동 환영\n'
+            '채팅 상단의 ⚙️ 아이콘을 눌러 바로 설정할 수 있어요.\n\n'
+            '[선택지]\n'
+            '- 구독 인증 안내\n'
+            '- API 키 설정 안내',
+        '⚙️ **HubBot AI Brain Settings**\n'
+            '• Subscription auth: ChatGPT / Claude / Grok\n'
+            '• API keys: OpenAI · Anthropic · Gemini · OpenRouter · Ollama\n'
+            '• Options: confirm before actions, auto welcome\n'
+            'Tap the ⚙️ icon in the chat header to configure.\n\n'
+            '[choices]\n'
+            '- Subscription auth guide\n'
+            '- API key setup guide',
+      );
+    }
+    if (trimmed.contains('구독') || lower.contains('subscription')) {
+      return _t(
+        '🔐 구독 인증은 ChatGPT·Claude·Grok 구독을 그대로 연결합니다. '
+            '설정 > 구독 인증에서 시작하고, 표시되는 주소와 코드를 브라우저에 입력해 주세요.\n\n'
+            '[선택지]\n- API 키 설정 안내\n- 운영 옵션 안내',
+        '🔐 Subscription auth reuses your ChatGPT/Claude/Grok plan. '
+            'Open Settings > Subscription, then enter the shown URL and code in your browser.\n\n'
+            '[choices]\n- API key setup guide\n- Operating options guide',
+      );
+    }
+    if (trimmed.contains('API') || trimmed.contains('api')) {
+      return _t(
+        '🔑 API 키 방식은 OpenAI·Anthropic·Gemini·OpenRouter·Ollama를 지원합니다. '
+            '설정 > API 키에서 Base URL과 모델을 확인하고 키를 저장해 주세요.\n\n'
+            '[선택지]\n- 연결 테스트\n- 운영 옵션 안내',
+        '🔑 API-key mode supports OpenAI, Anthropic, Gemini, OpenRouter and Ollama. '
+            'In Settings > API Key, confirm the base URL/model and save your key.\n\n'
+            '[choices]\n- Connection test\n- Operating options guide',
+      );
+    }
+    return _t(
+      '안녕하세요! 허브봇입니다. 봇 연결, 업무 보드, 메시지, AI 두뇌 설정을 도와드릴게요.\n\n'
+          '[선택지]\n- 봇 연결 안내\n- 프로젝트 상태 요약\n- 허브봇 설정',
+      'Hi, I am HubBot. I can help with bots, the task board, messages, and AI brain settings.\n\n'
+          '[choices]\n- Connect a bot\n- Project status summary\n- HubBot settings',
+    );
+  }
+
+  @override
+  Future<HubBotConfig> fetchHubBotConfig() async => _hubBotConfig;
+
+  @override
+  Future<HubBotConfig> saveHubBotConfig(Map<String, dynamic> body) async {
+    final mode =
+        (body['mode'] ?? _hubBotConfig.mode).toString().trim().isEmpty
+        ? _hubBotConfig.mode
+        : body['mode'].toString();
+    final provider = (body['provider'] ?? _hubBotConfig.provider).toString();
+    final configured =
+        provider.trim().isNotEmpty || body['configured'] == true;
+    _hubBotConfig = HubBotConfig(
+      configured: configured,
+      mode: mode,
+      provider: provider,
+      authType: (body['auth_type'] ?? _hubBotConfig.authType).toString(),
+      model: (body['model'] ?? _hubBotConfig.model).toString(),
+      baseUrl: (body['base_url'] ?? _hubBotConfig.baseUrl).toString(),
+      apiKeySet: body['api_key']?.toString().trim().isNotEmpty == true ||
+          _hubBotConfig.apiKeySet,
+      apiKeyHint: _apiKeyHintFor(body['api_key']),
+      confirmBeforeAction: body['confirm_before_action'] == null
+          ? _hubBotConfig.confirmBeforeAction
+          : body['confirm_before_action'] == true,
+      autoWelcome: body['auto_welcome'] == null
+          ? _hubBotConfig.autoWelcome
+          : body['auto_welcome'] == true,
+      systemPrompt:
+          (body['system_prompt'] ?? _hubBotConfig.systemPrompt).toString(),
+      providers: _hubBotConfig.providers,
+      cliStatus: _hubBotConfig.cliStatus,
+      authFlow: _hubBotFlow,
+      updatedAt: _nowIso(),
+    );
+    _hubBotInfo = HubBotInfo(
+      id: _hubBotInfo.id,
+      name: _hubBotInfo.name,
+      displayName: _hubBotInfo.displayName,
+      kind: _hubBotInfo.kind,
+      isBuiltin: _hubBotInfo.isBuiltin,
+      status: _hubBotInfo.status,
+      online: _hubBotInfo.online,
+      roomId: _hubBotInfo.roomId,
+      activity: _hubBotInfo.activity,
+      activityDetail: _hubBotInfo.activityDetail,
+      summary: _hubBotInfo.summary,
+      mode: _hubBotConfig.mode,
+      provider: _hubBotConfig.provider,
+      authType: _hubBotConfig.authType,
+      model: _hubBotConfig.model,
+      configured: _hubBotConfig.configured,
+      confirmBeforeAction: _hubBotConfig.confirmBeforeAction,
+      autoWelcome: _hubBotConfig.autoWelcome,
+      avatarId: _hubBotInfo.avatarId,
+      avatarColor: _hubBotInfo.avatarColor,
+      pendingAction: _hubBotInfo.pendingAction,
+      lastMessage: _hubBotInfo.lastMessage,
+    );
+    _emitSnapshot();
+    return _hubBotConfig;
+  }
+
+  String _apiKeyHintFor(dynamic rawKey) {
+    final key = rawKey?.toString().trim() ?? '';
+    if (key.isEmpty) return _hubBotConfig.apiKeyHint;
+    final tail = key.length <= 4 ? key : key.substring(key.length - 4);
+    return '••••$tail';
+  }
+
+  @override
+  Future<HubBotConfig> resetHubBotConfig() async {
+    _hubBotConfig = HubBotConfig(
+      mode: 'builtin_stage1',
+      providers: _hubBotConfig.providers,
+      cliStatus: _hubBotConfig.cliStatus,
+    );
+    _hubBotInfo = HubBotInfo(
+      displayName: _hubBotInfo.label,
+      summary: _hubBotInfo.summary,
+      mode: 'builtin_stage1',
+      avatarId: _hubBotInfo.avatarId,
+      lastMessage: _hubBotInfo.lastMessage,
+    );
+    _hubBotFlow = null;
+    _emitSnapshot();
+    return _hubBotConfig;
+  }
+
+  @override
+  Future<HubBotTestResult> testHubBotConnection() async => HubBotTestResult(
+    ok: _hubBotConfig.configured || _hubBotInfo.configured,
+    message: _hubBotConfig.configured
+        ? _t('연결 테스트 성공', 'Connection test passed')
+        : _t('기본 모드에서는 연결 테스트가 필요 없습니다.', 'Built-in mode needs no connection test.'),
+    provider: _hubBotConfig.provider,
+    model: _hubBotConfig.model,
+    latencyMs: 42,
+  );
+
+  @override
+  Future<HubBotAuthFlow> startHubBotAuth(String provider) async {
+    final pasteCode = provider == 'claude-sub';
+    _hubBotFlow = HubBotAuthFlow(
+      flowId: 'demo-flow-${provider.trim()}',
+      provider: provider.trim(),
+      status: pasteCode ? 'awaiting_code' : 'pending',
+      method: pasteCode ? 'paste_code' : 'device_code',
+      verificationUrl: pasteCode
+          ? 'https://claude.ai/login'
+          : 'https://chatgpt.com/auth/device',
+      userCode: pasteCode ? '' : 'HUB-4242',
+      expiresAt: _isoOffset(const Duration(minutes: 10)),
+    );
+    return _hubBotFlow!;
+  }
+
+  @override
+  Future<HubBotAuthFlow> fetchHubBotAuthStatus({String? flowId}) async {
+    final flow = _hubBotFlow ??
+        HubBotAuthFlow(
+          flowId: flowId ?? '',
+          provider: 'chatgpt-sub',
+          status: 'pending',
+          method: 'device_code',
+        );
+    return flow;
+  }
+
+  @override
+  Future<HubBotAuthFlow> submitHubBotAuthCode(
+    String flowId,
+    String code,
+  ) async {
+    final ok = code.trim().isNotEmpty;
+    _hubBotFlow = HubBotAuthFlow(
+      flowId: flowId,
+      provider: _hubBotFlow?.provider ?? 'claude-sub',
+      status: ok ? 'authorized' : 'error',
+      method: 'paste_code',
+      error: ok ? '' : '코드를 입력해 주세요.',
+    );
+    return _hubBotFlow!;
+  }
+
+  @override
+  Future<HubBotAuthFlow> cancelHubBotAuth(String flowId) async {
+    _hubBotFlow = HubBotAuthFlow(
+      flowId: flowId,
+      provider: _hubBotFlow?.provider ?? '',
+      status: 'cancelled',
+    );
+    return _hubBotFlow!;
+  }
+
+  @override
+  Future<HubBotAuthFlow> signOutHubBotAuth(String provider) async {
+    _hubBotFlow = null;
+    return HubBotAuthFlow(provider: provider, status: 'signed_out');
+  }
+
+  @override
+  Future<Map<String, dynamic>> triggerHubBotWelcome() async {
+    final already = _messages.any((m) => m.roomId == 'direct:hubbot');
+    if (already) return {'ok': true, 'seeded': false};
+    final sentAt = _nowIso();
+    final msg = ChatMessage(
+      id: _nextMessageId++,
+      fromId: 'hubbot',
+      toId: 'me',
+      fromAlias: 'hubbot',
+      fromDisplayName: _hubBotInfo.label,
+      toAlias: _peerById('me')?.alias ?? 'Operator',
+      text: _composeHubBotReply(''),
+      sentAt: sentAt,
+      delivered: true,
+      deliveredAt: sentAt,
+      roomId: 'direct:hubbot',
+    );
+    _messages.add(msg);
+    _emitEvent(_buildMessageEvent(msg));
+    return {'ok': true, 'seeded': true, 'id': msg.id};
   }
 
   void _scheduleBotReply({
