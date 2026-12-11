@@ -520,11 +520,13 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
 .kt-approval-card.is-approved{border-color:var(--ok-border)}
 .kt-approval-card.is-rejected{border-color:var(--danger-border)}
 .kt-approval-card.is-revised{border-color:var(--cyan)}
+.kt-approval-card.is-cancelled{border-color:var(--border);opacity:.78}
 .kt-approval-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
 .kt-approval-pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:800;border:1px solid var(--warn-border);background:var(--notice-bg);color:var(--notice-text);white-space:nowrap}
 .kt-approval-pill.is-approved{border-color:var(--ok-border);background:var(--success-bg);color:var(--success-text)}
 .kt-approval-pill.is-rejected{border-color:var(--danger-border);background:var(--error-bg);color:var(--error-text)}
 .kt-approval-pill.is-revised{border-color:var(--cyan);background:var(--btn-active-bg);color:var(--cyan)}
+.kt-approval-pill.is-cancelled{border-color:var(--border);background:var(--pills-bg);color:var(--muted)}
 .kt-approval-id{font:700 10.5px ui-monospace,SFMono-Regular,monospace;color:var(--muted)}
 .kt-approval-source{display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;border:1px solid rgba(56,189,248,.36);background:rgba(56,189,248,.12);color:var(--cyan);font-size:10px;font-weight:700}
 .kt-approval-body{display:grid;gap:4px;min-width:0}
@@ -533,6 +535,8 @@ dialog.media-lightbox.html-mode{width:min(94vw,1240px);height:min(90dvh,860px)}
 .kt-approval-actions{display:flex;flex-wrap:wrap;gap:6px}
 .kt-approval-actions button{padding:6px 10px;font-size:11.5px;font-weight:700;border-radius:8px}
 .kt-approval-actions button:disabled{opacity:.55;cursor:default}
+.kt-approval-cancel{background:transparent;border-color:var(--border);color:var(--muted)}
+.kt-approval-cancel:hover:not(:disabled){border-color:var(--soft);color:var(--text)}
 .kt-approval-note-editor{display:flex;gap:6px;align-items:center}
 .kt-approval-note-editor[hidden]{display:none!important}
 .kt-approval-note-input{flex:1;min-width:150px;padding:7px 9px;border-radius:8px;border:1px solid var(--border);background:var(--input-bg);color:var(--ink);font-size:12px}
@@ -9152,6 +9156,7 @@ function approvalStatusInfo(status) {
  if (key === 'approved') return {key, label:t('✅ 승인됨','✅ Approved')};
  if (key === 'rejected') return {key, label:t('❌ 거절됨','❌ Rejected')};
  if (key === 'revised') return {key, label:t('💬 수정 지시','💬 Revision Requested')};
+ if (key === 'cancelled') return {key, label:t('🚫 취소됨','🚫 Cancelled')};
  return {key:'pending', label:t('⏳ 승인 대기','⏳ Pending Approval')};
 }
 let soundAlertEnabled = false;
@@ -9235,10 +9240,12 @@ function renderApprovalsPopover() {
   const approveBtn = el('button', 'ktm-approval-quick-approve', t('✅ 승인', '✅ Approve'));
   const rejectBtn = el('button', 'ktm-approval-quick-reject', t('❌ 거절', '❌ Reject'));
   const reviseToggle = el('button', '', t('💬 수정', '💬 Revise'));
+  const cancelBtn = el('button', 'kt-approval-cancel', t('취소', 'Cancel'));
   const openBtn = el('button', '', t('열기', 'Open'));
-  for (const b of [approveBtn, rejectBtn, reviseToggle, openBtn]) b.type = 'button';
+  for (const b of [approveBtn, rejectBtn, reviseToggle, cancelBtn, openBtn]) b.type = 'button';
   approveBtn.addEventListener('click', ev => { ev.stopPropagation(); void submitApprovalDecision(ap, 'approved', '', item); });
   rejectBtn.addEventListener('click', ev => { ev.stopPropagation(); void submitApprovalDecision(ap, 'rejected', '', item); });
+  cancelBtn.addEventListener('click', ev => { ev.stopPropagation(); void submitApprovalCancel(ap, item); });
   openBtn.disabled = !reqId && !text(ap.source_room_id).trim();
   openBtn.addEventListener('click', ev => {
    ev.stopPropagation();
@@ -9273,7 +9280,7 @@ function renderApprovalsPopover() {
   noteSend.addEventListener('click', ev => { ev.stopPropagation(); sendRevise(); });
   noteInput.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); sendRevise(); } });
   noteRow.append(noteInput, noteSend);
-  acts.append(approveBtn, rejectBtn, reviseToggle, openBtn);
+  acts.append(approveBtn, rejectBtn, reviseToggle, cancelBtn, openBtn);
   item.append(acts, noteRow);
   body.append(item);
  }
@@ -9362,6 +9369,29 @@ async function submitApprovalDecision(ap, decision, note = '', card = null) {
  }
  try { await refresh(); } catch (error) { status('ktmStatus', error && error.message ? error.message : String(error)); }
 }
+async function submitApprovalCancel(ap, card = null) {
+ if (!ap || ap.id == null) return;
+ const buttons = card ? [...card.querySelectorAll('button')] : [];
+ const inputs = card ? [...card.querySelectorAll('.kt-approval-note-input')] : [];
+ for (const btn of buttons) btn.disabled = true;
+ for (const inp of inputs) inp.disabled = true;
+ try {
+  await api('/api/approvals/' + ap.id + '/cancel', {
+   method: 'POST',
+   body: JSON.stringify({ decided_by: (mePeer() && mePeer().id) || 'dashboard' }),
+  });
+ } catch (error) {
+  if (error && error.status === 409) {
+   try { await refresh(); } catch {}
+   return;
+  }
+  status('ktmStatus', error && error.message ? error.message : String(error));
+  for (const btn of buttons) btn.disabled = false;
+  for (const inp of inputs) inp.disabled = false;
+  return;
+ }
+ try { await refresh(); } catch (error) { status('ktmStatus', error && error.message ? error.message : String(error)); }
+}
 function renderApprovalCard(ap) {
  if (!ap || typeof ap !== 'object') return null;
  const info = approvalStatusInfo(ap.status);
@@ -9379,9 +9409,11 @@ function renderApprovalCard(ap) {
   const approveBtn = el('button','kt-approval-approve',t('✅ 승인','✅ Approve'));
   const rejectBtn = el('button','kt-approval-reject',t('❌ 거절','❌ Reject'));
   const reviseBtn = el('button','kt-approval-revise',t('💬 수정 지시','💬 Revise'));
-  for (const btn of [approveBtn,rejectBtn,reviseBtn]) btn.type = 'button';
+  const cancelBtn = el('button','kt-approval-cancel',t('취소','Cancel'));
+  for (const btn of [approveBtn,rejectBtn,reviseBtn,cancelBtn]) btn.type = 'button';
   approveBtn.addEventListener('click',event => { event.stopPropagation(); void submitApprovalDecision(ap,'approved','',card); });
   rejectBtn.addEventListener('click',event => { event.stopPropagation(); void submitApprovalDecision(ap,'rejected','',card); });
+  cancelBtn.addEventListener('click',event => { event.stopPropagation(); void submitApprovalCancel(ap,card); });
   const noteWrap = el('div','kt-approval-note-editor');
   noteWrap.hidden = true;
   const noteInput = document.createElement('input');
@@ -9411,7 +9443,7 @@ function renderApprovalCard(ap) {
    if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); submitRevision(); }
   });
   noteWrap.append(noteInput,noteSend);
-  actions.append(approveBtn,rejectBtn,reviseBtn);
+  actions.append(approveBtn,rejectBtn,reviseBtn,cancelBtn);
   card.append(actions,noteWrap);
  } else if (text(ap.decision_note).trim()) {
   card.append(el('div','kt-approval-resolution','💬 ' + text(ap.decision_note)));
