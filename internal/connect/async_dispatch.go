@@ -19,6 +19,11 @@ const (
 	defaultAsyncAckHTTPTimeout     = 10 * time.Second
 	defaultAsyncUpdateTaskTimeout  = 5 * time.Second
 	maxAutoSplitTitleRunes         = 60
+
+	// DefaultAsyncSplitMinRunes is the minimum message length required before
+	// auto-splitting a slow human request into a task:#N room by default. It keeps
+	// one-word replies like "응" from spawning bogus task rooms on a slow turn.
+	DefaultAsyncSplitMinRunes = 12
 )
 
 // AsyncReceptionConfig configures AsyncDispatcher behavior.
@@ -35,7 +40,8 @@ type AsyncReceptionConfig struct {
 	MaxConcurrentRooms int
 	// AutoSplitTask splits slow human requests in direct:/grp: rooms into task:#N topic rooms.
 	AutoSplitTask bool
-	// SplitMinRunes optionally requires at least this many runes before auto-splitting (0 = any length).
+	// SplitMinRunes optionally requires at least this many runes before auto-splitting.
+	// 0 applies DefaultAsyncSplitMinRunes; a negative value disables the minimum length.
 	SplitMinRunes int
 
 	// Hub is used to send instant acks, call SplitTaskFromRoom, and update split tasks.
@@ -132,6 +138,9 @@ func NewAsyncDispatcher(inner Handler, cfg AsyncReceptionConfig) *AsyncDispatche
 	maxConc := cfg.MaxConcurrentRooms
 	if maxConc <= 0 {
 		maxConc = DefaultAsyncMaxConcurrentRooms
+	}
+	if cfg.SplitMinRunes == 0 {
+		cfg.SplitMinRunes = DefaultAsyncSplitMinRunes
 	}
 	return &AsyncDispatcher{
 		inner:         inner,
@@ -313,7 +322,7 @@ func (d *AsyncDispatcher) executeTurn(item asyncQueuedItem) {
 		splitRoomID string
 	)
 
-	if d.cfg.Hub != nil && !d.cfg.SilentAck && isHumanAsyncMessage(m, responderID) {
+	if d.cfg.Hub != nil && (!d.cfg.SilentAck || d.shouldAutoSplit(m, responderID)) && isHumanAsyncMessage(m, responderID) {
 		go func() {
 			defer close(ackDoneCh)
 			timer := time.NewTimer(d.ackDelay)
@@ -452,13 +461,26 @@ func (d *AsyncDispatcher) sendSlowAckOrSplit(ctx context.Context, ackState *Asyn
 			if d.activity != nil && responderID != "" {
 				d.activity.Update(responderID, fmt.Sprintf("업무 #%d 처리 중", taskID))
 			}
-			ackText := fmt.Sprintf("⏳ 접수했습니다 — 업무 #%d로 분리해 백그라운드에서 진행 중입니다. 다른 지시도 바로 주셔도 됩니다.", taskID)
-			d.sendAckMessage(ackCtx, ackState, responderID, m, room, ackText)
+			if !d.cfg.SilentAck {
+				ackText := fmt.Sprintf("⏳ 접수했습니다 — 업무 #%d로 분리해 백그라운드에서 진행 중입니다. 다른 지시도 바로 주셔도 됩니다.", taskID)
+				d.sendAckMessage(ackCtx, ackState, responderID, m, room, ackText)
+			} else if ackState != nil {
+				// The split itself already surfaced the task (source notice card, task board,
+				// live activity badge), so stay silent in chat while still signalling the
+				// handler that this long turn was acknowledged to avoid a duplicate ⏳ notice.
+				ackState.MarkSent()
+			}
 			return taskID, taskRoomID
 		}
 		if err != nil {
 			d.logf("async_dispatch: SplitTaskFromRoom failed for room %s (falling back to plain ack): %v", room, err)
 		}
+	}
+
+	if d.cfg.SilentAck {
+		// SilentAck operators want zero mechanical chat acks; never fall back to a
+		// plain ⏳ message and never claim the turn was acknowledged.
+		return 0, ""
 	}
 
 	plainAck := "⏳ 접수했습니다 — 백그라운드에서 진행 중입니다. 완료되는 대로 바로 보고드리겠습니다."
