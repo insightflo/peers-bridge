@@ -31,7 +31,7 @@ var errHelpShown = errors.New("help shown")
 var boolFlags = map[string]bool{
 	"version": true, "help": true, "h": true, "json": true, "peek": true, "no-download": true, "no-coalesce": true,
 	"self-update": true, "setup-mcp": true, "auto-approve": true, "serve": true, "openclaw": true, "once": true,
-	"force": true, "sync-skill": true, "openbot": true, "herdr": true, "grokbot": true, "hermes": true, "no-auto-register": true, "service": true, "setup-mcp-only": true, "check": true, "dangerously-skip-permissions": true, "yolo": true, "queue-ack": true, "dry-run": true,
+	"force": true, "sync-skill": true, "openbot": true, "herdr": true, "grokbot": true, "hermes": true, "no-auto-register": true, "service": true, "setup-mcp-only": true, "check": true, "dangerously-skip-permissions": true, "yolo": true, "queue-ack": true, "dry-run": true, "async-reception": true, "auto-split-task": true,
 }
 
 type stringSliceFlag []string
@@ -1157,12 +1157,50 @@ func wireDaemon(ctx context.Context, hc *hub.Client, d *connect.Daemon) {
 }
 
 func connectHostHooks(ctx context.Context) connect.HostHooks {
+	return connectHostHooksWithCore(ctx, nil, connect.AsyncReceptionConfig{})
+}
+
+func connectHostHooksWithCore(ctx context.Context, activity *connect.ActivityStreamer, asyncCfg connect.AsyncReceptionConfig) connect.HostHooks {
 	_ = ctx
 	return connect.HostHooks{
 		WireDaemon: func(child *hub.Client, d *connect.Daemon) { wireDaemon(ctx, child, d) },
+		WrapHandler: func(child *hub.Client, inner connect.Handler, injectRoomHeader bool) connect.Handler {
+			return wrapConnectHandler(child, inner, activity, asyncCfg, injectRoomHeader)
+		},
+		Activity: activity,
+		Async:    asyncCfg,
 		UpdateRequestWithClient: func(host *hub.Client) {
 			performRemoteSelfUpdate(host)
 		},
+	}
+}
+
+func wrapConnectHandler(hc *hub.Client, inner connect.Handler, activity *connect.ActivityStreamer, asyncCfg connect.AsyncReceptionConfig, injectRoomHeader bool) connect.Handler {
+	return connect.WrapHandlerWithCommonCore(inner, connect.CoreMiddlewareConfig{
+		Hub:              hc,
+		Activity:         activity,
+		Async:            asyncCfg,
+		InjectRoomHeader: injectRoomHeader,
+		Logger:           func(msg string) { fmt.Fprintln(os.Stderr, msg) },
+	})
+}
+
+type asyncConnectFlags struct {
+	asyncReception bool
+	autoSplitTask  bool
+}
+
+func registerAsyncConnectFlags(f *flag.FlagSet, dst *asyncConnectFlags) {
+	f.BoolVar(&dst.asyncReception, "async-reception", false, "Enable non-blocking async reception with per-room parallel queues (env: PEERS_ASYNC_RECEPTION)")
+	f.BoolVar(&dst.autoSplitTask, "auto-split-task", false, "Automatically split slow human requests into task:#N rooms (env: PEERS_AUTO_SPLIT_TASK)")
+}
+
+func applyAsyncFlagEnvFallbacks(explicit map[string]bool, af *asyncConnectFlags) {
+	if !explicit["async-reception"] {
+		af.asyncReception = config.ParseBoolEnv("PEERS_ASYNC_RECEPTION", af.asyncReception)
+	}
+	if !explicit["auto-split-task"] {
+		af.autoSplitTask = config.ParseBoolEnv("PEERS_AUTO_SPLIT_TASK", af.autoSplitTask)
 	}
 }
 
@@ -1360,6 +1398,7 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 	var grokTimeout *string
 	var herdrFlags herdrConnectFlags
 	hermesFlags := hermesConnectFlags{}
+	asyncFlags := asyncConnectFlags{}
 	connectFS, pos, err := parseFlagsTo("connect", args, stdout, func(f *flag.FlagSet) {
 		cli = f.String("cli", "claude", "cli")
 		mode = f.String("mode", "cli", "mode")
@@ -1392,6 +1431,7 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 		hb = f.Int("heartbeat-interval", 30, "heartbeat seconds")
 		registerHerdrConnectFlags(f, &herdrFlags)
 		registerHermesConnectFlags(f, &hermesFlags)
+		registerAsyncConnectFlags(f, &asyncFlags)
 	})
 	if errors.Is(err, errHelpShown) {
 		return 0
@@ -1405,6 +1445,7 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 	connectFS.Visit(func(f *flag.Flag) { explicitConnect[f.Name] = true })
 	applyHerdrFlagEnvFallbacks(explicitConnect, &herdrFlags)
 	applyHermesFlagEnvFallbacks(explicitConnect, &hermesFlags)
+	applyAsyncFlagEnvFallbacks(explicitConnect, &asyncFlags)
 	if *openbotMode {
 		*mode = "openbot"
 	}
@@ -1421,7 +1462,18 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 		*mode = "service"
 	}
 	_ = maybeSetupConnectMCP(ctx, hc, cfg, *cli, *setupMCP, *setupMCPOnly)
-	hooks := connectHostHooks(ctx)
+	var activity *connect.ActivityStreamer
+	if hc != nil {
+		activity = connect.NewActivityStreamer(connect.ActivityStreamerConfig{Sender: hc})
+		actCtx, cancelAct := context.WithCancel(ctx)
+		defer cancelAct()
+		go activity.Run(actCtx)
+	}
+	asyncCfg := connect.AsyncReceptionConfig{
+		Enabled:       asyncFlags.asyncReception,
+		AutoSplitTask: asyncFlags.autoSplitTask,
+	}
+	hooks := connectHostHooksWithCore(ctx, activity, asyncCfg)
 	pollDur := time.Duration(*poll) * time.Second
 	hbDur := time.Duration(*hb) * time.Second
 	if *configPath != "" {
@@ -1456,6 +1508,7 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 				connect.WithHerdrAttachmentsDir(resolveHerdrAttachmentsDir(herdrFlags.attachmentsDir)),
 				connect.WithHerdrStatusSyncInterval(statusSyncDur),
 				connect.WithHerdrHostIdentity(herdrFlags.hostName, herdrFlags.hostSummary),
+				connect.WithHerdrActivityStreamer(activity),
 				connect.WithHerdrLogger(func(msg string) { fmt.Fprintln(os.Stderr, msg) }),
 			}
 			if err := connect.RunHerdrHost(ctx, herdrHC, cfgHost, connect.NewHcRunner(herdrFlags.hcBin), replyTimeout, pollDur, hbDur, hooks, herdrOpts...); err != nil {
@@ -1504,8 +1557,8 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 			}
 			client := connect.NewHermesClient(hermesAPIURL, hermesAPIKey, *selected)
 			singleHC := newSingleHermesHubClient(hc)
-			ag := &connect.HermesAgent{Hub: singleHC, Client: client, Profile: profileName, Alias: cfg.Name, Timeout: turnTimeout, Logger: func(msg string) { fmt.Fprintln(os.Stderr, msg) }}
-			d := connect.NewDaemon(singleHC, ag)
+			ag := &connect.HermesAgent{Hub: singleHC, Client: client, Profile: profileName, Alias: cfg.Name, Timeout: turnTimeout, Activity: activity, Logger: func(msg string) { fmt.Fprintln(os.Stderr, msg) }}
+			d := connect.NewDaemon(singleHC, wrapConnectHandler(singleHC, ag, activity, asyncCfg, false))
 			wireDaemon(ctx, singleHC, d)
 			d.PollInterval = pollDur
 			d.HeartbeatInterval = hbDur
@@ -1554,6 +1607,8 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 		client := connect.NewHermesClient(hermesAPIURL, hermesAPIKey, profiles...)
 		host := connect.NewDynamicHermesHost(hostClient, client, hostName, profiles...)
 		host.Logger = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
+		host.Activity = activity
+		host.Async = asyncCfg
 		host.AutoRegister = !hermesFlags.noAutoRegister
 		host.TurnTimeout = turnTimeout
 		host.ReportRoutines = config.ParseBoolEnv("HERMES_REPORT_ROUTINES", true)
@@ -1570,7 +1625,7 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 	if *mode == "service" {
 		svc := connect.NewOpenAIService(connect.ServiceBridgeConfig{Endpoint: *endpoint, APIKey: *apiKey, Model: *model, Name: cfg.Name})
 		ag := &connect.ServiceAgent{Hub: hc, Service: svc, SystemPrompt: *systemPrompt}
-		d := connect.NewDaemon(hc, ag)
+		d := connect.NewDaemon(hc, wrapConnectHandler(hc, ag, activity, asyncCfg, true))
 		wireDaemon(ctx, hc, d)
 		d.PollInterval = time.Duration(*poll) * time.Second
 		d.HeartbeatInterval = time.Duration(*hb) * time.Second
@@ -1597,8 +1652,8 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 			}
 			return 0
 		}
-		ag := &connect.OpenBotAgent{Hub: hc, Client: ob, AgentRef: *agent, Alias: cfg.Name}
-		d := connect.NewDaemon(hc, ag)
+		ag := &connect.OpenBotAgent{Hub: hc, Client: ob, AgentRef: *agent, Alias: cfg.Name, Activity: activity}
+		d := connect.NewDaemon(hc, wrapConnectHandler(hc, ag, activity, asyncCfg, false))
 		wireDaemon(ctx, hc, d)
 		d.PollInterval = pollDur
 		d.HeartbeatInterval = hbDur
@@ -1627,10 +1682,11 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 			CoalesceSec:    herdrFlags.coalesceSec,
 			AttachmentsDir: resolveHerdrAttachmentsDir(herdrFlags.attachmentsDir),
 			ReplyWait:      replyTimeout,
+			Activity:       activity,
 			Logger:         func(msg string) { fmt.Fprintln(os.Stderr, msg) },
 		}
 		connect.WireHerdrTranscriptDefaults(ag)
-		d := connect.NewDaemon(hc, ag)
+		d := connect.NewDaemon(hc, wrapConnectHandler(hc, ag, activity, asyncCfg, false))
 		wireDaemon(ctx, hc, d)
 		d.PollInterval = time.Duration(*poll) * time.Second
 		d.HeartbeatInterval = time.Duration(*hb) * time.Second
@@ -1729,6 +1785,8 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 		grokDriver.Logger = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
 		grokHost := connect.NewDynamicGrokBotHost(hostClient, grokDriver, hostClient.Name)
 		grokHost.Logger = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
+		grokHost.Activity = activity
+		grokHost.Async = asyncCfg
 		grokHost.UpdateRequest = hooks.UpdateRequest
 		grokHost.UpdateRequestWithClient = hooks.UpdateRequestWithClient
 		if err := grokHost.Run(ctx, pollDur, hbDur); err != nil {
@@ -1739,8 +1797,9 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 	if *cwd == "" {
 		*cwd, _ = os.Getwd()
 	}
-	ag := &connect.CLIAgent{Hub: hc, CLI: *cli, Alias: cfg.Name, Cwd: *cwd, Model: *model, Persona: *persona, AutoApprove: *autoApprove, Timeout: time.Duration(*timeout) * time.Second, State: connect.NewStateStore(cfg.StateDir)}
-	d := connect.NewDaemon(hc, ag)
+	ag := &connect.CLIAgent{Hub: hc, CLI: *cli, Alias: cfg.Name, Cwd: *cwd, Model: *model, Persona: *persona, AutoApprove: *autoApprove, Timeout: time.Duration(*timeout) * time.Second, State: connect.NewStateStore(cfg.StateDir), Activity: activity}
+	wrapped := wrapConnectHandler(hc, ag, activity, asyncCfg, true)
+	d := connect.NewDaemon(hc, wrapped)
 	ag.Daemon = d
 	wireDaemon(ctx, hc, d)
 	d.PollInterval = pollDur
@@ -1748,6 +1807,9 @@ func cmdConnectWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, ar
 	if *once {
 		if err := d.PollOncePublic(ctx); err != nil {
 			fatalf("connect once: %v", err)
+		}
+		if mw, ok := wrapped.(*connect.CoreMiddleware); ok {
+			mw.Wait()
 		}
 		return 0
 	}

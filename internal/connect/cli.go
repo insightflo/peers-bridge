@@ -734,6 +734,7 @@ type CLIAgent struct {
 	Timeout                         time.Duration
 	State                           *StateStore
 	Daemon                          *Daemon
+	Activity                        *ActivityStreamer
 }
 
 func (a *CLIAgent) Interrupt(reason string) {}
@@ -783,8 +784,13 @@ func (a *CLIAgent) HandleMessages(ctx context.Context, msgs []hub.Message) error
 }
 
 func (a *CLIAgent) process(ctx context.Context, m hub.Message, room string) error {
-	_, _ = a.Hub.SetActivity(ctx, "working", "peers 메시지 처리중")
-	defer a.Hub.SetActivity(context.Background(), "idle", "")
+	if a.Activity != nil && a.Hub != nil && strings.TrimSpace(a.Hub.PeerID()) != "" {
+		lease := a.Activity.Begin(ctx, a.Hub.PeerID(), "peers 메시지 처리중")
+		defer a.Activity.End(context.Background(), lease)
+	} else {
+		_, _ = a.Hub.SetActivity(ctx, "working", "peers 메시지 처리중")
+		defer a.Hub.SetActivity(context.Background(), "idle", "")
+	}
 	cliKind, err := ResolveCLITool(a.CLI)
 	if err != nil {
 		return err
@@ -931,6 +937,9 @@ func LoadHostConfig(path string) (*HostConfig, error) {
 
 type HostHooks struct {
 	WireDaemon              func(*hub.Client, *Daemon)
+	WrapHandler             func(*hub.Client, Handler, bool) Handler
+	Activity                *ActivityStreamer
+	Async                   AsyncReceptionConfig
 	UpdateRequest           func()
 	UpdateRequestWithClient func(*hub.Client)
 	ReconcileDesiredBots    func([]DesiredCLIBot)
@@ -1138,8 +1147,12 @@ func RunCLIHostWithHooks(ctx context.Context, base *hub.Client, configPath, defa
 		if cwd == "" {
 			cwd, _ = os.Getwd()
 		}
-		ag := &CLIAgent{Hub: child, CLI: firstNonEmptyString(b.CLI, "claude"), Alias: b.Alias, Cwd: cwd, Model: b.Model, Persona: b.Persona, AutoApprove: autoApprove || b.AutoApprove, Timeout: timeout, State: NewStateStore(child.StateDir)}
-		d := NewDaemon(child, ag)
+		ag := &CLIAgent{Hub: child, CLI: firstNonEmptyString(b.CLI, "claude"), Alias: b.Alias, Cwd: cwd, Model: b.Model, Persona: b.Persona, AutoApprove: autoApprove || b.AutoApprove, Timeout: timeout, State: NewStateStore(child.StateDir), Activity: hooks.Activity}
+		var handler Handler = ag
+		if hooks.WrapHandler != nil {
+			handler = hooks.WrapHandler(child, handler, true)
+		}
+		d := NewDaemon(child, handler)
 		ag.Daemon = d
 		if hooks.WireDaemon != nil {
 			hooks.WireDaemon(child, d)

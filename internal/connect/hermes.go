@@ -1498,12 +1498,13 @@ func FormatHermesPrompt(m hub.Message, localFiles []string, downloadErr string) 
 }
 
 type HermesAgent struct {
-	Hub     *hub.Client
-	Client  *HermesClient
-	Profile string
-	Alias   string
-	Timeout time.Duration
-	Logger  func(string)
+	Hub      *hub.Client
+	Client   *HermesClient
+	Profile  string
+	Alias    string
+	Timeout  time.Duration
+	Activity *ActivityStreamer
+	Logger   func(string)
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -1548,7 +1549,13 @@ func (a *HermesAgent) HandleMessages(ctx context.Context, msgs []hub.Message) er
 				downloadErr = err.Error()
 			}
 		}
-		_, _ = a.Hub.SetActivity(ctx, "working", "Thinking...")
+		peerID := strings.TrimSpace(a.Hub.PeerID())
+		var lease *ActivityLease
+		if a.Activity != nil && peerID != "" {
+			lease = a.Activity.Begin(ctx, peerID, "Thinking...")
+		} else {
+			_, _ = a.Hub.SetActivity(ctx, "working", "Thinking...")
+		}
 		turnCtx, cancel := context.WithCancel(ctx)
 		a.mu.Lock()
 		a.cancel = cancel
@@ -1559,7 +1566,11 @@ func (a *HermesAgent) HandleMessages(ctx context.Context, msgs []hub.Message) er
 			RoomID: m.RoomID, Timeout: a.Timeout,
 		}, func(stage, detail string) {
 			if detail != "" {
-				_, _ = a.Hub.SetActivity(ctx, "working", detail)
+				if lease != nil {
+					a.Activity.Update(peerID, detail)
+				} else {
+					_, _ = a.Hub.SetActivity(ctx, "working", detail)
+				}
 			}
 		})
 		cancel()
@@ -1576,7 +1587,11 @@ func (a *HermesAgent) HandleMessages(ctx context.Context, msgs []hub.Message) er
 				firstErr = err
 			}
 			_, _ = a.Hub.SendMessage(ctx, m.FromID, "⚠️ [Hermes] 처리 중 오류: "+err.Error(), m.RoomID, m.ID, false, nil)
-			_, _ = a.Hub.SetActivity(context.Background(), "idle", "")
+			if lease != nil {
+				a.Activity.End(context.Background(), lease)
+			} else {
+				_, _ = a.Hub.SetActivity(context.Background(), "idle", "")
+			}
 			continue
 		}
 		text := ""
@@ -1588,7 +1603,11 @@ func (a *HermesAgent) HandleMessages(ctx context.Context, msgs []hub.Message) er
 		if sendErr != nil && firstErr == nil {
 			firstErr = sendErr
 		}
-		_, _ = a.Hub.SetActivity(context.Background(), "idle", "")
+		if lease != nil {
+			a.Activity.End(context.Background(), lease)
+		} else {
+			_, _ = a.Hub.SetActivity(context.Background(), "idle", "")
+		}
 	}
 	return firstErr
 }
@@ -1606,10 +1625,12 @@ type hermesProfileQueue struct {
 }
 
 type DynamicHermesHost struct {
-	Hub    *hub.Client
-	Client *HermesClient
-	Alias  string
-	Logger func(string)
+	Hub      *hub.Client
+	Client   *HermesClient
+	Alias    string
+	Logger   func(string)
+	Activity *ActivityStreamer
+	Async    AsyncReceptionConfig
 
 	DiscoverProfiles      func(context.Context) ([]HermesProfile, error)
 	AutoRegister          bool
@@ -1638,10 +1659,11 @@ type DynamicHermesHost struct {
 	inflightMu sync.Mutex
 	inflight   map[int64]bool
 
-	queuesMu  sync.Mutex
-	queues    map[string]*hermesProfileQueue
-	turnsWG   sync.WaitGroup
-	routineMu sync.Mutex
+	queuesMu   sync.Mutex
+	queues     map[string]*hermesProfileQueue
+	dispatcher *AsyncDispatcher
+	turnsWG    sync.WaitGroup
+	routineMu  sync.Mutex
 
 	wakeCh         chan struct{}
 	streamEventsFn func(context.Context, string, func(hub.Event)) error
@@ -2275,6 +2297,10 @@ func (h *DynamicHermesHost) releaseMessage(m hub.Message) {
 }
 
 func (h *DynamicHermesHost) enqueueMessage(ctx context.Context, m hub.Message) {
+	if disp := h.ensureAsyncDispatcher(); disp != nil {
+		_ = disp.HandleMessages(ctx, []hub.Message{m})
+		return
+	}
 	profile, responder := h.resolveTarget(m.ToID)
 	if profile == "" || responder == "" {
 		h.releaseMessage(m)
@@ -2353,7 +2379,13 @@ func (h *DynamicHermesHost) processQueuedMessage(ctx context.Context, item herme
 			h.log("Hermes attachment download failed: " + err.Error())
 		}
 	}
-	_, _ = h.Hub.SetActivityAs(ctx, responder, "working", "Thinking...")
+	var activityLease *ActivityLease
+	if h.Activity != nil && responder != "" {
+		activityLease = h.Activity.Begin(ctx, responder, "Thinking...")
+		defer h.Activity.End(context.Background(), activityLease)
+	} else {
+		_, _ = h.Hub.SetActivityAs(ctx, responder, "working", "Thinking...")
+	}
 	turnTimeout := h.TurnTimeout
 	if turnTimeout <= 0 {
 		turnTimeout = DefaultHermesTurnTimeout
@@ -2376,6 +2408,10 @@ func (h *DynamicHermesHost) processQueuedMessage(ctx context.Context, item herme
 	result, runErr := h.Client.RunTurn(turnCtx, HermesTurnRequest{
 		Profile: profile, Input: prompt, FilePaths: localFiles, MessageID: m.ID, RoomID: m.RoomID, Timeout: turnTimeout,
 	}, func(stage, detail string) {
+		if activityLease != nil {
+			h.Activity.Update(responder, hermesProgressActivityDetail(stage, detail))
+			return
+		}
 		if time.Since(lastActivity) < 2*time.Second {
 			return
 		}
@@ -2400,13 +2436,72 @@ func (h *DynamicHermesHost) processQueuedMessage(ctx context.Context, item herme
 	if _, err := h.Hub.SendMessageAsReply(ctx, responder, m.FromID, m.RoomID, m.ID, replyText, false, mediaPaths); err != nil {
 		h.log("Hermes reply delivery failed: " + err.Error())
 	}
-	_, _ = h.Hub.SetActivityAs(context.Background(), responder, "idle", "")
+	if activityLease == nil {
+		_, _ = h.Hub.SetActivityAs(context.Background(), responder, "idle", "")
+	}
 	for _, id := range messageIDs(m) {
 		_ = h.Hub.MarkMessageDelivered(context.Background(), id)
 	}
 }
 
-func (h *DynamicHermesHost) WaitForTurns() { h.turnsWG.Wait() }
+type hermesSyncMessageHandler struct {
+	host *DynamicHermesHost
+}
+
+func (s *hermesSyncMessageHandler) HandleMessages(ctx context.Context, msgs []hub.Message) error {
+	for _, m := range msgs {
+		profile, responder := s.host.resolveTarget(m.ToID)
+		if profile == "" || responder == "" {
+			s.host.releaseMessage(m)
+			continue
+		}
+		s.host.processQueuedMessage(ctx, hermesQueuedMessage{message: m, profile: profile, responder: responder})
+	}
+	return nil
+}
+
+func (s *hermesSyncMessageHandler) Interrupt(reason string) {
+	s.host.interruptActiveRuns()
+}
+
+func (h *DynamicHermesHost) ensureAsyncDispatcher() *AsyncDispatcher {
+	if !h.Async.Enabled {
+		return nil
+	}
+	h.queuesMu.Lock()
+	defer h.queuesMu.Unlock()
+	if h.dispatcher == nil {
+		cfg := h.Async
+		cfg.Enabled = true
+		if cfg.Hub == nil {
+			cfg.Hub = h.Hub
+		}
+		if cfg.Activity == nil {
+			cfg.Activity = h.Activity
+		}
+		if cfg.Logger == nil {
+			cfg.Logger = h.Logger
+		}
+		if cfg.ResponderID == nil {
+			cfg.ResponderID = func(m hub.Message) string {
+				_, responder := h.resolveTarget(m.ToID)
+				return responder
+			}
+		}
+		h.dispatcher = NewAsyncDispatcher(&hermesSyncMessageHandler{host: h}, cfg)
+	}
+	return h.dispatcher
+}
+
+func (h *DynamicHermesHost) WaitForTurns() {
+	h.turnsWG.Wait()
+	h.queuesMu.Lock()
+	disp := h.dispatcher
+	h.queuesMu.Unlock()
+	if disp != nil {
+		disp.Wait()
+	}
+}
 
 func (h *DynamicHermesHost) interruptProfile(profile string) {
 	profile = canonicalHermesProfileName(profile)
@@ -2433,7 +2528,7 @@ func (h *DynamicHermesHost) interruptPeer(peerID string) {
 	h.interruptProfile(profile)
 }
 
-func (h *DynamicHermesHost) Interrupt(reason string) {
+func (h *DynamicHermesHost) interruptActiveRuns() {
 	h.activeMu.Lock()
 	cancels := make([]context.CancelFunc, 0, len(h.activeCancels))
 	for _, cancel := range h.activeCancels {
@@ -2450,6 +2545,17 @@ func (h *DynamicHermesHost) Interrupt(reason string) {
 			cancelStop()
 		}
 	}
+}
+
+func (h *DynamicHermesHost) Interrupt(reason string) {
+	h.queuesMu.Lock()
+	disp := h.dispatcher
+	h.queuesMu.Unlock()
+	if disp != nil {
+		disp.Interrupt(reason)
+		return
+	}
+	h.interruptActiveRuns()
 }
 
 func (h *DynamicHermesHost) processInterruptSeq(peerID string, seq int64) bool {
@@ -2655,7 +2761,7 @@ func (h *DynamicHermesHost) Run(ctx context.Context, poll, hbInterval time.Durat
 	defer func() {
 		cancel()
 		h.Interrupt("shutdown")
-		h.turnsWG.Wait()
+		h.WaitForTurns()
 		bgWG.Wait()
 		if !h.SkipUnregisterOnExit {
 			_, _ = h.Hub.Unregister(context.Background(), h.PeerID())
@@ -2741,6 +2847,8 @@ func RunDynamicHermesHost(ctx context.Context, base *hub.Client, client *HermesC
 		profiles = client.Profiles()
 	}
 	host := NewDynamicHermesHost(hostClient, client, hostClient.Name, profiles...)
+	host.Activity = hooks.Activity
+	host.Async = hooks.Async
 	host.UpdateRequest = hooks.UpdateRequest
 	host.UpdateRequestWithClient = hooks.UpdateRequestWithClient
 	return host.Run(ctx, poll, hbInterval)

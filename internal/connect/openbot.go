@@ -464,23 +464,8 @@ func promptQuote(s string) string {
 }
 
 func classifyRoomKind(roomID string) string {
-	roomID = strings.TrimSpace(roomID)
-	switch {
-	case roomID == "":
-		return ""
-	case roomID == "all":
-		return "Broadcast"
-	case strings.HasPrefix(roomID, "direct:"):
-		return "1:1 DM"
-	case strings.HasPrefix(roomID, "grp:"):
-		return "Group Chat"
-	case strings.HasPrefix(roomID, "task:"):
-		return "Task Topic Room"
-	case strings.HasPrefix(roomID, "peer:"):
-		return "Bot-to-Bot DM"
-	default:
-		return ""
-	}
+	_, label := ClassifyRoomScope(roomID)
+	return label
 }
 
 func formatRoomSwitchNotice(prevRoomID, currRoomID string, includeReplyFlag bool) string {
@@ -489,14 +474,19 @@ func formatRoomSwitchNotice(prevRoomID, currRoomID string, includeReplyFlag bool
 	if prevRoomID == "" || currRoomID == "" || prevRoomID == currRoomID {
 		return ""
 	}
-	currLabel := currRoomID
-	if kind := classifyRoomKind(currRoomID); kind != "" {
-		currLabel = currRoomID + " · " + kind
+	scope, label := ClassifyRoomScope(currRoomID)
+	header := FormatRoomContextHeader(
+		RoomRef{ID: prevRoomID},
+		RoomRef{ID: currRoomID, Scope: scope, Label: label},
+		true,
+		includeReplyFlag,
+	)
+	for _, line := range strings.Split(header, "\n") {
+		if strings.HasPrefix(line, "[ROOM SWITCH:") {
+			return line
+		}
 	}
-	if includeReplyFlag {
-		return fmt.Sprintf("[ROOM SWITCH: 이전 방(%s) → 현재 방(%s) — 이전 방 대화/작업 내용을 이 방 답장에 절대 섞지 말고, 오직 현재 방(%s) 맥락에만 응답하세요. 반드시 --room %s로 회신하세요.]", prevRoomID, currLabel, currRoomID, promptQuote(currRoomID))
-	}
-	return fmt.Sprintf("[ROOM SWITCH: 이전 방(%s) → 현재 방(%s) — 이전 방 대화/작업/결정 내용을 이 방 답장에 절대 섞지 말고, 오직 현재 방(%s) 맥락에만 응답하세요.]", prevRoomID, currLabel, currRoomID)
+	return ""
 }
 
 func FormatOpenBotPeerPrompt(m hub.Message, selfAlias string) string {
@@ -610,25 +600,27 @@ type OpenBotAgent struct {
 	Client          *OpenBotClient
 	AgentRef, Alias string
 	DeliveryTimeout time.Duration
+	Activity        *ActivityStreamer
 
-	lastRoomMu sync.Mutex
-	lastRoom   string
+	lastRoomMu  sync.Mutex
+	roomTracker *RoomContextTracker
+}
+
+func (a *OpenBotAgent) ensureRoomTracker() *RoomContextTracker {
+	a.lastRoomMu.Lock()
+	defer a.lastRoomMu.Unlock()
+	if a.roomTracker == nil {
+		a.roomTracker = NewRoomContextTracker()
+	}
+	return a.roomTracker
 }
 
 func (a *OpenBotAgent) lastRoomSnapshot() string {
-	a.lastRoomMu.Lock()
-	defer a.lastRoomMu.Unlock()
-	return a.lastRoom
+	return a.ensureRoomTracker().LastRoom("self")
 }
 
 func (a *OpenBotAgent) setLastRoom(roomID string) {
-	roomID = strings.TrimSpace(roomID)
-	if roomID == "" {
-		return
-	}
-	a.lastRoomMu.Lock()
-	a.lastRoom = roomID
-	a.lastRoomMu.Unlock()
+	a.ensureRoomTracker().Commit("self", roomID)
 }
 
 func (a *OpenBotAgent) Interrupt(reason string) {}
@@ -727,7 +719,24 @@ func (a *OpenBotAgent) waitForDelivery(ctx context.Context, agentID string) (str
 func (a *OpenBotAgent) HandleMessages(ctx context.Context, msgs []hub.Message) error {
 	var firstErr error
 	for _, m := range msgs {
-		_, _ = a.Hub.SetActivity(ctx, "working", "OpenBot agent로 전달중")
+		selfPeerID := ""
+		if a.Hub != nil {
+			selfPeerID = strings.TrimSpace(a.Hub.PeerID())
+		}
+		var lease *ActivityLease
+		if a.Activity != nil && selfPeerID != "" {
+			lease = a.Activity.Begin(ctx, selfPeerID, "OpenBot agent로 전달중")
+		} else {
+			_, _ = a.Hub.SetActivity(ctx, "working", "OpenBot agent로 전달중")
+		}
+		endActivity := func() {
+			if lease != nil {
+				a.Activity.End(context.Background(), lease)
+			} else {
+				_, _ = a.Hub.SetActivity(ctx, "idle", "")
+			}
+		}
+
 		agentRef := a.AgentRef
 		agents, listErr := a.Client.ListAgents(ctx)
 		if listErr == nil {
@@ -740,13 +749,9 @@ func (a *OpenBotAgent) HandleMessages(ctx context.Context, msgs []hub.Message) e
 				if shouldReplyError(m, a.Hub.PeerID()) {
 					_, _ = a.Hub.SendMessage(ctx, m.FromID, "OpenBot 대상 에이전트를 찾을 수 없습니다: "+err.Error(), m.RoomID, m.ID, false, nil)
 				}
-				_, _ = a.Hub.SetActivity(ctx, "idle", "")
+				endActivity()
 				continue
 			}
-		}
-		selfPeerID := ""
-		if a.Hub != nil {
-			selfPeerID = a.Hub.PeerID()
 		}
 		currRoom := strings.TrimSpace(m.RoomID)
 		prevRoom := a.lastRoomSnapshot()
@@ -757,11 +762,15 @@ func (a *OpenBotAgent) HandleMessages(ctx context.Context, msgs []hub.Message) e
 				a.Hub.SetBackendHealth("degraded", err.Error())
 			}
 			_, _ = a.Hub.SendMessage(ctx, m.FromID, "OpenBot 전달에 실패했습니다: "+err.Error(), m.RoomID, m.ID, false, nil)
-			_, _ = a.Hub.SetActivity(ctx, "idle", "")
+			endActivity()
 			continue
 		}
 		a.Hub.SetBackendHealth("ok", "")
-		_, _ = a.Hub.SetActivity(ctx, "waiting", "OpenBot 응답 대기중")
+		if lease != nil {
+			a.Activity.Update(selfPeerID, "응답 대기 중")
+		} else {
+			_, _ = a.Hub.SetActivity(ctx, "working", "응답 대기 중")
+		}
 		status, waitErr := a.waitForDelivery(ctx, agentID)
 		if waitErr != nil {
 			_, _ = a.Hub.SendMessage(ctx, m.FromID, "OpenBot 배달 상태 확인에 실패했습니다: "+waitErr.Error(), m.RoomID, m.ID, false, nil)
@@ -774,7 +783,7 @@ func (a *OpenBotAgent) HandleMessages(ctx context.Context, msgs []hub.Message) e
 		} else if currRoom != "" {
 			a.setLastRoom(currRoom)
 		}
-		_, _ = a.Hub.SetActivity(ctx, "idle", "")
+		endActivity()
 	}
 	return firstErr
 }
@@ -788,10 +797,11 @@ type openBotTarget struct {
 }
 
 type DynamicOpenBotHost struct {
-	Hub    *hub.Client
-	Client *OpenBotClient
-	Alias  string
-	Logger func(string)
+	Hub      *hub.Client
+	Client   *OpenBotClient
+	Alias    string
+	Logger   func(string)
+	Activity *ActivityStreamer
 
 	AgentsRefreshInterval      time.Duration
 	AgentsFailureRetryCooldown time.Duration
@@ -803,7 +813,7 @@ type DynamicOpenBotHost struct {
 	mu                       sync.RWMutex
 	agents                   []openBotAgentInfo
 	served                   map[string]hub.ServedPeer
-	lastRoomByAgent          map[string]string
+	roomTracker              *RoomContextTracker
 	lastAgentsRefresh        time.Time
 	lastAgentsRefreshAttempt time.Time
 	routineMu                sync.Mutex
@@ -814,7 +824,7 @@ type DynamicOpenBotHost struct {
 
 func NewDynamicOpenBotHost(hc *hub.Client, client *OpenBotClient, alias string) *DynamicOpenBotHost {
 	return &DynamicOpenBotHost{
-		Hub: hc, Client: client, Alias: alias, served: map[string]hub.ServedPeer{}, lastRoomByAgent: map[string]string{}, Logger: func(string) {},
+		Hub: hc, Client: client, Alias: alias, served: map[string]hub.ServedPeer{}, roomTracker: NewRoomContextTracker(), Logger: func(string) {},
 		AgentsRefreshInterval:      openBotAgentsRefreshInterval(),
 		AgentsFailureRetryCooldown: 15 * time.Second,
 		ReportRoutines:             config.ParseBoolEnv("OPENBOT_REPORT_ROUTINES", true),
@@ -834,28 +844,28 @@ func openBotRoomKey(target openBotTarget) string {
 	return strings.ToLower(strings.TrimSpace(target.SelfAlias))
 }
 
-func (h *DynamicOpenBotHost) lastRoomForAgent(agentKey string) string {
-	agentKey = strings.TrimSpace(agentKey)
-	if agentKey == "" {
-		return ""
-	}
+func (h *DynamicOpenBotHost) ensureRoomTracker() *RoomContextTracker {
 	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return h.lastRoomByAgent[agentKey]
+	tr := h.roomTracker
+	h.mu.RUnlock()
+	if tr != nil {
+		return tr
+	}
+	h.mu.Lock()
+	if h.roomTracker == nil {
+		h.roomTracker = NewRoomContextTracker()
+	}
+	tr = h.roomTracker
+	h.mu.Unlock()
+	return tr
+}
+
+func (h *DynamicOpenBotHost) lastRoomForAgent(agentKey string) string {
+	return h.ensureRoomTracker().LastRoom(agentKey)
 }
 
 func (h *DynamicOpenBotHost) setLastRoomForAgent(agentKey, roomID string) {
-	agentKey = strings.TrimSpace(agentKey)
-	roomID = strings.TrimSpace(roomID)
-	if agentKey == "" || roomID == "" {
-		return
-	}
-	h.mu.Lock()
-	if h.lastRoomByAgent == nil {
-		h.lastRoomByAgent = map[string]string{}
-	}
-	h.lastRoomByAgent[agentKey] = roomID
-	h.mu.Unlock()
+	h.ensureRoomTracker().Commit(agentKey, roomID)
 }
 
 func (h *DynamicOpenBotHost) Interrupt(reason string) {}
@@ -1099,7 +1109,16 @@ func (h *DynamicOpenBotHost) HandleMessages(ctx context.Context, msgs []hub.Mess
 			}
 			continue
 		}
-		_, _ = h.Hub.SetActivity(ctx, "working", "OpenBot agent로 전달중")
+		actPeerID := strings.TrimSpace(target.PeerID)
+		if actPeerID == "" && h.Hub != nil {
+			actPeerID = strings.TrimSpace(h.Hub.PeerID())
+		}
+		var lease *ActivityLease
+		if h.Activity != nil && actPeerID != "" {
+			lease = h.Activity.Begin(ctx, actPeerID, "OpenBot agent로 전달중")
+		} else {
+			_, _ = h.Hub.SetActivity(ctx, "working", "OpenBot agent로 전달중")
+		}
 		agentKey := openBotRoomKey(target)
 		currRoom := strings.TrimSpace(m.RoomID)
 		prevRoom := h.lastRoomForAgent(agentKey)
@@ -1122,7 +1141,11 @@ func (h *DynamicOpenBotHost) HandleMessages(ctx context.Context, msgs []hub.Mess
 				}
 			}
 		}
-		_, _ = h.Hub.SetActivity(ctx, "idle", "")
+		if lease != nil {
+			h.Activity.End(context.Background(), lease)
+		} else {
+			_, _ = h.Hub.SetActivity(ctx, "idle", "")
+		}
 	}
 	return firstErr
 }
@@ -1140,10 +1163,15 @@ func RunDynamicOpenBotHost(ctx context.Context, base *hub.Client, clientTemplate
 	host.PID = 0
 	client := clientTemplate.Clone()
 	dyn := NewDynamicOpenBotHost(host, client, host.Name)
+	dyn.Activity = hooks.Activity
 	if err := dyn.RefreshAgents(ctx); err != nil {
 		dyn.log("OpenBot agent list unavailable at startup: " + err.Error())
 	}
-	d := NewDaemon(host, dyn)
+	var handler Handler = dyn
+	if hooks.WrapHandler != nil {
+		handler = hooks.WrapHandler(host, handler, false)
+	}
+	d := NewDaemon(host, handler)
 	d.PollInterval = poll
 	d.HeartbeatInterval = hb
 	if hooks.UpdateRequestWithClient != nil {
@@ -1493,8 +1521,12 @@ func RunOpenBotHost(ctx context.Context, base *hub.Client, cfg *OpenBotHostConfi
 		child.Summary = specCfg.Summary
 		child.StateDir = filepath.Join(base.StateDir, "children", spec.ID)
 		client := clientTemplate.Clone()
-		ag := &OpenBotAgent{Hub: child, Client: client, AgentRef: firstNonEmptyString(specCfg.Agent, specCfg.Alias), Alias: specCfg.Alias}
-		d := NewDaemon(child, ag)
+		ag := &OpenBotAgent{Hub: child, Client: client, AgentRef: firstNonEmptyString(specCfg.Agent, specCfg.Alias), Alias: specCfg.Alias, Activity: hooks.Activity}
+		var handler Handler = ag
+		if hooks.WrapHandler != nil {
+			handler = hooks.WrapHandler(child, handler, false)
+		}
+		d := NewDaemon(child, handler)
 		if hooks.WireDaemon != nil {
 			hooks.WireDaemon(child, d)
 		}
