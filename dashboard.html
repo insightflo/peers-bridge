@@ -435,6 +435,15 @@ dialog.kt-messenger.dragging .ktm-side-head,dialog.kt-messenger.dragging .ktm-he
 .kt-row.right .kt-code-block{background:rgba(0,0,0,.08);border-color:rgba(0,0,0,.14);color:#191919}
 .kt-inline-code{padding:1px 4.5px;border-radius:4px;background:rgba(128,128,128,.18);font:11.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace}
 .kt-row.right .kt-inline-code{background:rgba(0,0,0,.1)}
+.kt-md-heading{display:block;font-weight:700;line-height:1.32;letter-spacing:-.005em;white-space:pre-wrap;overflow-wrap:anywhere;color:inherit}
+.kt-md-h1{font-size:15px;margin:3px 0 1px}
+.kt-md-h2{font-size:13.5px;margin:2px 0 1px}
+.kt-md-h3{font-size:12.8px;margin:1px 0 0}
+.kt-md-h4{font-size:12.1px;margin:1px 0 0;font-weight:600;opacity:.94}
+.kt-md-heading .kt-inline-code{font-size:inherit;font-weight:500}
+.kt-file-ref{display:inline-block;max-width:100%;padding:0 5px;border-radius:5px;border:1px solid rgba(128,128,128,.26);background:rgba(128,128,128,.16);font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:baseline}
+.kt-row.right .kt-file-ref{background:rgba(0,0,0,.09);border-color:rgba(0,0,0,.14)}
+.kt-row.right.peer-b .kt-file-ref{background:rgba(128,128,128,.18);border-color:rgba(128,128,128,.26)}
 .kt-diagram-card{display:flex;flex-direction:column;border-radius:10px;border:1px solid var(--kt-left-attach-border);background:rgba(128,128,128,.06);overflow:hidden;max-width:100%}
 .kt-row.right .kt-diagram-card{border-color:rgba(0,0,0,.16);background:rgba(0,0,0,.05)}
 .kt-diagram-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 9px;border-bottom:1px solid var(--kt-left-attach-border);background:rgba(128,128,128,.1)}
@@ -18367,7 +18376,7 @@ if ($('linkSafetyCloseX')) $('linkSafetyCloseX').addEventListener('click',() => 
 if ($('linkSafetyDialog')) $('linkSafetyDialog').addEventListener('click',event => { if (event.target === $('linkSafetyDialog')) $('linkSafetyDialog').close(); });
 function appendInlineRich(container, rawStr) {
  const str = text(rawStr);
- const re = /(`[^`\n]+`)|(\*\*[^*\n]+?\*\*)|(\[([^\]\n]{1,200})\]\((https?:\/\/[^\s<>)"]+)\))|(https?:\/\/[^\s<>"]+)|((?:^|\s)@[^\s@]+)/g;
+ const re = /(`[^`\n]+`)|(\*\*[^*\n]+?\*\*)|(\[([^\]\n]{1,200})\]\((file:\/\/[^\s<>)`]+)\))|(\[([^\]\n]{1,200})\]\((https?:\/\/[^\s<>)"]+)\))|(https?:\/\/[^\s<>"]+)|((?:^|\s)@[^\s@]+)/g;
  let last = 0, m;
  while ((m = re.exec(str)) !== null) {
   if (m[1]) {
@@ -18381,16 +18390,24 @@ function appendInlineRich(container, rawStr) {
    container.append(strong);
    last = m.index + m[2].length;
   } else if (m[3]) {
-   const label = text(m[4]).trim();
-   let url = text(m[5]).trim();
+   // Local file reference: clean chip with the label only — never a clickable file:// link, never the raw path.
+   if (m.index > last) container.append(document.createTextNode(str.slice(last, m.index)));
+   const rawLabel = text(m[4]).trim();
+   const baseName = text(m[5]).trim().split('/').filter(Boolean).pop() || '';
+   const label = rawLabel || baseName || t('첨부 파일','file');
+   container.append(el('span','kt-file-ref',label));
+   last = m.index + m[3].length;
+  } else if (m[6]) {
+   const label = text(m[7]).trim();
+   let url = text(m[8]).trim();
    if (m.index > last) container.append(document.createTextNode(str.slice(last, m.index)));
    const a = document.createElement('a');
    a.className = 'kt-link'; a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = label || url;
    a.addEventListener('click',event => { event.preventDefault(); event.stopPropagation(); openLinkWithSafetyCheck(url, label); });
    container.append(a);
-   last = m.index + m[3].length;
-  } else if (m[6]) {
-   let url = m[6], trail = '';
+   last = m.index + m[6].length;
+  } else if (m[9]) {
+   let url = m[9], trail = '';
    while (url.length > 8 && /[.,!?;:)\]}'"]$/.test(url)) { trail = url.slice(-1) + trail; url = url.slice(0,-1); }
    if (m.index > last) container.append(document.createTextNode(str.slice(last, m.index)));
    const a = document.createElement('a');
@@ -18398,9 +18415,9 @@ function appendInlineRich(container, rawStr) {
    a.addEventListener('click',event => { event.preventDefault(); event.stopPropagation(); openLinkWithSafetyCheck(url, url); });
    container.append(a);
    if (trail) container.append(document.createTextNode(trail));
-   last = m.index + m[6].length;
-  } else if (m[7]) {
-   const full = m[7], lead = /^\s/.test(full) ? full[0] : '', token = lead ? full.slice(1) : full;
+   last = m.index + m[9].length;
+  } else if (m[10]) {
+   const full = m[10], lead = /^\s/.test(full) ? full[0] : '', token = lead ? full.slice(1) : full;
    const idx = m.index + lead.length;
    if (idx > last) container.append(document.createTextNode(str.slice(last, idx)));
    container.append(el('span','kt-mention',token));
@@ -18408,6 +18425,34 @@ function appendInlineRich(container, rawStr) {
   }
  }
  if (last < str.length) container.append(document.createTextNode(str.slice(last)));
+}
+const MD_HEADING_RE = /^(#{1,4})\s+(.+)$/;
+function renderRichTextNodes(rawContent) {
+ const src = text(rawContent);
+ const nodes = [];
+ let buf = [];
+ const flushText = () => {
+  if (!buf.length) return;
+  const joined = buf.join('\n').replace(/^\n+|\n+$/g,'');
+  buf = [];
+  if (!joined) return;
+  const p = el('p','kt-text');
+  appendInlineRich(p, joined);
+  nodes.push(p);
+ };
+ for (const line of src.split(/\r?\n/)) {
+  const hm = MD_HEADING_RE.exec(text(line).trim());
+  if (hm) {
+   flushText();
+   const heading = el('div', 'kt-md-heading kt-md-h' + hm[1].length);
+   appendInlineRich(heading, hm[2]);
+   nodes.push(heading);
+   continue;
+  }
+  buf.push(line);
+ }
+ flushText();
+ return nodes;
 }
 function splitMdTableRow(line) {
  const trimmed = text(line).trim();
@@ -18662,17 +18707,19 @@ function renderMentionParagraph(rawText, bubbleEl = null) {
  flushText();
  if (!blocks.length) return el('p','kt-text');
  if (blocks.length === 1 && blocks[0].type === 'text') {
-  const p = el('p','kt-text');
-  appendInlineRich(p, str);
-  return p;
+  // Gate: single text blocks must still run heading detection so `### Title` never leaks raw hashes.
+  const nodes = renderRichTextNodes(blocks[0].content);
+  if (!nodes.length) return el('p','kt-text');
+  if (nodes.length === 1 && nodes[0].className === 'kt-text') return nodes[0];
+  const single = el('div','kt-rich-body');
+  single.append(...nodes);
+  return single;
  }
  const root = el('div','kt-rich-body');
  let hasRichBlock = false;
  for (const blk of blocks) {
   if (blk.type === 'text') {
-   const p = el('p','kt-text');
-   appendInlineRich(p, blk.content);
-   root.append(p);
+   root.append(...renderRichTextNodes(blk.content));
   } else if (blk.type === 'code') {
    hasRichBlock = true;
    const card = el('div', 'kt-code-card');
