@@ -30,6 +30,7 @@ import '../widgets/rich_message_body.dart';
 import '../widgets/typing_dots.dart';
 import '../widgets/voice_settings_sheet.dart';
 import 'board_tab.dart';
+import 'hubbot_settings_sheet.dart';
 import 'voice_call_screen.dart';
 
 typedef PendingAttachmentPicker = Future<List<PendingAttachment>> Function();
@@ -2451,6 +2452,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     _textCtrl.addListener(_onComposerTextChanged);
     _voiceSub = _voice.events.listen(_onVoiceEvent);
     final cachedMsgs = widget.controller.messagesForRoom(widget.roomId);
+    if (widget.roomId == 'direct:hubbot' && cachedMsgs.isEmpty) {
+      // Seed the HubBot welcome/onboarding choices exactly once so a fresh
+      // direct:hubbot room is never an empty dead-end.
+      unawaited(widget.controller.ensureHubBotWelcome());
+    }
     // Snapshot exact unread incoming watermark BEFORE setOpenRoom clears it.
     _snapshotInitialUnreadWatermark(widget.roomId);
     unawaited(_restoreDraft());
@@ -6833,6 +6839,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final isAll = widget.roomId == 'all';
     final isGroup = widget.roomId.startsWith('grp:');
     final isTaskTopic = widget.roomId.startsWith('task:');
+    final isHubBot = widget.roomId == 'direct:hubbot';
+    final hubbot = isHubBot ? widget.controller.hubbot : null;
     final isMulti = isGroup || isTaskTopic || isAll;
     final roomInfo = (isGroup || isTaskTopic)
         ? widget.controller.roomById(widget.roomId)
@@ -6892,6 +6900,17 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             );
       subtitleColor = activeCount > 0
           ? (isDark ? AppColors.cyan : const Color(0xFF075985))
+          : cs.onSurface.withValues(alpha: mutedTextAlpha);
+    } else if (isHubBot) {
+      final modeLabel = hubbot?.isAutonomous == true
+          ? s.t('AI 자율', 'AI Autonomous')
+          : s.t('기본 운영 모드', 'Built-in mode');
+      final model = hubbot?.model.trim() ?? '';
+      subtitleText = hubbot != null && hubbot.isAutonomous && model.isNotEmpty
+          ? '$modeLabel · $model'
+          : modeLabel;
+      subtitleColor = hubbot?.isAutonomous == true
+          ? (isDark ? AppColors.teal : const Color(0xFF0F766E))
           : cs.onSurface.withValues(alpha: mutedTextAlpha);
     } else if (directPeer != null) {
       if (directPeer.muted) {
@@ -7020,6 +7039,29 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ),
         title: Row(
           children: [
+            if (isHubBot) ...[
+              BotAvatarWidget(
+                key: const ValueKey('chat-appbar-hubbot-avatar'),
+                characterOverride: (hubbot?.avatarId.trim().isNotEmpty ?? false)
+                    ? hubbot!.avatarId.trim()
+                    : 'spark',
+                colorOverride: (hubbot?.avatarColor.trim().isNotEmpty ?? false)
+                    ? hubbot!.avatarColor.trim()
+                    : 'teal',
+                size: 32,
+                isOffline: hubbot?.online == false,
+                slimeState: resolveBotSlimeState(
+                  status: hubbot?.online == false
+                      ? 'offline'
+                      : (hubbot?.status ?? 'online'),
+                  activity: hubbot?.activity,
+                  isBusy: hubbot?.isWorking ?? false,
+                ),
+                animate: false,
+                semanticLabel: s.t('허브봇 아바타', 'HubBot avatar'),
+              ),
+              const SizedBox(width: 8),
+            ],
             if (directPeer != null && !directPeer.isHuman) ...[
               BotAvatarWidget(
                 key: ValueKey('chat-appbar-bot-avatar-${directPeer.id}'),
@@ -7167,6 +7209,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ],
         ),
         actions: [
+          if (isHubBot)
+            IconButton(
+              key: const ValueKey('chat-hubbot-settings-btn'),
+              visualDensity: isNarrow
+                  ? VisualDensity.compact
+                  : VisualDensity.standard,
+              constraints: compactActionConstraints ??
+                  const BoxConstraints(minWidth: 48, minHeight: 48),
+              padding: isNarrow ? const EdgeInsets.all(6) : null,
+              tooltip: s.t('허브봇 AI 두뇌 설정', 'HubBot AI brain settings'),
+              icon: const Icon(Icons.tune_rounded, size: 20),
+              onPressed: () => showHubBotSettingsSheet(
+                context,
+                widget.controller,
+              ),
+            ),
           Semantics(
             button: true,
             label: _searchOpen

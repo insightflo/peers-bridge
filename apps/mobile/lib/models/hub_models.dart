@@ -1542,6 +1542,525 @@ class LinkSafetyResult {
   }
 }
 
+/// Pending action a built-in HubBot is waiting for human confirmation on.
+class HubBotPendingAction {
+  const HubBotPendingAction({this.id = '', this.summary = ''});
+
+  final String id;
+  final String summary;
+
+  bool get isEmpty => id.trim().isEmpty && summary.trim().isEmpty;
+
+  factory HubBotPendingAction.fromJson(Map<String, dynamic> json) {
+    return HubBotPendingAction(
+      id: _stringOrNull(json['id']) ?? '',
+      summary: _stringOrNull(json['summary']) ?? '',
+    );
+  }
+}
+
+/// Last message preview the hub reports for the built-in HubBot.
+class HubBotLastMessage {
+  const HubBotLastMessage({
+    this.id = 0,
+    this.fromId = '',
+    this.text = '',
+    this.createdAt = '',
+  });
+
+  final int id;
+  final String fromId;
+  final String text;
+  final String createdAt;
+
+  factory HubBotLastMessage.fromJson(Map<String, dynamic> json) {
+    return HubBotLastMessage(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      fromId: _stringOrNull(json['from_id']) ?? '',
+      text: _stringOrNull(json['text']) ?? '',
+      createdAt: _stringOrNull(json['created_at']) ?? '',
+    );
+  }
+}
+
+/// Built-in HubBot descriptor returned in `snapshot.hubbot`.
+///
+/// Older hubs omit this field entirely; [HubSnapshot.hubbot] stays `null` and
+/// every screen renders without a HubBot entry.
+class HubBotInfo {
+  const HubBotInfo({
+    this.id = 'hubbot',
+    this.name = 'hubbot',
+    this.displayName = '허브봇',
+    this.kind = 'hubbot',
+    this.isBuiltin = true,
+    this.status = 'online',
+    this.online = true,
+    this.roomId = 'direct:hubbot',
+    this.activity = 'idle',
+    this.activityDetail = '',
+    this.summary = '',
+    this.mode = 'builtin_stage1',
+    this.provider = '',
+    this.authType = 'none',
+    this.model = '',
+    this.configured = false,
+    this.confirmBeforeAction = true,
+    this.autoWelcome = true,
+    this.avatarId = 'spark',
+    this.avatarColor = '',
+    this.pendingAction,
+    this.lastMessage,
+  });
+
+  final String id;
+  final String name;
+  final String displayName;
+  final String kind;
+  final bool isBuiltin;
+  final String status;
+  final bool online;
+  final String roomId;
+  final String activity;
+  final String activityDetail;
+  final String summary;
+  final String mode;
+  final String provider;
+  final String authType;
+  final String model;
+  final bool configured;
+  final bool confirmBeforeAction;
+  final bool autoWelcome;
+  final String avatarId;
+  final String avatarColor;
+  final HubBotPendingAction? pendingAction;
+  final HubBotLastMessage? lastMessage;
+
+  String get label {
+    final value = displayName.trim().isNotEmpty ? displayName.trim() : name;
+    return value.trim().isNotEmpty ? value.trim() : '허브봇';
+  }
+
+  bool get isAutonomous => mode.trim().toLowerCase() == 'autonomous';
+
+  bool get isWorking => activity.trim().toLowerCase() == 'working';
+
+  bool get hasPendingAction => pendingAction?.isEmpty == false;
+
+  factory HubBotInfo.fromJson(Map<String, dynamic> json) {
+    final rawPending = json['pending_action'];
+    final rawLast = json['last_message'];
+    return HubBotInfo(
+      id: _stringOrNull(json['id']) ?? 'hubbot',
+      name: _stringOrNull(json['name']) ?? 'hubbot',
+      displayName: _stringOrNull(json['display_name']) ?? '허브봇',
+      kind: _stringOrNull(json['kind']) ?? 'hubbot',
+      isBuiltin: json['is_builtin'] != false,
+      status: _stringOrNull(json['status']) ?? 'online',
+      online: json['online'] != false,
+      roomId: _stringOrNull(json['room_id']) ?? 'direct:hubbot',
+      activity: _stringOrNull(json['activity']) ?? 'idle',
+      activityDetail: _stringOrNull(json['activity_detail']) ?? '',
+      summary: _stringOrNull(json['summary']) ?? '',
+      mode: _stringOrNull(json['mode']) ?? 'builtin_stage1',
+      provider: _stringOrNull(json['provider']) ?? '',
+      authType: _stringOrNull(json['auth_type']) ?? 'none',
+      model: _stringOrNull(json['model']) ?? '',
+      configured: json['configured'] == true,
+      confirmBeforeAction: json['confirm_before_action'] != false,
+      autoWelcome: json['auto_welcome'] != false,
+      avatarId: _stringOrNull(json['avatar_id']) ?? 'spark',
+      avatarColor: _stringOrNull(json['avatar_color']) ?? '',
+      pendingAction: rawPending is Map<String, dynamic>
+          ? HubBotPendingAction.fromJson(rawPending)
+          : null,
+      lastMessage: rawLast is Map<String, dynamic>
+          ? HubBotLastMessage.fromJson(rawLast)
+          : null,
+    );
+  }
+}
+
+/// Provider metadata advertised by `GET /hubbot/config`.
+class HubBotProviderSpec {
+  const HubBotProviderSpec({
+    this.id = '',
+    this.label = '',
+    this.authType = '',
+    this.defaultModel = '',
+    this.baseUrl = '',
+    this.requiresBaseUrl = false,
+  });
+
+  final String id;
+  final String label;
+  final String authType;
+  final String defaultModel;
+  final String baseUrl;
+  final bool requiresBaseUrl;
+
+  String get displayLabel => label.trim().isNotEmpty ? label.trim() : id;
+
+  factory HubBotProviderSpec.fromJson(Map<String, dynamic> json) {
+    return HubBotProviderSpec(
+      id:
+          _stringOrNull(json['id']) ??
+          _stringOrNull(json['provider']) ??
+          _stringOrNull(json['name']) ??
+          '',
+      label: _stringOrNull(json['label']) ?? _stringOrNull(json['name']) ?? '',
+      authType: _stringOrNull(json['auth_type']) ?? '',
+      defaultModel: _stringOrNull(json['default_model']) ?? '',
+      baseUrl: _stringOrNull(json['base_url']) ?? '',
+      requiresBaseUrl: json['requires_base_url'] == true,
+    );
+  }
+}
+
+/// Locally detected CLI / subscription login status reported by the hub.
+class HubBotCliStatus {
+  const HubBotCliStatus({
+    this.id = '',
+    this.label = '',
+    this.installed = false,
+    this.authenticated = false,
+    this.version = '',
+    this.path = '',
+    this.detail = '',
+  });
+
+  final String id;
+  final String label;
+  final bool installed;
+  final bool authenticated;
+  final String version;
+  final String path;
+  final String detail;
+
+  String get displayLabel => label.trim().isNotEmpty ? label.trim() : id;
+
+  String get statusLabel {
+    if (!installed) return '미설치';
+    if (authenticated) return '로그인됨';
+    return '설치됨';
+  }
+
+  factory HubBotCliStatus.fromJson(Map<String, dynamic> json) {
+    return HubBotCliStatus(
+      id: _stringOrNull(json['id']) ?? '',
+      label: _stringOrNull(json['label']) ?? '',
+      installed: json['installed'] == true,
+      authenticated:
+          json['authenticated'] == true ||
+          json['logged_in'] == true ||
+          json['loggedIn'] == true ||
+          json['authorized'] == true,
+      version: _stringOrNull(json['version']) ?? '',
+      path: _stringOrNull(json['path']) ?? '',
+      detail: _stringOrNull(json['detail']) ?? '',
+    );
+  }
+
+  /// Parses either the canonical broker map shape
+  /// (`{"codex": {"installed": true, ...}}`) or a legacy list shape
+  /// (`[{"id": "codex", ...}]`).
+  static List<HubBotCliStatus> parseAll(dynamic raw) {
+    final out = <HubBotCliStatus>[];
+    if (raw is Map) {
+      for (final entry in raw.entries) {
+        final key = entry.key.toString().trim();
+        final value = entry.value;
+        if (value is Map) {
+          final parsed = HubBotCliStatus.fromJson(
+            Map<String, dynamic>.from(value),
+          );
+          out.add(
+            parsed.id.trim().isNotEmpty
+                ? parsed
+                : HubBotCliStatus(
+                    id: key,
+                    label: parsed.label,
+                    installed: parsed.installed,
+                    authenticated: parsed.authenticated,
+                    version: parsed.version,
+                    path: parsed.path,
+                    detail: parsed.detail,
+                  ),
+          );
+        } else if (value is bool) {
+          out.add(HubBotCliStatus(id: key, installed: value));
+        }
+      }
+      return List<HubBotCliStatus>.unmodifiable(out);
+    }
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          final parsed = HubBotCliStatus.fromJson(
+            Map<String, dynamic>.from(item),
+          );
+          if (parsed.id.trim().isNotEmpty) out.add(parsed);
+        }
+      }
+    }
+    return List<HubBotCliStatus>.unmodifiable(out);
+  }
+}
+
+/// In-flight OAuth / device-code authorization flow for HubBot.
+class HubBotAuthFlow {
+  const HubBotAuthFlow({
+    this.flowId = '',
+    this.provider = '',
+    this.status = '',
+    this.method = '',
+    this.verificationUrl = '',
+    this.userCode = '',
+    this.error = '',
+    this.expiresAt = '',
+    this.message = '',
+  });
+
+  final String flowId;
+  final String provider;
+  final String status;
+  final String method;
+  final String verificationUrl;
+  final String userCode;
+  final String error;
+  final String expiresAt;
+  final String message;
+
+  bool get isPending {
+    if (authorized || failed) return false;
+    final s = status.trim().toLowerCase();
+    return s.isEmpty ||
+        s == 'pending' ||
+        s == 'waiting' ||
+        s == 'awaiting_code' ||
+        s == 'in_progress';
+  }
+
+  bool get authorized {
+    final s = status.trim().toLowerCase();
+    return s == 'authorized' || s == 'success' || s == 'complete' ||
+        s == 'completed' || s == 'ok' || s == 'connected';
+  }
+
+  bool get failed {
+    final s = status.trim().toLowerCase();
+    return s == 'error' || s == 'failed' || s == 'denied' ||
+        s == 'cancelled' || s == 'canceled' || s == 'expired';
+  }
+
+  bool get needsCodeInput {
+    final m = method.trim().toLowerCase();
+    return (m == 'paste_code' ||
+            m == 'manual_code' ||
+            m == 'code' ||
+            m.contains('paste')) &&
+        !authorized &&
+        !failed;
+  }
+
+  HubBotAuthFlow copyWith({String? status, String? error}) => HubBotAuthFlow(
+    flowId: flowId,
+    provider: provider,
+    status: status ?? this.status,
+    method: method,
+    verificationUrl: verificationUrl,
+    userCode: userCode,
+    error: error ?? this.error,
+    expiresAt: expiresAt,
+    message: message,
+  );
+
+  factory HubBotAuthFlow.fromJson(Map<String, dynamic> json) {
+    final raw = json['flow'] is Map<String, dynamic>
+        ? json['flow'] as Map<String, dynamic>
+        : json;
+    return HubBotAuthFlow(
+      flowId: _stringOrNull(raw['flow_id']) ?? _stringOrNull(raw['id']) ?? '',
+      provider: _stringOrNull(raw['provider']) ?? '',
+      status: _stringOrNull(raw['status']) ?? '',
+      method: _stringOrNull(raw['method']) ?? '',
+      verificationUrl:
+          _stringOrNull(raw['verification_url']) ??
+          _stringOrNull(raw['url']) ??
+          '',
+      userCode:
+          _stringOrNull(raw['user_code']) ?? _stringOrNull(raw['code']) ?? '',
+      error: _stringOrNull(raw['error']) ?? '',
+      expiresAt: _stringOrNull(raw['expires_at']) ?? '',
+      message: _stringOrNull(raw['message']) ?? '',
+    );
+  }
+}
+
+/// Full HubBot AI-brain configuration (`GET/PUT /hubbot/config`).
+class HubBotConfig {
+  const HubBotConfig({
+    this.configured = false,
+    this.mode = 'builtin_stage1',
+    this.provider = '',
+    this.authType = 'none',
+    this.model = '',
+    this.baseUrl = '',
+    this.apiKeySet = false,
+    this.apiKeyHint = '',
+    this.oauthTokenSet = false,
+    this.oauthTokenHint = '',
+    this.oauthRefreshUrl = '',
+    this.confirmBeforeAction = true,
+    this.autoWelcome = true,
+    this.systemPrompt = '',
+    this.updateMode = '',
+    this.providers = const [],
+    this.cliStatus = const [],
+    this.authFlow,
+    this.updatedAt = '',
+  });
+
+  const HubBotConfig.empty() : this();
+
+  final bool configured;
+  final String mode;
+  final String provider;
+  final String authType;
+  final String model;
+  final String baseUrl;
+  final bool apiKeySet;
+  final String apiKeyHint;
+  final bool oauthTokenSet;
+  final String oauthTokenHint;
+  final String oauthRefreshUrl;
+  final bool confirmBeforeAction;
+  final bool autoWelcome;
+  final String systemPrompt;
+  final String updateMode;
+  final List<HubBotProviderSpec> providers;
+  final List<HubBotCliStatus> cliStatus;
+  final HubBotAuthFlow? authFlow;
+  final String updatedAt;
+
+  bool get isAutonomous => mode.trim().toLowerCase() == 'autonomous';
+
+  String get modeLabel => isAutonomous ? 'AI 자율' : '기본 모드';
+
+  factory HubBotConfig.fromJson(Map<String, dynamic> json) {
+    final rawConfig = json['config'] ?? json['hubbot'];
+    final raw = rawConfig is Map
+        ? Map<String, dynamic>.from(rawConfig)
+        : json;
+
+    // Canonical broker GET /api/hubbot/config puts `providers` at the top
+    // level next to `config`; older payloads nested it inside the config.
+    final rawProviders = raw['providers'] ?? json['providers'];
+    final providers = <HubBotProviderSpec>[];
+    if (rawProviders is List) {
+      for (final item in rawProviders) {
+        if (item is Map) {
+          final parsed = HubBotProviderSpec.fromJson(
+            Map<String, dynamic>.from(item),
+          );
+          if (parsed.id.trim().isNotEmpty) providers.add(parsed);
+        } else if (item is String && item.trim().isNotEmpty) {
+          providers.add(HubBotProviderSpec(id: item.trim()));
+        }
+      }
+    }
+
+    // `subscription_clis` is a map keyed by provider id in the canonical
+    // response, but legacy hubs sent a `cli_status` list.
+    final rawCli =
+        json['subscription_clis'] ??
+        raw['subscription_clis'] ??
+        raw['cli_status'] ??
+        json['cli_status'];
+    final cliStatus = HubBotCliStatus.parseAll(rawCli);
+
+    final rawFlow =
+        json['active_auth_flow'] ??
+        raw['active_auth_flow'] ??
+        raw['auth_flow'] ??
+        json['auth_flow'] ??
+        raw['flow'] ??
+        json['flow'];
+
+    final mode = _stringOrNull(raw['mode']) ?? 'builtin_stage1';
+    return HubBotConfig(
+      configured: raw['configured'] == true || mode == 'autonomous',
+      mode: mode,
+      provider: _stringOrNull(raw['provider']) ?? '',
+      authType: _stringOrNull(raw['auth_type']) ?? 'none',
+      model: _stringOrNull(raw['model']) ?? '',
+      baseUrl: _stringOrNull(raw['base_url']) ?? '',
+      apiKeySet: raw['api_key_set'] == true || raw['has_api_key'] == true,
+      apiKeyHint:
+          _stringOrNull(raw['api_key_hint']) ??
+          _stringOrNull(raw['api_key_masked']) ??
+          '',
+      oauthTokenSet:
+          raw['has_oauth_token'] == true || raw['oauth_token_set'] == true,
+      oauthTokenHint:
+          _stringOrNull(raw['oauth_token_hint']) ??
+          _stringOrNull(raw['oauth_token_masked']) ??
+          '',
+      oauthRefreshUrl: _stringOrNull(raw['oauth_refresh_url']) ?? '',
+      confirmBeforeAction: raw['confirm_before_action'] != false,
+      autoWelcome: raw['auto_welcome'] != false,
+      systemPrompt:
+          _stringOrNull(raw['system_prompt_extra']) ??
+          _stringOrNull(raw['system_prompt']) ??
+          _stringOrNull(raw['system_instruction']) ??
+          '',
+      updateMode: _stringOrNull(raw['update_mode']) ?? '',
+      providers: List<HubBotProviderSpec>.unmodifiable(providers),
+      cliStatus: cliStatus,
+      authFlow: rawFlow is Map
+          ? HubBotAuthFlow.fromJson(Map<String, dynamic>.from(rawFlow))
+          : null,
+      updatedAt: _stringOrNull(raw['updated_at']) ?? '',
+    );
+  }
+}
+
+/// Result of `POST /hubbot/test`.
+class HubBotTestResult {
+  const HubBotTestResult({
+    this.ok = false,
+    this.message = '',
+    this.provider = '',
+    this.model = '',
+    this.latencyMs = 0,
+  });
+
+  final bool ok;
+  final String message;
+  final String provider;
+  final String model;
+  final int latencyMs;
+
+  factory HubBotTestResult.fromJson(Map<String, dynamic> json) {
+    final raw = json['result'] is Map<String, dynamic>
+        ? json['result'] as Map<String, dynamic>
+        : json;
+    return HubBotTestResult(
+      ok: raw['ok'] == true || raw['success'] == true,
+      message:
+          _stringOrNull(raw['message']) ??
+          _stringOrNull(raw['error']) ??
+          '',
+      provider: _stringOrNull(raw['provider']) ?? '',
+      model: _stringOrNull(raw['model']) ?? '',
+      latencyMs:
+          (raw['latency_ms'] as num?)?.toInt() ??
+          (raw['latency'] as num?)?.toInt() ??
+          0,
+    );
+  }
+}
+
 class HubSnapshot {
   const HubSnapshot({
     required this.peers,
@@ -1552,6 +2071,7 @@ class HubSnapshot {
     required this.autoTaskEnabled,
     this.approvals = const [],
     this.pendingApprovalsCount = 0,
+    this.hubbot,
   });
 
   final List<PeerInfo> peers;
@@ -1562,6 +2082,9 @@ class HubSnapshot {
   final bool autoTaskEnabled;
   final List<HumanApproval> approvals;
   final int pendingApprovalsCount;
+
+  /// Built-in HubBot descriptor. `null` on older hubs that omit `hubbot`.
+  final HubBotInfo? hubbot;
 
   factory HubSnapshot.fromJson(Map<String, dynamic> json) {
     final rawPeers = (json['peers'] as List? ?? const [])
@@ -1605,6 +2128,7 @@ class HubSnapshot {
         .map(HumanApproval.fromJson)
         .toList();
     final pendingFromJson = (json['pending_approvals_count'] as num?)?.toInt();
+    final rawHubBot = json['hubbot'];
     return HubSnapshot(
       peers: peers,
       recentMessages: recentMessages,
@@ -1615,6 +2139,9 @@ class HubSnapshot {
       approvals: approvals,
       pendingApprovalsCount:
           pendingFromJson ?? approvals.where((a) => a.isPending).length,
+      hubbot: rawHubBot is Map<String, dynamic>
+          ? HubBotInfo.fromJson(rawHubBot)
+          : null,
     );
   }
 }
