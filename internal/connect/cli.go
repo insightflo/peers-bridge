@@ -1114,6 +1114,16 @@ func (a *CLIAgent) runCLI(parent context.Context, inv CliInvocation, rooms ...st
 		cmd.Stdin = strings.NewReader(inv.StdinText)
 	}
 	proc.PrepareCommand(cmd)
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		if err := proc.KillGroup(cmd.Process.Pid); err != nil {
+			return cmd.Process.Kill()
+		}
+		return nil
+	}
+	cmd.WaitDelay = 500 * time.Millisecond
 	progress := newCLIProgressReporter(a.progressEmitter(ctx))
 	if a.activityInterval > 0 {
 		progress.interval = a.activityInterval

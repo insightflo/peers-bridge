@@ -624,7 +624,7 @@ func TestHerdrBgWatch_PrivacyGuardLocalThenPeersFormattedDisarmsBothModes(t *tes
 
 	t.Run("marker timeout-fallback mode", func(t *testing.T) {
 		fx := newAgyBgTestFixture(t, "cid-priv-both-marker")
-		fx.agent.ReplyWait = 45 * time.Millisecond
+		fx.agent.ReplyWait = 200 * time.Millisecond
 		fx.agent.ReplyPollInterval = 5 * time.Millisecond
 		fx.runner.onWait = func(ctx context.Context, _ string, _ time.Duration) error {
 			<-ctx.Done()
