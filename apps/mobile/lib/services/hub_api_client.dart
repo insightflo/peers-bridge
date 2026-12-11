@@ -39,6 +39,37 @@ class ConnectionTestResult {
   final AuthGateType authGate;
 }
 
+/// Server/local snapshot of completed task rooms hidden from the chat list.
+class HiddenTaskRoomPrefs {
+  const HiddenTaskRoomPrefs({
+    this.hiddenRoomIds = const <String>{},
+    this.autoHideCompleted = false,
+  });
+
+  final Set<String> hiddenRoomIds;
+  final bool autoHideCompleted;
+
+  factory HiddenTaskRoomPrefs.fromJson(Map<String, dynamic> json) {
+    final rawIds = json['hidden_room_ids'];
+    final ids = <String>{};
+    if (rawIds is List) {
+      for (final raw in rawIds) {
+        final id = raw?.toString().trim() ?? '';
+        if (id.isNotEmpty) ids.add(id);
+      }
+    }
+    return HiddenTaskRoomPrefs(
+      hiddenRoomIds: Set<String>.unmodifiable(ids),
+      autoHideCompleted: json['auto_hide_completed'] == true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'hidden_room_ids': (hiddenRoomIds.toList()..sort()),
+    'auto_hide_completed': autoHideCompleted,
+  };
+}
+
 String normalizeHubUrl(String raw) {
   var value = raw.trim();
   if (value.isEmpty) return '';
@@ -999,6 +1030,66 @@ class HubApiClient {
         body: const <String, dynamic>{},
       );
       return HubBotSeedGuidelinesResult.fromJson(data);
+    } on HubApiException catch (e) {
+      if (_isMissingRoute(e)) return null;
+      rethrow;
+    }
+  }
+
+  /// Fetches hidden completed task-room preferences (`GET /rooms/hidden`).
+  ///
+  /// Older hubs that predate the route (404/405/501) return `null` so callers
+  /// keep their local [SharedPreferences] cache without a SnackBar.
+  Future<HiddenTaskRoomPrefs?> fetchHiddenTaskRooms() async {
+    try {
+      final data = await _requestHubBot('GET', '/rooms/hidden');
+      return HiddenTaskRoomPrefs.fromJson(data);
+    } on HubApiException catch (e) {
+      if (_isMissingRoute(e)) return null;
+      rethrow;
+    }
+  }
+
+  /// Saves hidden completed task-room preferences (`PUT /rooms/hidden`).
+  ///
+  /// Only the supplied fields are sent. Older hubs (404/405/501) return
+  /// `null` so local state remains the source of truth.
+  Future<HiddenTaskRoomPrefs?> saveHiddenTaskRooms({
+    Set<String>? hiddenRoomIds,
+    bool? autoHideCompleted,
+  }) async {
+    final sortedIds = switch (hiddenRoomIds) {
+      null => null,
+      final ids => ids.toList()..sort(),
+    };
+    final body = <String, dynamic>{
+      'hidden_room_ids': ?sortedIds,
+      'auto_hide_completed': ?autoHideCompleted,
+    };
+    try {
+      final data = await _requestHubBot(
+        'PUT',
+        '/rooms/hidden',
+        body: body,
+      );
+      return HiddenTaskRoomPrefs.fromJson(data);
+    } on HubApiException catch (e) {
+      if (_isMissingRoute(e)) return null;
+      rethrow;
+    }
+  }
+
+  /// Bulk-hides every completed task room (`POST /rooms/hide-completed`).
+  ///
+  /// Older hubs (404/405/501) return `null` so callers degrade silently.
+  Future<HiddenTaskRoomPrefs?> hideAllCompletedTaskRooms() async {
+    try {
+      final data = await _requestHubBot(
+        'POST',
+        '/rooms/hide-completed',
+        body: const <String, dynamic>{},
+      );
+      return HiddenTaskRoomPrefs.fromJson(data);
     } on HubApiException catch (e) {
       if (_isMissingRoute(e)) return null;
       rethrow;
