@@ -436,6 +436,7 @@ type HermesTurnRequest struct {
 	MessageID      int64
 	IdempotencyKey string
 	SessionID      string
+	RoomID         string
 	Timeout        time.Duration
 }
 
@@ -467,15 +468,18 @@ func IsHermesHTTPStatus(err error, code int) bool {
 type HermesClient struct {
 	APIURL     string
 	APIKey     string
+	StateDir   string
 	HTTP       *http.Client
 	StreamHTTP *http.Client
 
-	mu          sync.RWMutex
-	profiles    map[string]HermesProfile
-	sessions    map[string]string
-	activeRuns  map[string]string
-	sessionMu   sync.Mutex
-	activeRunMu sync.Mutex
+	mu                sync.RWMutex
+	profiles          map[string]HermesProfile
+	sessions          map[string]string
+	sessionsLoadedDir string
+	activeRuns        map[string]string
+	sessionKeyLocks   sync.Map
+	sessionStoreMu    sync.Mutex
+	activeRunMu       sync.Mutex
 }
 
 func NewHermesClient(apiURL, apiKey string, profiles ...HermesProfile) *HermesClient {
@@ -517,6 +521,29 @@ func (c *HermesClient) Profiles() []HermesProfile {
 	}
 	sortHermesProfiles(out)
 	return out
+}
+
+func (c *HermesClient) SetStateDir(dir string) {
+	dir = strings.TrimSpace(dir)
+	c.mu.Lock()
+	if c.StateDir != dir {
+		c.StateDir = dir
+		c.sessionsLoadedDir = ""
+	}
+	c.mu.Unlock()
+}
+
+func (c *HermesClient) ensureStateDir(dir string) {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return
+	}
+	c.mu.Lock()
+	if strings.TrimSpace(c.StateDir) == "" {
+		c.StateDir = dir
+		c.sessionsLoadedDir = ""
+	}
+	c.mu.Unlock()
 }
 
 func canonicalHermesProfileName(profile string) string {
@@ -692,21 +719,196 @@ func hermesSessionList(raw json.RawMessage) []map[string]any {
 	return nil
 }
 
-func (c *HermesClient) ensureBotChat(ctx context.Context, profile string, force bool) (string, error) {
+func canonicalHermesRoomKey(roomID string) string {
+	roomID = strings.TrimSpace(roomID)
+	if roomID == "" || strings.HasPrefix(roomID, "direct:") {
+		return ""
+	}
+	return roomID
+}
+
+func hermesSessionTitle(roomID string) string {
+	rk := canonicalHermesRoomKey(roomID)
+	if rk == "" {
+		return "Bot Chat"
+	}
+	return "Bot Chat [" + rk + "]"
+}
+
+func hermesSessionCacheKey(profile, roomID string) string {
+	p := canonicalHermesProfileName(profile)
+	rk := canonicalHermesRoomKey(roomID)
+	if rk == "" {
+		return p
+	}
+	return p + "\x00" + rk
+}
+
+type hermesSessionStore struct {
+	Sessions  map[string]map[string]string `json:"sessions"`
+	UpdatedAt string                       `json:"updated_at,omitempty"`
+}
+
+func hermesSessionStorePath(stateDir string) string {
+	return filepath.Join(strings.TrimSpace(stateDir), "hermes-sessions.json")
+}
+
+func loadHermesSessionStore(path string) hermesSessionStore {
+	out := hermesSessionStore{Sessions: map[string]map[string]string{}}
+	b, err := os.ReadFile(path)
+	if err != nil || len(bytes.TrimSpace(b)) == 0 {
+		return out
+	}
+	var wrapped hermesSessionStore
+	if json.Unmarshal(b, &wrapped) == nil && wrapped.Sessions != nil {
+		out.Sessions = wrapped.Sessions
+		out.UpdatedAt = wrapped.UpdatedAt
+		return out
+	}
+	var flat map[string]map[string]string
+	if json.Unmarshal(b, &flat) == nil && flat != nil {
+		out.Sessions = flat
+	}
+	return out
+}
+
+func saveHermesSessionStore(path string, st hermesSessionStore) error {
+	if st.Sessions == nil {
+		st.Sessions = map[string]map[string]string{}
+	}
+	st.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	return config.WriteJSONAtomic(path, st, 0600)
+}
+
+func (c *HermesClient) sessionKeyMu(cacheKey string) *sync.Mutex {
+	if v, ok := c.sessionKeyLocks.Load(cacheKey); ok {
+		return v.(*sync.Mutex)
+	}
+	mu := &sync.Mutex{}
+	actual, _ := c.sessionKeyLocks.LoadOrStore(cacheKey, mu)
+	return actual.(*sync.Mutex)
+}
+
+func (c *HermesClient) getCachedSession(cacheKey string) string {
+	c.mu.RLock()
+	cached := c.sessions[cacheKey]
+	c.mu.RUnlock()
+	return cached
+}
+
+func (c *HermesClient) loadSessionsLockedIfNeeded() {
+	c.mu.RLock()
+	stateDir := strings.TrimSpace(c.StateDir)
+	loadedDir := c.sessionsLoadedDir
+	c.mu.RUnlock()
+	if stateDir == "" || loadedDir == stateDir {
+		return
+	}
+	store := loadHermesSessionStore(hermesSessionStorePath(stateDir))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if strings.TrimSpace(c.StateDir) != stateDir {
+		return
+	}
+	if c.sessions == nil {
+		c.sessions = map[string]string{}
+	}
+	for profile, rooms := range store.Sessions {
+		p := canonicalHermesProfileName(profile)
+		for roomKey, sessionID := range rooms {
+			sessionID = strings.TrimSpace(sessionID)
+			if sessionID == "" {
+				continue
+			}
+			key := hermesSessionCacheKey(p, roomKey)
+			if _, exists := c.sessions[key]; !exists {
+				c.sessions[key] = sessionID
+			}
+		}
+	}
+	c.sessionsLoadedDir = stateDir
+}
+
+func (c *HermesClient) loadSessionsIfNeeded() {
+	c.mu.RLock()
+	stateDir := strings.TrimSpace(c.StateDir)
+	loadedDir := c.sessionsLoadedDir
+	c.mu.RUnlock()
+	if stateDir == "" || loadedDir == stateDir {
+		return
+	}
+	c.sessionStoreMu.Lock()
+	defer c.sessionStoreMu.Unlock()
+	c.loadSessionsLockedIfNeeded()
+}
+
+func (c *HermesClient) snapshotSessionStoreLocked() hermesSessionStore {
+	sessions := map[string]map[string]string{}
+	for cacheKey, sessionID := range c.sessions {
+		sessionID = strings.TrimSpace(sessionID)
+		if sessionID == "" {
+			continue
+		}
+		profile, roomKey, hasSep := strings.Cut(cacheKey, "\x00")
+		if !hasSep {
+			roomKey = ""
+		}
+		profile = canonicalHermesProfileName(profile)
+		roomKey = canonicalHermesRoomKey(roomKey)
+		if sessions[profile] == nil {
+			sessions[profile] = map[string]string{}
+		}
+		sessions[profile][roomKey] = sessionID
+	}
+	return hermesSessionStore{Sessions: sessions}
+}
+
+func (c *HermesClient) setCachedSession(profile, roomKey, sessionID string) {
+	cacheKey := hermesSessionCacheKey(profile, roomKey)
+	c.sessionStoreMu.Lock()
+	defer c.sessionStoreMu.Unlock()
+
+	c.loadSessionsLockedIfNeeded()
+
+	c.mu.Lock()
+	if c.sessions == nil {
+		c.sessions = map[string]string{}
+	}
+	c.sessions[cacheKey] = sessionID
+	stateDir := strings.TrimSpace(c.StateDir)
+	var snapshot hermesSessionStore
+	if stateDir != "" {
+		snapshot = c.snapshotSessionStoreLocked()
+	}
+	c.mu.Unlock()
+
+	if stateDir != "" {
+		_ = saveHermesSessionStore(hermesSessionStorePath(stateDir), snapshot)
+	}
+}
+
+func (c *HermesClient) ensureBotChat(ctx context.Context, profile, roomID string, force bool) (string, error) {
 	profile = canonicalHermesProfileName(profile)
-	c.sessionMu.Lock()
-	defer c.sessionMu.Unlock()
+	roomKey := canonicalHermesRoomKey(roomID)
+	expectedTitle := hermesSessionTitle(roomKey)
+	cacheKey := hermesSessionCacheKey(profile, roomKey)
+
+	keyMu := c.sessionKeyMu(cacheKey)
+	keyMu.Lock()
+	defer keyMu.Unlock()
+
 	if !force {
-		c.mu.RLock()
-		cached := c.sessions[profile]
-		c.mu.RUnlock()
-		if cached != "" {
+		if cached := c.getCachedSession(cacheKey); cached != "" {
+			return cached, nil
+		}
+		c.loadSessionsIfNeeded()
+		if cached := c.getCachedSession(cacheKey); cached != "" {
 			return cached, nil
 		}
 	}
 	query := url.Values{}
 	query.Set("limit", "200")
-	query.Set("title", "Bot Chat")
+	query.Set("title", expectedTitle)
 	query.Set("include_hidden", "1")
 	b, err := c.do(ctx, profile, "GET", "/api/sessions?"+query.Encode(), nil, nil)
 	if err != nil {
@@ -714,39 +916,61 @@ func (c *HermesClient) ensureBotChat(ctx context.Context, profile string, force 
 	}
 	for _, session := range hermesSessionList(b) {
 		title, _ := session["title"].(string)
-		if strings.TrimSpace(title) != "Bot Chat" {
+		if strings.TrimSpace(title) != expectedTitle {
 			continue
 		}
 		if id := hermesObjectID(session, "id", "session_id", "sessionId"); id != "" {
-			c.mu.Lock()
-			c.sessions[profile] = id
-			c.mu.Unlock()
+			c.setCachedSession(profile, roomKey, id)
 			return id, nil
 		}
 	}
 	var created map[string]any
-	if err := c.json(ctx, profile, "POST", "/api/sessions", map[string]any{"title": "Bot Chat", "source": "bot_peer_dm"}, &created, nil); err != nil {
+	if err := c.json(ctx, profile, "POST", "/api/sessions", map[string]any{"title": expectedTitle, "source": "bot_peer_dm"}, &created, nil); err != nil {
 		return "", err
 	}
 	id := hermesObjectID(created, "id", "session_id", "sessionId")
 	if id == "" {
-		return "", errors.New("Hermes create Bot Chat response did not include a session id")
+		return "", fmt.Errorf("Hermes create %s response did not include a session id", expectedTitle)
 	}
-	c.mu.Lock()
-	c.sessions[profile] = id
-	c.mu.Unlock()
+	c.setCachedSession(profile, roomKey, id)
 	return id, nil
 }
 
 func (c *HermesClient) EnsureBotChat(ctx context.Context, profile string) (string, error) {
-	return c.ensureBotChat(ctx, profile, false)
+	return c.ensureBotChat(ctx, profile, "", false)
 }
 
-func (c *HermesClient) invalidateBotChat(profile string) {
+func (c *HermesClient) EnsureBotChatForRoom(ctx context.Context, profile, roomID string) (string, error) {
+	return c.ensureBotChat(ctx, profile, roomID, false)
+}
+
+func (c *HermesClient) invalidateBotChat(profile, roomID string) {
 	profile = canonicalHermesProfileName(profile)
+	roomKey := canonicalHermesRoomKey(roomID)
+	cacheKey := hermesSessionCacheKey(profile, roomKey)
+
+	keyMu := c.sessionKeyMu(cacheKey)
+	keyMu.Lock()
+	defer keyMu.Unlock()
+
+	c.sessionStoreMu.Lock()
+	defer c.sessionStoreMu.Unlock()
+
+	c.loadSessionsLockedIfNeeded()
+
 	c.mu.Lock()
-	delete(c.sessions, profile)
+	_, existed := c.sessions[cacheKey]
+	delete(c.sessions, cacheKey)
+	stateDir := strings.TrimSpace(c.StateDir)
+	var snapshot hermesSessionStore
+	if stateDir != "" && existed {
+		snapshot = c.snapshotSessionStoreLocked()
+	}
 	c.mu.Unlock()
+
+	if stateDir != "" && existed {
+		_ = saveHermesSessionStore(hermesSessionStorePath(stateDir), snapshot)
+	}
 }
 
 func hermesImageMIME(path string) string {
@@ -1184,8 +1408,9 @@ func (c *HermesClient) RunTurn(ctx context.Context, req HermesTurnRequest, onPro
 		return nil, err
 	}
 	sessionID := strings.TrimSpace(req.SessionID)
-	if sessionID == "" {
-		sessionID, err = c.EnsureBotChat(turnCtx, profile)
+	explicitSession := sessionID != ""
+	if !explicitSession {
+		sessionID, err = c.EnsureBotChatForRoom(turnCtx, profile, req.RoomID)
 		if err != nil {
 			return nil, err
 		}
@@ -1199,9 +1424,9 @@ func (c *HermesClient) RunTurn(ctx context.Context, req HermesTurnRequest, onPro
 		}
 	}
 	started, runErr := c.postRun(turnCtx, profile, sessionID, input, idempotencyKey)
-	if runErr != nil && IsHermesHTTPStatus(runErr, 404) {
-		c.invalidateBotChat(profile)
-		if freshSession, refreshErr := c.ensureBotChat(turnCtx, profile, true); refreshErr == nil && freshSession != sessionID {
+	if runErr != nil && IsHermesHTTPStatus(runErr, 404) && !explicitSession {
+		c.invalidateBotChat(profile, req.RoomID)
+		if freshSession, refreshErr := c.ensureBotChat(turnCtx, profile, req.RoomID, true); refreshErr == nil && freshSession != sessionID {
 			sessionID = freshSession
 			started, runErr = c.postRun(turnCtx, profile, sessionID, input, idempotencyKey)
 		}
@@ -1310,6 +1535,9 @@ func (a *HermesAgent) HandleMessages(ctx context.Context, msgs []hub.Message) er
 		if a.Hub == nil || a.Client == nil {
 			return errors.New("Hermes agent requires hub and Hermes clients")
 		}
+		if a.Hub.StateDir != "" {
+			a.Client.ensureStateDir(a.Hub.StateDir)
+		}
 		profile := canonicalHermesProfileName(a.Profile)
 		localFiles := append([]string(nil), m.LocalFiles...)
 		downloadErr := ""
@@ -1328,7 +1556,7 @@ func (a *HermesAgent) HandleMessages(ctx context.Context, msgs []hub.Message) er
 		prompt := FormatHermesPrompt(m, localFiles, downloadErr)
 		result, err := a.Client.RunTurn(turnCtx, HermesTurnRequest{
 			Profile: profile, Input: prompt, FilePaths: localFiles, MessageID: m.ID,
-			Timeout: a.Timeout,
+			RoomID: m.RoomID, Timeout: a.Timeout,
 		}, func(stage, detail string) {
 			if detail != "" {
 				_, _ = a.Hub.SetActivity(ctx, "working", detail)
@@ -1441,6 +1669,9 @@ func NewDynamicHermesHost(hc *hub.Client, client *HermesClient, alias string, pr
 		wakeCh: make(chan struct{}, 1),
 	}
 	h.SetProfiles(profiles)
+	if client != nil && hc != nil && hc.StateDir != "" {
+		client.ensureStateDir(hc.StateDir)
+	}
 	return h
 }
 
@@ -2138,9 +2369,12 @@ func (h *DynamicHermesHost) processQueuedMessage(ctx context.Context, item herme
 		h.activeMu.Unlock()
 	}()
 	prompt := FormatHermesPrompt(m, localFiles, downloadErr)
+	if h.Client != nil && h.Hub != nil && h.Hub.StateDir != "" {
+		h.Client.ensureStateDir(h.Hub.StateDir)
+	}
 	var lastActivity time.Time
 	result, runErr := h.Client.RunTurn(turnCtx, HermesTurnRequest{
-		Profile: profile, Input: prompt, FilePaths: localFiles, MessageID: m.ID, Timeout: turnTimeout,
+		Profile: profile, Input: prompt, FilePaths: localFiles, MessageID: m.ID, RoomID: m.RoomID, Timeout: turnTimeout,
 	}, func(stage, detail string) {
 		if time.Since(lastActivity) < 2*time.Second {
 			return
