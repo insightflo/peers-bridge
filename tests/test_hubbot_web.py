@@ -1,0 +1,446 @@
+"""Static and behavior tests for the built-in HubBot dashboard UI."""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DASHBOARD_PATH = ROOT / "dashboard.html"
+
+HELPERS_START = "// --- HubBot UI helpers (start) ---"
+HELPERS_END = "// --- HubBot UI helpers (end) ---"
+
+FORBIDDEN_HTML_WRITERS = ("innerHTML", "outerHTML", "insertAdjacentHTML")
+FORBIDDEN_EVAL = ("eval(", "new Function")
+
+
+def _extract_scripts(html: str) -> list[str]:
+    return [m.group(1) for m in re.finditer(r"<script\b[^>]*>([\s\S]*?)</script>", html, re.IGNORECASE)]
+
+
+def _extract_between(text: str, start_marker: str, end_marker: str) -> str:
+    start = text.index(start_marker)
+    end = text.index(end_marker, start) + len(end_marker)
+    return text[start:end]
+
+
+def _run_node_json(js_body: str) -> dict:
+    node = shutil.which("node")
+    if node is None:
+        raise unittest.SkipTest("node is required for HubBot behavior tests")
+    with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=True) as fh:
+        fh.write(js_body)
+        fh.flush()
+        proc = subprocess.run([node, fh.name], capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        raise AssertionError(f"Node execution failed (rc={proc.returncode}):\n{proc.stderr}")
+    return json.loads(proc.stdout)
+
+
+class HubBotWebStaticTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.html = DASHBOARD_PATH.read_text(encoding="utf-8")
+        cls.helpers = _extract_between(cls.html, HELPERS_START, HELPERS_END)
+
+    def test_all_script_blocks_pass_node_check(self) -> None:
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is required for inline script checks")
+        scripts = _extract_scripts(self.html)
+        self.assertGreaterEqual(len(scripts), 1)
+        for idx, script in enumerate(scripts):
+            if not script.strip():
+                continue
+            with self.subTest(script_index=idx):
+                with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=True) as fh:
+                    fh.write(script)
+                    fh.flush()
+                    proc = subprocess.run([node, "--check", fh.name], capture_output=True, text=True)
+                    self.assertEqual(proc.returncode, 0, f"script[{idx}] failed node --check: {proc.stderr}")
+
+    def test_zero_innerhtml_writers_and_no_eval(self) -> None:
+        for forbidden in FORBIDDEN_HTML_WRITERS + FORBIDDEN_EVAL:
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, self.html)
+
+    def test_required_dialog_tablist_and_live_regions(self) -> None:
+        for token in (
+            'id="hubbotSettingsDialog"',
+            'id="ktmHubBotSettingsBtn"',
+            "btn.id = 'hubbotSettingsMenuBtn'",
+            'id="hubbotSettingsSummary"',
+            'id="hubbotAuthStatus"',
+            'role="tablist"',
+            'role="tabpanel"',
+            'aria-live="polite"',
+            'aria-controls="hubbotPanelSub"',
+            'aria-controls="hubbotPanelKey"',
+            'aria-controls="hubbotPanelOps"',
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, self.html)
+
+        self.assertEqual(self.html.count('class="hubbot-tab"'), 3)
+
+    def test_hubbot_header_button_keeps_kub_lbl_and_never_uses_settxt(self) -> None:
+        start = self.html.index('id="ktmHubBotSettingsBtn"')
+        end = self.html.index("</button>", start)
+        button = self.html[start:end]
+        self.assertIn("kub-lbl", button)
+        self.assertIn("<svg", button)
+        self.assertNotIn("setTxt('#ktmHubBotSettingsBtn", self.html)
+        self.assertIn("setKubBtnLabel(btn, t('AI 두뇌 설정'", self.html)
+        self.assertIn("#hubbotSettingsMenuBtn .kub-lbl", self.html)
+
+    def test_i18n_ko_en_pairs_present(self) -> None:
+        pairs = (
+            ("'허브봇과 시작하기', 'Start with HubBot'", True),
+            ("'구독 연결 시작', 'Start subscription sign-in'", True),
+            ("'AI Brain Settings'", True),
+            ("'AI 자율', 'AI Auto'", True),
+            ("'기본 모드 (무키)', 'Basic mode (no key)'", True),
+            ("'코드 제출', 'Submit code'", True),
+            ("'연결 테스트', 'Test connection'", True),
+            ("'기본 모드로 초기화', 'Reset to basic mode'", True),
+        )
+        for needle, _ in pairs:
+            with self.subTest(needle=needle):
+                self.assertIn(needle, self.html)
+
+    def test_api_contract_endpoints_are_wired(self) -> None:
+        for endpoint in (
+            "/api/hubbot/welcome",
+            "/api/hubbot/config",
+            "/api/hubbot/test",
+            "/api/hubbot/auth/start",
+            "/api/hubbot/auth/status?flow_id=",
+            "/api/hubbot/auth/submit-code",
+            "/api/hubbot/auth/cancel",
+            "/api/hubbot/auth/signout",
+        ):
+            with self.subTest(endpoint=endpoint):
+                self.assertIn(endpoint, self.html)
+
+        self.assertIn("{ method: 'PUT'", self.html)
+        self.assertIn("{ method: 'DELETE'", self.html)
+
+    def test_auth_polling_is_disposed_on_close_and_cancel(self) -> None:
+        self.assertIn("function stopHubBotAuthPolling()", self.html)
+        stop_start = self.html.index("function stopHubBotAuthPolling()")
+        stop_end = self.html.index("function setHubBotSettingsStatus(", stop_start)
+        stop_fn = self.html[stop_start:stop_end]
+        self.assertIn("clearInterval(hubBotAuthTimer)", stop_fn)
+        self.assertIn("hubBotAuthTimer = null", stop_fn)
+
+        close_start = self.html.index("$('hubbotSettingsDialog').addEventListener('close'")
+        close_end = self.html.index("for (const id of HUBBOT_TAB_IDS)", close_start)
+        close_fn = self.html[close_start:close_end]
+        self.assertIn("stopHubBotAuthPolling()", close_fn)
+
+        cancel_start = self.html.index("$('hubbotSettingsDialog').addEventListener('cancel'")
+        cancel_end = self.html.index("$('hubbotSettingsDialog').addEventListener('close'", cancel_start)
+        self.assertIn("stopHubBotAuthPolling()", self.html[cancel_start:cancel_end])
+
+        self.assertIn("hubBotAuthTimer = setInterval", self.html)
+        self.assertIn("}, 2000);", self.html)
+
+    def test_sidebar_pin_mode_pill_and_working_indicator_contract(self) -> None:
+        self.assertIn("section: 'hub'", self.html)
+        self.assertIn("hubBotModeLabel(hbSidebar)", self.html)
+        self.assertIn("ktm-room-mode-pill", self.html)
+        self.assertIn("ktm-room-working-dot", self.html)
+        self.assertIn("hubBotSidebarSignature(hbSidebar)", self.html)
+
+    def test_older_hub_null_tolerance_guards(self) -> None:
+        self.assertIn("function hubBotSnapshot()", self.html)
+        snapshot_start = self.html.index("function hubBotSnapshot()")
+        snapshot_end = self.html.index("function hubBotPeer(", snapshot_start)
+        snapshot_fn = self.html[snapshot_start:snapshot_end]
+        self.assertIn("normalizeHubBotSnapshot", snapshot_fn)
+        self.assertIn("return normalizeHubBotSnapshot(fromLatest)", snapshot_fn)
+        # HubBot UI must not be forced visible on hubs without snapshot.hubbot.
+        self.assertIn("menuBtn.hidden = !hb", self.html)
+        self.assertIn("onboardBtn.hidden = !hb", self.html)
+
+
+class HubBotWebBehaviorTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.html = DASHBOARD_PATH.read_text(encoding="utf-8")
+        cls.helpers = _extract_between(cls.html, HELPERS_START, HELPERS_END)
+
+    def _run_helpers(self, assertions: str) -> dict:
+        script = (
+            "const t = (ko, en) => ko;\n"
+            "const text = value => value == null ? '' : String(value);\n"
+            "function clipText(value, max) { const s = text(value); return s.length > max ? s.slice(0, max) + '…' : s; }\n"
+            + self.helpers
+            + "\n"
+            + assertions
+        )
+        return _run_node_json(script)
+
+    def test_null_and_valid_snapshot_normalization(self) -> None:
+        result = self._run_helpers(
+            """
+const out = {};
+out.nullState = hubBotUiState(null);
+out.undefinedState = hubBotUiState(undefined);
+out.validState = hubBotUiState({ id: 'hubbot', display_name: '허브봇', mode: 'autonomous', activity: 'working', online: true });
+out.labels = [hubBotModeLabel(out.validState.snapshot), hubBotModeStatusLine(out.validState.snapshot), hubBotActivityLine(out.validState.snapshot)];
+console.log(JSON.stringify(out));
+"""
+        )
+        self.assertFalse(result["nullState"]["available"])
+        self.assertFalse(result["undefinedState"]["showSidebarRow"])
+        self.assertTrue(result["validState"]["available"])
+        self.assertEqual(result["validState"]["snapshot"]["avatar_id"], "spark")
+        self.assertEqual(result["validState"]["snapshot"]["avatar_color"], "teal")
+        self.assertEqual(result["labels"][0], "AI 자율")
+        self.assertIn("AI 자율", result["labels"][1])
+
+    def test_config_payload_key_preservation_and_clear(self) -> None:
+        result = self._run_helpers(
+            """
+const out = {};
+out.saveKey = buildHubBotConfigPayload({ provider: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', apiKey: 'sk-test', confirmBeforeAction: false, autoWelcome: false, systemPromptExtra: ' 팀 규칙 ' }, {});
+out.keepKey = buildHubBotConfigPayload({ provider: 'anthropic', baseUrl: '', model: '', apiKey: '', confirmBeforeAction: true, autoWelcome: true }, { auth_type: 'api_key' });
+out.clearKey = buildHubBotConfigPayload({ provider: 'openai', clearApiKey: true }, { auth_type: 'api_key' });
+out.oauth = buildHubBotConfigPayload({ provider: 'openai', oauthBaseUrl: 'https://x/v1', oauthModel: 'm', oauthToken: 'tok' }, {});
+console.log(JSON.stringify(out));
+"""
+        )
+        self.assertEqual(result["saveKey"]["auth_type"], "api_key")
+        self.assertEqual(result["saveKey"]["api_key"], "sk-test")
+        self.assertFalse(result["saveKey"]["confirm_before_action"])
+        self.assertFalse(result["saveKey"]["auto_welcome"])
+        self.assertEqual(result["saveKey"]["system_prompt_extra"], "팀 규칙")
+        self.assertNotIn("api_key", result["keepKey"])
+        self.assertEqual(result["keepKey"]["auth_type"], "api_key")
+        self.assertTrue(result["clearKey"]["clear_api_key"])
+        self.assertEqual(result["clearKey"]["auth_type"], "api_key")
+        self.assertEqual(result["oauth"]["oauth_token"], "tok")
+        self.assertEqual(result["oauth"]["oauth_base_url"], "https://x/v1")
+
+    def test_auth_flow_and_tab_keyboard_helpers(self) -> None:
+        result = self._run_helpers(
+            """
+const flow = hubBotAuthFlowFromResponse({ flow_id: 'f1', status: 'awaiting_code', verification_uri: 'https://example.com/device', user_code: 'ABCD-1234', accepts_code_paste: true }, 'claude-sub');
+const tabs = [hubBotNextTabIndex(0, 'ArrowRight', 3), hubBotNextTabIndex(2, 'ArrowRight', 3), hubBotNextTabIndex(0, 'ArrowLeft', 3), hubBotNextTabIndex(1, 'Home', 3), hubBotNextTabIndex(1, 'End', 3)];
+console.log(JSON.stringify({ flow, terminal: ['succeeded','failed','cancelled','expired','pending'].map(hubBotIsTerminalAuthStatus), tabs, body: buildHubBotAuthStartBody('grok-sub') }));
+"""
+        )
+        self.assertEqual(result["flow"]["flow_id"], "f1")
+        self.assertEqual(result["flow"]["authorization_url"], "https://example.com/device")
+        self.assertEqual(result["flow"]["user_code"], "ABCD-1234")
+        self.assertTrue(result["flow"]["accepts_code_paste"])
+        self.assertEqual(result["terminal"], [True, True, True, True, False])
+        self.assertEqual(result["tabs"], [1, 0, 2, 0, 2])
+        self.assertEqual(result["body"], {"provider": "grok-sub"})
+
+    def test_provider_status_and_settings_summary(self) -> None:
+        result = self._run_helpers(
+            """
+const cfg = { mode: 'autonomous', provider: 'claude', model: 'claude-3-5-sonnet', subscriptions: { 'claude-sub': { installed: true, logged_in: true }, 'grok-sub': { installed: false } } };
+const out = {
+ summary: hubBotSettingsSummaryText(cfg, null),
+ claude: hubBotProviderStatus(cfg, 'claude-sub'),
+ grok: hubBotProviderStatus(cfg, 'grok-sub'),
+ unknown: hubBotProviderStatus(cfg, 'chatgpt-sub'),
+};
+console.log(JSON.stringify(out));
+"""
+        )
+        self.assertIn("AI 자율 운영", result["summary"])
+        self.assertIn("claude/claude-3-5-sonnet", result["summary"])
+        self.assertEqual(result["claude"]["tone"], "is-ok")
+        self.assertEqual(result["grok"]["tone"], "is-off")
+        self.assertEqual(result["unknown"]["tone"], "")
+
+
+class HubBotCanonicalBrokerContractTests(unittest.TestCase):
+    """Locks the dashboard to the canonical broker payloads merged in hubbot_auth.ts."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.html = DASHBOARD_PATH.read_text(encoding="utf-8")
+        cls.helpers = _extract_between(cls.html, HELPERS_START, HELPERS_END)
+
+    def _run_helpers(self, assertions: str) -> dict:
+        script = (
+            "const t = (ko, en) => ko;\n"
+            "const text = value => value == null ? '' : String(value);\n"
+            "function clipText(value, max) { const s = text(value); return s.length > max ? s.slice(0, max) + '…' : s; }\n"
+            + self.helpers
+            + "\n"
+            + assertions
+        )
+        return _run_node_json(script)
+
+    def test_config_response_merges_top_level_envelopes(self) -> None:
+        result = self._run_helpers(
+            """
+const canonical = hubBotConfigFromResponse({
+ ok: true,
+ config: { mode: 'autonomous', provider: 'oauth-bearer', auth_type: 'subscription', model: 'gpt-5', base_url: 'https://chatgpt.com/backend-api/codex', has_api_key: false, api_key_hint: '', has_oauth_token: true, oauth_token_hint: 'sk-...9', oauth_refresh_url: 'https://auth.openai.com/oauth/token', confirm_before_action: true, auto_welcome: false, system_prompt_extra: 'rules' },
+ providers: [{ id: 'openai' }, { id: 'anthropic' }],
+ subscription_clis: { codex: { installed: true, logged_in: true, detail: 'v1.2' }, claude: { installed: false, logged_in: false, detail: '' }, grok: { installed: true, logged_in: false, detail: '' } },
+ active_auth_flow: { flow_id: 'flow-9', provider: 'chatgpt-sub', phase: 'waiting' },
+});
+const flat = hubBotConfigFromResponse({ mode: 'autonomous', provider: 'openai', model: 'gpt-4o-mini', has_api_key: true });
+const nested = hubBotConfigFromResponse({ config: { provider: 'anthropic' }, subscription_clis: { claude: { installed: true, logged_in: true } } });
+console.log(JSON.stringify({ canonical, flat, nested }));
+"""
+        )
+        cfg = result["canonical"]
+        self.assertEqual(cfg["provider"], "oauth-bearer")
+        self.assertEqual(cfg["auth_type"], "subscription")
+        self.assertEqual(cfg["model"], "gpt-5")
+        self.assertTrue(cfg["has_oauth_token"])
+        self.assertEqual(cfg["oauth_token_hint"], "sk-...9")
+        self.assertEqual(cfg["oauth_refresh_url"], "https://auth.openai.com/oauth/token")
+        self.assertFalse(cfg["auto_welcome"])
+        self.assertTrue(cfg["subscription_clis"]["codex"]["logged_in"])
+        self.assertEqual(cfg["providers"], [{"id": "openai"}, {"id": "anthropic"}])
+        self.assertEqual(cfg["active_auth_flow"]["flow_id"], "flow-9")
+        self.assertNotIn("ok", cfg)
+        # Backward compat: flat objects still pass through untouched.
+        self.assertEqual(result["flat"]["provider"], "openai")
+        self.assertTrue(result["flat"]["has_api_key"])
+        self.assertEqual(result["nested"]["provider"], "anthropic")
+        self.assertTrue(result["nested"]["subscription_clis"]["claude"]["installed"])
+
+    def test_provider_status_reads_subscription_clis_with_aliases(self) -> None:
+        result = self._run_helpers(
+            """
+const cfg = hubBotConfigFromResponse({
+ config: { mode: 'autonomous' },
+ subscription_clis: { codex: { installed: true, logged_in: true, detail: 'v1' }, claude: { installed: true, logged_in: false, detail: '' }, grok: { installed: false, logged_in: false, detail: '' } },
+});
+const legacy = { subscriptions: { 'claude-sub': { installed: true, logged_in: true } } };
+const out = {
+ chatgpt: hubBotProviderStatus(cfg, 'chatgpt-sub'),
+ claude: hubBotProviderStatus(cfg, 'claude-sub'),
+ grok: hubBotProviderStatus(cfg, 'grok-sub'),
+ directCodex: hubBotProviderStatus(cfg, 'codex'),
+ directClaude: hubBotProviderStatus(cfg, 'claude'),
+ legacy: hubBotProviderStatus(legacy, 'claude-sub'),
+ missing: hubBotProviderStatus(cfg, 'nope'),
+};
+console.log(JSON.stringify(out));
+"""
+        )
+        self.assertEqual(result["chatgpt"]["tone"], "is-ok")
+        self.assertTrue(result["chatgpt"]["loggedIn"])
+        self.assertEqual(result["claude"]["tone"], "is-warn")
+        self.assertFalse(result["claude"]["loggedIn"])
+        self.assertEqual(result["grok"]["tone"], "is-off")
+        self.assertEqual(result["directCodex"]["tone"], "is-ok")
+        self.assertEqual(result["directClaude"]["tone"], "is-warn")
+        self.assertEqual(result["legacy"]["tone"], "is-ok")
+        self.assertEqual(result["missing"]["tone"], "")
+
+    def test_auth_flow_unwraps_canonical_flow_and_syncs_phase(self) -> None:
+        result = self._run_helpers(
+            """
+const start = hubBotAuthFlowFromResponse({
+ ok: true,
+ flow: { flow_id: 'f-canon', provider: 'chatgpt-sub', phase: 'waiting', authorization_url: 'https://auth.openai.com/device', user_code: 'WXYZ-9876', accepts_code_paste: true, cli_installed: true, message: 'Waiting for authorization' },
+ subscription_clis: { codex: { installed: true, logged_in: false, detail: '' } },
+}, 'chatgpt-sub');
+const statusDone = hubBotAuthFlowFromResponse({ ok: true, flow: { flow_id: 'f-canon', provider: 'chatgpt-sub', phase: 'succeeded', message: 'Signed in' } }, 'chatgpt-sub');
+const statusFailed = hubBotAuthFlowFromResponse({ ok: true, flow: { flow_id: 'f-canon', phase: 'failed' } }, 'claude-sub');
+const activeOnly = hubBotAuthFlowFromResponse({ ok: true, config: {}, active_auth_flow: { flow_id: 'f-active', provider: 'grok-sub', phase: 'waiting' } }, 'grok-sub');
+const legacy = hubBotAuthFlowFromResponse({ flow_id: 'f-old', status: 'awaiting_code', verification_uri: 'https://example.com/d', user_code: 'AAAA' }, 'claude-sub');
+const empty = hubBotAuthFlowFromResponse({}, 'grok-sub');
+console.log(JSON.stringify({
+ start, statusDone, statusFailed, activeOnly, legacy, empty,
+ terminal: ['waiting', 'pending', 'succeeded', 'failed', 'cancelled', 'expired'].map(hubBotIsTerminalAuthStatus),
+}));
+"""
+        )
+        start = result["start"]
+        self.assertEqual(start["flow_id"], "f-canon")
+        self.assertEqual(start["provider"], "chatgpt-sub")
+        self.assertEqual(start["phase"], "waiting")
+        self.assertEqual(start["status"], "waiting")
+        self.assertEqual(start["authorization_url"], "https://auth.openai.com/device")
+        self.assertEqual(start["user_code"], "WXYZ-9876")
+        self.assertTrue(start["accepts_code_paste"])
+        self.assertTrue(start["cli_installed"])
+        self.assertEqual(start["message"], "Waiting for authorization")
+        self.assertEqual(result["statusDone"]["phase"], "succeeded")
+        self.assertEqual(result["statusDone"]["status"], "succeeded")
+        self.assertEqual(result["statusFailed"]["status"], "failed")
+        self.assertEqual(result["statusFailed"]["provider"], "claude-sub")
+        self.assertEqual(result["activeOnly"]["flow_id"], "f-active")
+        self.assertEqual(result["activeOnly"]["phase"], "waiting")
+        self.assertEqual(result["legacy"]["status"], "awaiting_code")
+        self.assertEqual(result["legacy"]["phase"], "awaiting_code")
+        self.assertEqual(result["legacy"]["authorization_url"], "https://example.com/d")
+        self.assertEqual(result["empty"]["status"], "waiting")
+        self.assertEqual(result["empty"]["phase"], "waiting")
+        self.assertEqual(result["terminal"], [False, False, True, True, True, True])
+
+    def test_oauth_payload_matches_canonical_oauth_bearer_contract(self) -> None:
+        result = self._run_helpers(
+            """
+const existing = { provider: 'oauth-bearer', auth_type: 'subscription', base_url: 'https://old/v1', model: 'old-model', has_oauth_token: true };
+const oauthSave = buildHubBotConfigPayload({ provider: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', oauthBaseUrl: 'https://chatgpt.com/backend-api/codex', oauthModel: 'gpt-5', oauthToken: 'tok-123', oauthRefreshUrl: 'https://auth.openai.com/oauth/token', oauthRefreshToken: 'refresh-123', confirmBeforeAction: false, autoWelcome: true, systemPromptExtra: ' rules ' }, existing);
+const oauthNoBaseUrl = buildHubBotConfigPayload({ oauthToken: 'tok-only' }, {});
+const apiKeySave = buildHubBotConfigPayload({ provider: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', apiKey: 'sk-live' }, {});
+const keepKey = buildHubBotConfigPayload({ provider: 'anthropic' }, { auth_type: 'api_key', has_api_key: true });
+const clearKey = buildHubBotConfigPayload({ provider: 'openai', clearApiKey: true }, { auth_type: 'api_key', has_api_key: true });
+const emptySave = buildHubBotConfigPayload({ provider: 'openai' }, {});
+console.log(JSON.stringify({ oauthSave, oauthNoBaseUrl, apiKeySave, keepKey, clearKey, emptySave }));
+"""
+        )
+        oauth = result["oauthSave"]
+        self.assertEqual(oauth["provider"], "oauth-bearer")
+        self.assertEqual(oauth["auth_type"], "subscription")
+        self.assertEqual(oauth["base_url"], "https://chatgpt.com/backend-api/codex")
+        self.assertEqual(oauth["model"], "gpt-5")
+        self.assertEqual(oauth["oauth_token"], "tok-123")
+        self.assertEqual(oauth["oauth_refresh_url"], "https://auth.openai.com/oauth/token")
+        self.assertEqual(oauth["oauth_refresh_token"], "refresh-123")
+        self.assertFalse(oauth["confirm_before_action"])
+        self.assertTrue(oauth["auto_welcome"])
+        self.assertEqual(oauth["system_prompt_extra"], "rules")
+        self.assertNotIn("api_key", oauth)
+        # OAuth without an explicit OAuth base URL falls back to the API-key tab base URL.
+        self.assertEqual(result["oauthNoBaseUrl"]["provider"], "oauth-bearer")
+        self.assertEqual(result["oauthNoBaseUrl"]["auth_type"], "subscription")
+        self.assertEqual(result["oauthNoBaseUrl"]["oauth_token"], "tok-only")
+        # Non-OAuth saves stay on the api_key contract.
+        self.assertEqual(result["apiKeySave"]["provider"], "openai")
+        self.assertEqual(result["apiKeySave"]["auth_type"], "api_key")
+        self.assertEqual(result["apiKeySave"]["api_key"], "sk-live")
+        self.assertNotIn("oauth_token", result["apiKeySave"])
+        self.assertEqual(result["emptySave"]["auth_type"], "none")
+        self.assertEqual(result["keepKey"]["auth_type"], "api_key")
+        self.assertNotIn("api_key", result["keepKey"])
+        self.assertTrue(result["clearKey"]["clear_api_key"])
+        self.assertEqual(result["clearKey"]["auth_type"], "api_key")
+
+    def test_dashboard_wires_canonical_envelope_fields(self) -> None:
+        for token in (
+            "subscription_clis",
+            "active_auth_flow",
+            "source.flow",
+            "src.phase || src.status",
+            "'oauth-bearer'",
+            "auth_type = 'subscription'",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, self.html)
+
+
+if __name__ == "__main__":
+    unittest.main()
