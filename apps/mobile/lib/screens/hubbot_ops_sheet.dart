@@ -206,6 +206,47 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
     }
   }
 
+  Future<void> _seedDefaultGuidelines() async {
+    final s = AppStrings.of(context, _controller);
+    setState(() {
+      _memoryBusy = true;
+      _feedback = null;
+    });
+    try {
+      final result = await _controller.seedHubBotDefaultGuidelines();
+      if (!mounted) return;
+      setState(() {});
+      if (result == null) {
+        _setFeedback(
+          s.t(
+            '이 허브는 기본 지침 불러오기를 지원하지 않습니다.',
+            'This hub does not support importing default guidelines.',
+          ),
+          isError: true,
+        );
+      } else if (result.createdCount > 0) {
+        _setFeedback(
+          s.t(
+            '공용 기본 지침 ${result.createdCount}건을 공유 규칙으로 추가했습니다.',
+            'Imported ${result.createdCount} shared default guideline(s).',
+          ),
+        );
+      } else {
+        _setFeedback(
+          s.t(
+            '이미 모든 공용 기본 지침이 등록되어 있습니다.',
+            'All shared default guidelines are already registered.',
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      _setFeedback(e.toString(), isError: true);
+    } finally {
+      if (mounted) setState(() => _memoryBusy = false);
+    }
+  }
+
   Future<void> _toggleMemory(HubBotMemory memory, bool active) async {
     setState(() {
       _memoryBusy = true;
@@ -751,12 +792,36 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
               : const Icon(Icons.add_rounded, size: 17),
           label: Text(s.t('규칙 추가', 'Add rule')),
         ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          key: const ValueKey('hubbot-seed-guidelines-btn'),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            tapTargetSize: MaterialTapTargetSize.padded,
+          ),
+          onPressed: _busy ? null : _seedDefaultGuidelines,
+          icon: _memoryBusy
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.auto_awesome_outlined, size: 17),
+          label: Text(
+            s.t('기본 지침 불러오기', 'Import default guidelines'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
         const SizedBox(height: 10),
         if (memories.isEmpty)
           Text(
             s.t(
-              '아직 공유 규칙이 없습니다. 허브봇이 기억할 결정을 추가해 보세요.',
-              'No shared rules yet. Add a decision HubBot should remember.',
+              '아직 공유 규칙이 없습니다. 공용 기본 운영 지침은 자동으로 적용 중이며, '
+              '위 버튼으로 편집 가능한 규칙으로 불러올 수 있습니다.',
+              'No shared rules yet. Public default operating guidelines are '
+              'already active automatically, and you can import them as editable '
+              'rules with the button above.',
             ),
             style: TextStyle(
               fontSize: 12,

@@ -986,6 +986,25 @@ class HubApiClient {
     await _requestHubBot('DELETE', '/hubbot/memories/$id');
   }
 
+  /// Seeds the hub's public portable default operating guidelines into shared
+  /// decision memory (`POST /hubbot/memories/seed-defaults`).
+  ///
+  /// Returns `null` on hubs that predate the route (404/405/501) so callers
+  /// can degrade quietly without a SnackBar.
+  Future<HubBotSeedGuidelinesResult?> seedHubBotDefaultGuidelines() async {
+    try {
+      final data = await _requestHubBot(
+        'POST',
+        '/hubbot/memories/seed-defaults',
+        body: const <String, dynamic>{},
+      );
+      return HubBotSeedGuidelinesResult.fromJson(data);
+    } on HubApiException catch (e) {
+      if (_isMissingRoute(e)) return null;
+      rethrow;
+    }
+  }
+
   /// Lists HubBot missions (`GET /hubbot/missions`).
   Future<List<HubBotMission>> fetchHubBotMissions() async {
     try {

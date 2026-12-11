@@ -1691,6 +1691,47 @@ class HubBotInfo {
 
   bool get hasPendingAction => pendingAction?.isEmpty == false;
 
+  /// Targeted copy used by optimistic working-state transitions.
+  HubBotInfo copyWith({
+    String? activity,
+    String? activityDetail,
+    int? activityUpdatedAt,
+  }) {
+    return HubBotInfo(
+      id: id,
+      name: name,
+      displayName: displayName,
+      kind: kind,
+      isBuiltin: isBuiltin,
+      status: status,
+      online: online,
+      roomId: roomId,
+      activity: activity ?? this.activity,
+      activityDetail: activityDetail ?? this.activityDetail,
+      activityUpdatedAt: activityUpdatedAt ?? this.activityUpdatedAt,
+      summary: summary,
+      mode: mode,
+      provider: provider,
+      authType: authType,
+      model: model,
+      configured: configured,
+      confirmBeforeAction: confirmBeforeAction,
+      autoWelcome: autoWelcome,
+      avatarId: avatarId,
+      avatarColor: avatarColor,
+      pendingAction: pendingAction,
+      lastMessage: lastMessage,
+      proactiveWatchdog: proactiveWatchdog,
+      stallThresholdMinutes: stallThresholdMinutes,
+      needsYouCount: needsYouCount,
+      activeMemoriesCount: activeMemoriesCount,
+      runningMissionsCount: runningMissionsCount,
+      enabledSkills: enabledSkills,
+      lastDreamAt: lastDreamAt,
+      pendingEvolutionsCount: pendingEvolutionsCount,
+    );
+  }
+
   /// Virtual [PeerInfo] used by rooms/typing surfaces so HubBot participates
   /// in the same live activity pipeline without joining the raw peer list.
   PeerInfo toVirtualPeerInfo() {
@@ -2189,6 +2230,95 @@ class HubBotAuthFlow {
 }
 
 /// Full HubBot AI-brain configuration (`GET/PUT /hubbot/config`).
+/// One public, portable default operating guideline shipped by the hub.
+///
+/// Served by `GET /hubbot/config` as additive `default_guidelines`. Older hubs
+/// omit it entirely and the settings sheet simply hides the card.
+class HubBotDefaultGuideline {
+  const HubBotDefaultGuideline({
+    this.id = '',
+    this.category = '',
+    this.title = '',
+    this.rule = '',
+    this.tags = const <String>[],
+  });
+
+  final String id;
+  final String category;
+  final String title;
+  final String rule;
+  final List<String> tags;
+
+  String get label {
+    final value = title.trim();
+    if (value.isNotEmpty) return value;
+    return rule.trim().isNotEmpty ? rule.trim() : 'guideline';
+  }
+
+  factory HubBotDefaultGuideline.fromJson(Map<String, dynamic> json) {
+    return HubBotDefaultGuideline(
+      id: _stringOrNull(json['id']) ?? '',
+      category: _stringOrNull(json['category']) ?? '',
+      title: _stringOrNull(json['title']) ?? '',
+      rule:
+          _stringOrNull(json['rule']) ??
+          _stringOrNull(json['content']) ??
+          _stringOrNull(json['text']) ??
+          '',
+      tags: _stringList(json['tags']),
+    );
+  }
+
+  static List<HubBotDefaultGuideline> parseAll(dynamic raw) {
+    final out = <HubBotDefaultGuideline>[];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is! Map) continue;
+        final guideline = HubBotDefaultGuideline.fromJson(
+          Map<String, dynamic>.from(item),
+        );
+        if (guideline.id.isEmpty &&
+            guideline.title.isEmpty &&
+            guideline.rule.isEmpty) {
+          continue;
+        }
+        out.add(guideline);
+      }
+    }
+    return List<HubBotDefaultGuideline>.unmodifiable(out);
+  }
+}
+
+/// Result of `POST /hubbot/memories/seed-defaults`.
+class HubBotSeedGuidelinesResult {
+  const HubBotSeedGuidelinesResult({
+    this.createdCount = 0,
+    this.skipped = 0,
+    this.memories = const <HubBotMemory>[],
+  });
+
+  final int createdCount;
+  final int skipped;
+  final List<HubBotMemory> memories;
+
+  bool get changed => createdCount > 0;
+
+  factory HubBotSeedGuidelinesResult.fromJson(Map<String, dynamic> json) {
+    final rawCreated = json['created'];
+    final createdCount = _intOr(
+      json['created_count'],
+      rawCreated is List ? rawCreated.length : 0,
+    );
+    return HubBotSeedGuidelinesResult(
+      createdCount: createdCount,
+      skipped: _intOr(json['skipped'], 0),
+      memories: HubBotMemory.parseAll(
+        json['memories'] ?? json['items'] ?? json['rules'],
+      ),
+    );
+  }
+}
+
 class HubBotConfig {
   const HubBotConfig({
     this.configured = false,
@@ -2212,6 +2342,8 @@ class HubBotConfig {
     this.updatedAt = '',
     this.proactiveWatchdog = true,
     this.stallThresholdMinutes = 15,
+    this.defaultGuidelines = const <HubBotDefaultGuideline>[],
+    this.defaultSystemPrompt = '',
   });
 
   const HubBotConfig.empty() : this();
@@ -2243,6 +2375,16 @@ class HubBotConfig {
   /// Inactivity minutes before the watchdog flags a stalled task
   /// (`stall_threshold_minutes`). Older hubs omit it and default to `15`.
   final int stallThresholdMinutes;
+
+  /// Public, portable operating guidelines the hub ships by default.
+  ///
+  /// Additive field (`default_guidelines`); older hubs omit it and this stays
+  /// empty so the settings sheet hides the card.
+  final List<HubBotDefaultGuideline> defaultGuidelines;
+
+  /// Prompt the hub injects for its default operating guidelines
+  /// (`default_system_prompt`). Older hubs omit it and this stays empty.
+  final String defaultSystemPrompt;
 
   bool get isAutonomous => mode.trim().toLowerCase() == 'autonomous';
 
@@ -2289,6 +2431,15 @@ class HubBotConfig {
         json['flow'];
 
     final mode = _stringOrNull(raw['mode']) ?? 'builtin_stage1';
+    // Additive default-guideline fields may arrive inside the nested `config`
+    // envelope or at the top level next to it.
+    final defaultGuidelines = HubBotDefaultGuideline.parseAll(
+      raw['default_guidelines'] ?? json['default_guidelines'],
+    );
+    final defaultSystemPrompt =
+        _stringOrNull(raw['default_system_prompt']) ??
+        _stringOrNull(json['default_system_prompt']) ??
+        '';
     return HubBotConfig(
       configured: raw['configured'] == true || mode == 'autonomous',
       mode: mode,
@@ -2328,6 +2479,8 @@ class HubBotConfig {
         raw['stall_threshold_minutes'] ?? json['stall_threshold_minutes'],
         15,
       ),
+      defaultGuidelines: defaultGuidelines,
+      defaultSystemPrompt: defaultSystemPrompt,
     );
   }
 }
