@@ -39,7 +39,12 @@ func (t *Tracker) SnapshotCursor(cliHint, cwd, conversationID string) Cursor {
 	}
 
 	switch cur.CLI {
-	case "agy", "claude", "codex", "pi":
+	case "agy":
+		lines := readJSONLLines(path)
+		cur.LineCount = len(lines)
+		cur.MessageCount = len(lines)
+		cur.LastEventID = agyLastEventID(lines)
+	case "claude", "codex", "pi":
 		lines := readJSONLLines(path)
 		cur.LineCount = len(lines)
 		cur.MessageCount = len(lines)
@@ -101,7 +106,9 @@ func parseTranscriptByKind(kind, path string, cursor Cursor, promptMarker string
 // live progress, final reply, or local-user-input detection.
 func (t *Tracker) Poll(cursor Cursor, promptMarker string) State {
 	kind := NormalizeCLIKind(cursor.CLI)
-	path := strings.TrimSpace(cursor.Path)
+	origPath := strings.TrimSpace(cursor.Path)
+	path := origPath
+	hasMarker := strings.TrimSpace(promptMarker) != ""
 
 	if path == "" || !isRegularFile(path) {
 		resolvedKind, resolvedPath := t.resolveSource(
@@ -111,7 +118,29 @@ func (t *Tracker) Poll(cursor Cursor, promptMarker string) State {
 			cursor.SnapshotAt,
 			promptMarker,
 		)
-		if resolvedPath != "" {
+		if resolvedPath != "" && isRegularFile(resolvedPath) {
+			if origPath != "" && resolvedPath != origPath {
+				// Pinned file disappeared and a different candidate was found:
+				// re-resolve with zeroed offsets only when the candidate safely
+				// matches the promptMarker or explicit ConversationID.
+				reprobeKind := NormalizeCLIKind(resolvedKind)
+				if reprobeKind == "" {
+					reprobeKind = kind
+				}
+				reprobeCursor := Cursor{
+					CLI:            reprobeKind,
+					Path:           resolvedPath,
+					ConversationID: cursor.ConversationID,
+					CWD:            cursor.CWD,
+					SnapshotAt:     cursor.SnapshotAt,
+				}
+				reprobed := parseTranscriptByKind(reprobeKind, resolvedPath, reprobeCursor, promptMarker)
+				if (hasMarker && reprobed.Found && reprobed.TurnStarted) ||
+					(!hasMarker && strings.TrimSpace(cursor.ConversationID) != "" && reprobed.Found) {
+					return reprobed
+				}
+				return State{Found: false, NextCursor: cursor}
+			}
 			kind = resolvedKind
 			path = resolvedPath
 			cursor.CLI = kind
@@ -124,10 +153,10 @@ func (t *Tracker) Poll(cursor Cursor, promptMarker string) State {
 	}
 
 	st := parseTranscriptByKind(kind, path, cursor, promptMarker)
-	if strings.TrimSpace(promptMarker) == "" || st.TurnStarted || st.LocalUserInput || strings.TrimSpace(st.FinalReply) != "" {
+	if !hasMarker || st.TurnStarted || st.LocalUserInput || strings.TrimSpace(st.FinalReply) != "" {
 		return st
 	}
-	if !t.shouldReprobe(path, promptMarker, time.Now()) {
+	if !isEmptyFile(path) && !t.shouldReprobe(path, promptMarker, time.Now()) {
 		return st
 	}
 
@@ -181,6 +210,11 @@ func (t *Tracker) AdvanceCursor(cursor Cursor, st State) Cursor {
 	}
 	if st.NextCursor.MessageCount > 0 {
 		next.MessageCount = st.NextCursor.MessageCount
+	}
+	if st.NextCursor.LastEventID != "" {
+		next.LastEventID = st.NextCursor.LastEventID
+	} else if st.FinalEventID != "" {
+		next.LastEventID = st.FinalEventID
 	}
 	next.SnapshotAt = time.Now()
 	return next
@@ -258,6 +292,14 @@ func isRegularFile(path string) bool {
 	}
 	fi, err := os.Stat(path)
 	return err == nil && !fi.IsDir()
+}
+
+func isEmptyFile(path string) bool {
+	if path == "" {
+		return false
+	}
+	fi, err := os.Stat(path)
+	return err == nil && !fi.IsDir() && fi.Size() == 0
 }
 
 func isDir(path string) bool {
