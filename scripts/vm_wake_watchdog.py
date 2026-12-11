@@ -343,6 +343,8 @@ def build_windows_task_command(task_name: str) -> str:
     name = str(task_name).strip()
     script = "\r\n".join([
         "$ErrorActionPreference = 'Stop'",
+        "try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }; "
+        "try { $OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }",
         "$task = Get-ScheduledTask -TaskName '%s' -ErrorAction SilentlyContinue" % name,
         "if ($null -eq $task) { Write-Output 'WAKE_FAIL service=missing'; exit 1 }",
         "$proc = Get-Process -Name 'peers' -ErrorAction SilentlyContinue",
@@ -1083,6 +1085,7 @@ def default_ssh_runner(host: str, remote_command: str, timeout: int) -> Dict[str
     try:
         completed = subprocess.run(
             argv, capture_output=True, text=True,
+            encoding="utf-8", errors="replace",
             timeout=int(timeout) + SSH_TIMEOUT_SLACK, check=False,
         )
     except subprocess.TimeoutExpired:
@@ -1422,15 +1425,19 @@ class Watchdog:
 
         wake_ok = WAKE_OK_RE.search(combined)
         if returncode == 0 and wake_ok:
+            extra = {
+                "ssh_host": target.ssh_host,
+                "service_manager": manager,
+                "service_name": target.service_name or None,
+                "restarted": wake_ok.group(1) == "1",
+            }
+            if manager == "windows_task":
+                extra["windows_task_name"] = (
+                    target.resolved_windows_task_name() or None
+                )
             return self._mark_woken(
                 target, tstate, now, hub_error,
-                extra={
-                    "ssh_host": target.ssh_host,
-                    "service_manager": manager,
-                    "service_name": target.service_name or None,
-                    "windows_task_name": target.resolved_windows_task_name() or None,
-                    "restarted": wake_ok.group(1) == "1",
-                },
+                extra=extra,
             )
 
         detail = error or stderr or stdout or ("ssh exit %s" % returncode)
