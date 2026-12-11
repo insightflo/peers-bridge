@@ -463,11 +463,51 @@ func promptQuote(s string) string {
 	return strconv.Quote(s)
 }
 
+func classifyRoomKind(roomID string) string {
+	roomID = strings.TrimSpace(roomID)
+	switch {
+	case roomID == "":
+		return ""
+	case roomID == "all":
+		return "Broadcast"
+	case strings.HasPrefix(roomID, "direct:"):
+		return "1:1 DM"
+	case strings.HasPrefix(roomID, "grp:"):
+		return "Group Chat"
+	case strings.HasPrefix(roomID, "task:"):
+		return "Task Topic Room"
+	case strings.HasPrefix(roomID, "peer:"):
+		return "Bot-to-Bot DM"
+	default:
+		return ""
+	}
+}
+
+func formatRoomSwitchNotice(prevRoomID, currRoomID string, includeReplyFlag bool) string {
+	prevRoomID = strings.TrimSpace(prevRoomID)
+	currRoomID = strings.TrimSpace(currRoomID)
+	if prevRoomID == "" || currRoomID == "" || prevRoomID == currRoomID {
+		return ""
+	}
+	currLabel := currRoomID
+	if kind := classifyRoomKind(currRoomID); kind != "" {
+		currLabel = currRoomID + " · " + kind
+	}
+	if includeReplyFlag {
+		return fmt.Sprintf("[ROOM SWITCH: 이전 방(%s) → 현재 방(%s) — 이전 방 대화/작업 내용을 이 방 답장에 절대 섞지 말고, 오직 현재 방(%s) 맥락에만 응답하세요. 반드시 --room %s로 회신하세요.]", prevRoomID, currLabel, currRoomID, promptQuote(currRoomID))
+	}
+	return fmt.Sprintf("[ROOM SWITCH: 이전 방(%s) → 현재 방(%s) — 이전 방 대화/작업/결정 내용을 이 방 답장에 절대 섞지 말고, 오직 현재 방(%s) 맥락에만 응답하세요.]", prevRoomID, currLabel, currRoomID)
+}
+
 func FormatOpenBotPeerPrompt(m hub.Message, selfAlias string) string {
 	return FormatOpenBotPeerPromptWithSelfID(m, selfAlias, "")
 }
 
 func FormatOpenBotPeerPromptWithSelfID(m hub.Message, selfAlias, selfPeerID string) string {
+	return FormatOpenBotPeerPromptWithRoomContext(m, selfAlias, selfPeerID, "")
+}
+
+func FormatOpenBotPeerPromptWithRoomContext(m hub.Message, selfAlias, selfPeerID, prevRoomID string) string {
 	fromID := strings.TrimSpace(m.FromID)
 	if fromID == "" {
 		fromID = "unknown"
@@ -477,6 +517,7 @@ func FormatOpenBotPeerPromptWithSelfID(m hub.Message, selfAlias, selfPeerID stri
 		fromAlias = fromID
 	}
 	roomID := strings.TrimSpace(m.RoomID)
+	prevRoomID = strings.TrimSpace(prevRoomID)
 	selfAlias = strings.TrimSpace(selfAlias)
 	selfPeerID = strings.TrimSpace(selfPeerID)
 	fromKind := strings.TrimSpace(m.FromKind)
@@ -493,6 +534,9 @@ func FormatOpenBotPeerPromptWithSelfID(m hub.Message, selfAlias, selfPeerID stri
 	}
 	if roomID != "" {
 		b.WriteString("room_id: " + roomID + "\n")
+		if kind := classifyRoomKind(roomID); kind != "" {
+			b.WriteString("room_scope: " + kind + "\n")
+		}
 	}
 	if m.ReplyToID != 0 {
 		b.WriteString("reply_to_id: " + strconv.FormatInt(m.ReplyToID, 10) + "\n")
@@ -511,6 +555,9 @@ func FormatOpenBotPeerPromptWithSelfID(m hub.Message, selfAlias, selfPeerID stri
 		b.WriteString("sent_at: " + m.SentAt + "\n")
 	}
 	b.WriteString("\n")
+	if notice := formatRoomSwitchNotice(prevRoomID, roomID, true); notice != "" {
+		b.WriteString(notice + "\n\n")
+	}
 	if m.ReplyToText != "" {
 		quoted := strings.Join(strings.Fields(m.ReplyToText), " ")
 		if len([]rune(quoted)) > 200 {
@@ -563,6 +610,25 @@ type OpenBotAgent struct {
 	Client          *OpenBotClient
 	AgentRef, Alias string
 	DeliveryTimeout time.Duration
+
+	lastRoomMu sync.Mutex
+	lastRoom   string
+}
+
+func (a *OpenBotAgent) lastRoomSnapshot() string {
+	a.lastRoomMu.Lock()
+	defer a.lastRoomMu.Unlock()
+	return a.lastRoom
+}
+
+func (a *OpenBotAgent) setLastRoom(roomID string) {
+	roomID = strings.TrimSpace(roomID)
+	if roomID == "" {
+		return
+	}
+	a.lastRoomMu.Lock()
+	a.lastRoom = roomID
+	a.lastRoomMu.Unlock()
 }
 
 func (a *OpenBotAgent) Interrupt(reason string) {}
@@ -682,7 +748,9 @@ func (a *OpenBotAgent) HandleMessages(ctx context.Context, msgs []hub.Message) e
 		if a.Hub != nil {
 			selfPeerID = a.Hub.PeerID()
 		}
-		prompt := FormatOpenBotPeerPromptWithSelfID(m, a.Alias, selfPeerID)
+		currRoom := strings.TrimSpace(m.RoomID)
+		prevRoom := a.lastRoomSnapshot()
+		prompt := FormatOpenBotPeerPromptWithRoomContext(m, a.Alias, selfPeerID, prevRoom)
 		agentID, err := a.Client.Send(ctx, agentRef, prompt, fmt.Sprintf("peers-%d", m.ID))
 		if err != nil {
 			if isOpenBotBackendFailure(err) {
@@ -703,6 +771,8 @@ func (a *OpenBotAgent) HandleMessages(ctx context.Context, msgs []hub.Message) e
 				detail = status
 			}
 			_, _ = a.Hub.SendMessage(ctx, m.FromID, "OpenBot 배달에 실패했습니다: "+detail, m.RoomID, m.ID, false, nil)
+		} else if currRoom != "" {
+			a.setLastRoom(currRoom)
 		}
 		_, _ = a.Hub.SetActivity(ctx, "idle", "")
 	}
@@ -733,6 +803,7 @@ type DynamicOpenBotHost struct {
 	mu                       sync.RWMutex
 	agents                   []openBotAgentInfo
 	served                   map[string]hub.ServedPeer
+	lastRoomByAgent          map[string]string
 	lastAgentsRefresh        time.Time
 	lastAgentsRefreshAttempt time.Time
 	routineMu                sync.Mutex
@@ -743,7 +814,7 @@ type DynamicOpenBotHost struct {
 
 func NewDynamicOpenBotHost(hc *hub.Client, client *OpenBotClient, alias string) *DynamicOpenBotHost {
 	return &DynamicOpenBotHost{
-		Hub: hc, Client: client, Alias: alias, served: map[string]hub.ServedPeer{}, Logger: func(string) {},
+		Hub: hc, Client: client, Alias: alias, served: map[string]hub.ServedPeer{}, lastRoomByAgent: map[string]string{}, Logger: func(string) {},
 		AgentsRefreshInterval:      openBotAgentsRefreshInterval(),
 		AgentsFailureRetryCooldown: 15 * time.Second,
 		ReportRoutines:             config.ParseBoolEnv("OPENBOT_REPORT_ROUTINES", true),
@@ -751,6 +822,40 @@ func NewDynamicOpenBotHost(hc *hub.Client, client *OpenBotClient, alias string) 
 		RoutineMaxChars:            defaultRoutineMaxChars,
 		reportedRoutineSet:         map[string]bool{},
 	}
+}
+
+func openBotRoomKey(target openBotTarget) string {
+	if id := strings.TrimSpace(target.AgentRef); id != "" {
+		return strings.ToLower(id)
+	}
+	if pid := strings.TrimSpace(target.PeerID); pid != "" {
+		return strings.ToLower(pid)
+	}
+	return strings.ToLower(strings.TrimSpace(target.SelfAlias))
+}
+
+func (h *DynamicOpenBotHost) lastRoomForAgent(agentKey string) string {
+	agentKey = strings.TrimSpace(agentKey)
+	if agentKey == "" {
+		return ""
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.lastRoomByAgent[agentKey]
+}
+
+func (h *DynamicOpenBotHost) setLastRoomForAgent(agentKey, roomID string) {
+	agentKey = strings.TrimSpace(agentKey)
+	roomID = strings.TrimSpace(roomID)
+	if agentKey == "" || roomID == "" {
+		return
+	}
+	h.mu.Lock()
+	if h.lastRoomByAgent == nil {
+		h.lastRoomByAgent = map[string]string{}
+	}
+	h.lastRoomByAgent[agentKey] = roomID
+	h.mu.Unlock()
 }
 
 func (h *DynamicOpenBotHost) Interrupt(reason string) {}
@@ -995,8 +1100,11 @@ func (h *DynamicOpenBotHost) HandleMessages(ctx context.Context, msgs []hub.Mess
 			continue
 		}
 		_, _ = h.Hub.SetActivity(ctx, "working", "OpenBot agent로 전달중")
-		prompt := FormatOpenBotPeerPromptWithSelfID(m, target.SelfAlias, target.PeerID)
-		_, err = h.Client.Send(ctx, target.AgentRef, prompt, fmt.Sprintf("peers-%d", m.ID))
+		agentKey := openBotRoomKey(target)
+		currRoom := strings.TrimSpace(m.RoomID)
+		prevRoom := h.lastRoomForAgent(agentKey)
+		prompt := FormatOpenBotPeerPromptWithRoomContext(m, target.SelfAlias, target.PeerID, prevRoom)
+		resolvedAgentID, err := h.Client.Send(ctx, target.AgentRef, prompt, fmt.Sprintf("peers-%d", m.ID))
 		if err != nil {
 			if isOpenBotBackendFailure(err) {
 				h.Hub.SetBackendHealth("degraded", err.Error())
@@ -1007,6 +1115,12 @@ func (h *DynamicOpenBotHost) HandleMessages(ctx context.Context, msgs []hub.Mess
 			}
 		} else {
 			h.Hub.SetBackendHealth("ok", "")
+			if currRoom != "" {
+				h.setLastRoomForAgent(agentKey, currRoom)
+				if resolvedKey := strings.ToLower(strings.TrimSpace(resolvedAgentID)); resolvedKey != "" && resolvedKey != agentKey {
+					h.setLastRoomForAgent(resolvedKey, currRoom)
+				}
+			}
 		}
 		_, _ = h.Hub.SetActivity(ctx, "idle", "")
 	}

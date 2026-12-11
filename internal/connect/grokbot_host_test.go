@@ -531,7 +531,7 @@ func TestPollOnceRoutesHumanMessageToLegacyChildAndDedupesRedelivery(t *testing.
 	if sends != 1 {
 		t.Fatalf("driver sends=%d", sends)
 	}
-	if driver.sendCalls[0].Prompt != "hello grok" {
+	if driver.sendCalls[0].Prompt != "[Room: room-human]\nhello grok" {
 		t.Fatalf("prompt=%q", driver.sendCalls[0].Prompt)
 	}
 	_, _, _, sendPayloads, _, delivered, _ := mock.snapshot()
@@ -1235,4 +1235,175 @@ func TestFindExistingHostByAliasStrictKindAndAmbiguityGuard(t *testing.T) {
 	if got := h.findExistingHostByAlias(context.Background()); got != "host-b" {
 		t.Fatalf("expected saved host-b on disambiguation, got %q", got)
 	}
+}
+
+func TestDynamicGrokBotHostRoomContextIsolationAndFailureGuard(t *testing.T) {
+	t.Run("first empty room normalized to direct emits no switch banner and same room stays clean", func(t *testing.T) {
+		mock := newGrokHubMock(t)
+		driver := &fakeGrokDriver{}
+		h := newGrokTestHost(t, mock, driver)
+
+		// First message has empty RoomID -> normalized to direct:<childID>, prevRoom == "" -> NO switch banner!
+		h.processMessage(context.Background(), hub.Message{
+			ID: 2001, FromID: "human-ceo", FromKind: "human", ToID: testGrokChildID,
+			RoomID: "", Text: "first dm",
+		})
+		// Second message uses explicit direct:<childID> -> same room -> NO switch banner!
+		h.processMessage(context.Background(), hub.Message{
+			ID: 2002, FromID: "human-ceo", FromKind: "human", ToID: testGrokChildID,
+			RoomID: "direct:" + testGrokChildID, Text: "second dm",
+		})
+		// Third message switches to task:3 -> emits direct:<childID> -> task:3 banner!
+		h.processMessage(context.Background(), hub.Message{
+			ID: 2003, FromID: "human-ceo", FromKind: "human", ToID: testGrokChildID,
+			RoomID: "task:3", Text: "start task 3",
+		})
+		// Fourth message stays in task:3 -> NO switch banner!
+		h.processMessage(context.Background(), hub.Message{
+			ID: 2004, FromID: "human-ceo", FromKind: "human", ToID: testGrokChildID,
+			RoomID: "task:3", Text: "continue task 3",
+		})
+
+		driver.mu.Lock()
+		calls := append([]fakeGrokSendCall(nil), driver.sendCalls...)
+		driver.mu.Unlock()
+		if len(calls) != 4 {
+			t.Fatalf("expected 4 calls, got %d", len(calls))
+		}
+		if strings.Contains(calls[0].Prompt, "[ROOM SWITCH:") || !strings.Contains(calls[0].Prompt, "[Room: direct:"+testGrokChildID+"] (1:1 DM)") {
+			t.Fatalf("first normalized empty-room prompt wrong:\n%s", calls[0].Prompt)
+		}
+		if strings.Contains(calls[1].Prompt, "[ROOM SWITCH:") || !strings.Contains(calls[1].Prompt, "[Room: direct:"+testGrokChildID+"] (1:1 DM)") {
+			t.Fatalf("same-room direct prompt wrong:\n%s", calls[1].Prompt)
+		}
+		if !strings.Contains(calls[2].Prompt, "[ROOM SWITCH: 이전 방(direct:"+testGrokChildID+") → 현재 방(task:3 · Task Topic Room)") || !strings.Contains(calls[2].Prompt, "[Room: task:3] (Task Topic Room)") {
+			t.Fatalf("direct->task:3 switch prompt wrong:\n%s", calls[2].Prompt)
+		}
+		if strings.Contains(calls[3].Prompt, "[ROOM SWITCH:") || !strings.Contains(calls[3].Prompt, "[Room: task:3] (Task Topic Room)") {
+			t.Fatalf("same-room task:3 prompt wrong:\n%s", calls[3].Prompt)
+		}
+	})
+
+	t.Run("failed SendAndWait does not update lastRoomByBot and multi-bot isolation holds", func(t *testing.T) {
+		mock := newGrokHubMock(t)
+		driver := &fakeGrokDriver{}
+		h := newGrokTestHost(t, mock, driver)
+		h.mu.Lock()
+		h.state.Agents = []hub.AgentSpec{
+			{ID: "grokbot:Grok Bot", Name: "Grok Bot"},
+			{ID: "grokbot-chief", Name: "비서실장"},
+		}
+		h.served["child-chief"] = hub.ServedPeer{ID: "child-chief", Alias: "비서실장", AgentID: "grokbot-chief"}
+		h.mu.Unlock()
+
+		// 1. Grok Bot first turn in task:3 succeeds.
+		h.processMessage(context.Background(), hub.Message{
+			ID: 2101, FromID: "human-ceo", FromKind: "human", ToID: testGrokChildID,
+			RoomID: "task:3", Text: "task 3 init",
+		})
+		// 2. Grok Bot switches to grp:hackathon, but SendAndWait FAILS -> lastRoomByBot["grok bot"] MUST remain task:3!
+		driver.mu.Lock()
+		driver.sendErr = errors.New("cdp timeout")
+		driver.mu.Unlock()
+		h.processMessage(context.Background(), hub.Message{
+			ID: 2102, FromID: "human-ceo", FromKind: "human", ToID: testGrokChildID,
+			RoomID: "grp:hackathon", Text: "failed group turn",
+		})
+		driver.mu.Lock()
+		driver.sendErr = nil
+		driver.mu.Unlock()
+		// 3. Grok Bot next turn is back in task:3 -> MUST NOT emit a false grp:hackathon->task:3 switch banner!
+		h.processMessage(context.Background(), hub.Message{
+			ID: 2103, FromID: "human-ceo", FromKind: "human", ToID: testGrokChildID,
+			RoomID: "task:3", Text: "still task 3",
+		})
+		// 4. Retry Grok Bot switch to grp:hackathon succeeds -> gets task:3 -> grp:hackathon switch banner!
+		h.processMessage(context.Background(), hub.Message{
+			ID: 2104, FromID: "human-ceo", FromKind: "human", ToID: testGrokChildID,
+			RoomID: "grp:hackathon", Text: "group turn retry",
+		})
+		// 5. Second bot 비서실장 receives its first turn in task:9 -> MUST NOT inherit Grok Bot's grp:hackathon!
+		h.processMessage(context.Background(), hub.Message{
+			ID: 2105, FromID: "human-ceo", FromKind: "human", ToID: "child-chief",
+			RoomID: "task:9", Text: "chief task 9",
+		})
+
+		driver.mu.Lock()
+		calls := append([]fakeGrokSendCall(nil), driver.sendCalls...)
+		driver.mu.Unlock()
+		if len(calls) != 5 {
+			t.Fatalf("expected 5 calls, got %d", len(calls))
+		}
+		if strings.Contains(calls[0].Prompt, "[ROOM SWITCH:") {
+			t.Fatalf("call 0 should not emit switch banner:\n%s", calls[0].Prompt)
+		}
+		if strings.Contains(calls[2].Prompt, "[ROOM SWITCH:") {
+			t.Fatalf("call 2 fabricated false switch banner after failed SendAndWait:\n%s", calls[2].Prompt)
+		}
+		if !strings.Contains(calls[3].Prompt, "[ROOM SWITCH: 이전 방(task:3) → 현재 방(grp:hackathon · Group Chat)") {
+			t.Fatalf("call 3 retry lost switch banner:\n%s", calls[3].Prompt)
+		}
+		if strings.Contains(calls[4].Prompt, "[ROOM SWITCH:") || !strings.Contains(calls[4].Prompt, "[Room: task:9] (Task Topic Room)") {
+			t.Fatalf("second bot first turn leaked room from Grok Bot:\n%s", calls[4].Prompt)
+		}
+	})
+
+	t.Run("task to grp switch injects guard while preserving PeerOriginRoutes and grp anti-leak", func(t *testing.T) {
+		mock := newGrokHubMock(t)
+		mock.setPeers([]hub.Peer{
+			{ID: "human-ceo", Alias: "CEO", Role: "human", Kind: "human"},
+			{ID: "peer-mac", Alias: "맥대표", Kind: "openbot"},
+			{ID: "peer-hunter", Alias: "헌터", Kind: "openbot"},
+		})
+		driver := &fakeGrokDriver{}
+		h := newGrokTestHost(t, mock, driver)
+		now := time.Date(2026, 12, 11, 16, 0, 0, 0, time.UTC)
+		h.nowFn = func() time.Time { return now }
+
+		// 1. task:3 delegates to 맥대표 -> binds peer-mac -> task:3.
+		h.processMessage(context.Background(), hub.Message{
+			ID: 2201, FromID: "human-ceo", FromKind: "human", ToID: testGrokChildID,
+			RoomID: "task:3", Text: "맥대표에게 진행상황 물어봐",
+		})
+		// 2. Switch to grp:hackathon -> injects room switch banner.
+		now = now.Add(time.Minute)
+		h.processMessage(context.Background(), hub.Message{
+			ID: 2202, FromID: "human-ceo", FromKind: "human", ToID: testGrokChildID,
+			RoomID: "grp:hackathon", Text: "해커톤 일정 잡자",
+		})
+		// 3. peer-mac DM -> MUST still route back to task:3 via PeerOriginRoutes.
+		h.processMessage(context.Background(), hub.Message{
+			ID: 2203, FromID: "peer-mac", FromKind: "openbot", ToID: testGrokChildID,
+			RoomID: "peer:peer-mac", Text: "맥대표 진행 보고 unique-guard-mac",
+		})
+		// 4. Unrelated peer-hunter DM -> MUST NOT leak into grp:hackathon; routes to direct:<childID>.
+		h.processMessage(context.Background(), hub.Message{
+			ID: 2204, FromID: "peer-hunter", FromKind: "openbot", ToID: testGrokChildID,
+			RoomID: "peer:peer-hunter", Text: "헌터 독립 보고 unique-guard-hunter",
+		})
+
+		driver.mu.Lock()
+		calls := append([]fakeGrokSendCall(nil), driver.sendCalls...)
+		driver.mu.Unlock()
+		if len(calls) != 4 {
+			t.Fatalf("expected 4 calls, got %d", len(calls))
+		}
+		if !strings.Contains(calls[1].Prompt, "[ROOM SWITCH: 이전 방(task:3) → 현재 방(grp:hackathon · Group Chat)") {
+			t.Fatalf("task:3 -> grp:hackathon switch banner missing:\n%s", calls[1].Prompt)
+		}
+		if !strings.Contains(calls[2].Prompt, "[ROOM SWITCH: 이전 방(grp:hackathon) → 현재 방(peer:peer-mac · Bot-to-Bot DM)") {
+			t.Fatalf("grp:hackathon -> peer:peer-mac switch banner missing:\n%s", calls[2].Prompt)
+		}
+
+		_, _, _, sends, _, _, _ := mock.snapshot()
+		if len(sends) != 4 {
+			t.Fatalf("expected 4 sends, got %d: %v", len(sends), sends)
+		}
+		if sends[2]["room_id"] != "task:3" || sends[2]["to_id"] != "human-ceo" {
+			t.Fatalf("PeerOriginRoutes broken after room switch: %v", sends[2])
+		}
+		if sends[3]["room_id"] != "direct:"+testGrokChildID || sends[3]["to_id"] != "human-ceo" {
+			t.Fatalf("grp:* anti-leak guard broken: %v", sends[3])
+		}
+	})
 }
