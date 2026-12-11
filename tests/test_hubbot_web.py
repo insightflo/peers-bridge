@@ -99,6 +99,50 @@ class HubBotWebStaticTests(unittest.TestCase):
         self.assertIn("setKubBtnLabel(btn, t('AI 두뇌 설정'", self.html)
         self.assertIn("#hubbotSettingsMenuBtn .kub-lbl", self.html)
 
+    def test_top_level_hubbot_settings_entry_buttons(self) -> None:
+        app_start = self.html.index('<button type="button" id="hubbotAppBtn"')
+        app_button = self.html[app_start : self.html.index("</button>", app_start)]
+        self.assertIn('type="button"', app_button)
+        self.assertIn('class="mob-secondary"', app_button)
+        self.assertIn('aria-label="허브봇 AI 두뇌 설정"', app_button)
+        self.assertIn('aria-haspopup="dialog"', app_button)
+        self.assertIn('aria-controls="hubbotSettingsDialog"', app_button)
+        self.assertIn('id="hubbotAppBtnLabel"', app_button)
+        self.assertIn('class="btn-lbl kub-lbl"', app_button)
+
+        token_start = self.html.index('<button type="button" id="openHubBotSettingsFromToken"')
+        token_button = self.html[token_start : self.html.index("</button>", token_start)]
+        self.assertIn('type="button"', token_button)
+        self.assertIn('class="kub-lbl"', token_button)
+        self.assertIn("허브봇 AI 두뇌 설정", token_button)
+
+        for wiring in (
+            "openHubBotSettingsDialog($('hubbotAppBtn'))",
+            "openHubBotSettingsDialog($('openHubBotSettingsFromToken'))",
+            "$('hubbotAppBtn').addEventListener('click'",
+            "$('openHubBotSettingsFromToken').addEventListener('click'",
+        ):
+            with self.subTest(wiring=wiring):
+                self.assertIn(wiring, self.html)
+
+        autoclose_start = self.html.index("const MORE_TOOLS_AUTOCLOSE_IDS = new Set([")
+        autoclose_block = self.html[autoclose_start : self.html.index("]", autoclose_start)]
+        self.assertIn("'hubbotAppBtn'", autoclose_block)
+
+        for marker in (
+            "setTxt('#hubbotAppBtnLabel', '허브봇 설정', 'HubBot')",
+            "setTitle('hubbotAppBtn'",
+            "setAria('hubbotAppBtn'",
+            "setTxt('#openHubBotSettingsFromToken .kub-lbl'",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, self.html)
+
+        self.assertIn('id="ktmHubBotSettingsBtn"', self.html)
+        for forbidden in FORBIDDEN_HTML_WRITERS:
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, self.html)
+
     def test_i18n_ko_en_pairs_present(self) -> None:
         pairs = (
             ("'허브봇과 시작하기', 'Start with HubBot'", True),
