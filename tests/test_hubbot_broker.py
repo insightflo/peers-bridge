@@ -338,6 +338,11 @@ class SnapshotAndWelcomeTests(HubBotBrokerTestCase):
             "avatar_color": "teal",
             "pending_action": None,
             "last_message": None,
+            "proactive_watchdog": True,
+            "stall_threshold_minutes": 15,
+            "needs_you_count": 0,
+            "active_memories_count": 0,
+            "running_missions_count": 0,
         }
         for key, value in expected.items():
             self.assertEqual(hubbot.get(key), value, key)

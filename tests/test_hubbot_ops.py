@@ -1,0 +1,765 @@
+"""Offline end-to-end tests for HubBot proactive ops (Track H1).
+
+Covers the needs-you briefing, deterministic stall watchdog, shared decision
+memory CRUD + auto-injection, conductor missions and the additive snapshot
+contract. Everything runs against a real local broker subprocess; no external
+network access is used and the background watchdog timer is disabled.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime, timedelta, timezone
+import socket
+import sqlite3
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Callable
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+BROKER_PATH = REPO_ROOT / "broker.remote-hub.ts"
+TOKEN = "test-hubbot-ops-token"
+
+MOCK_CLI_STATUS_JSON = json.dumps(
+    {
+        "codex": {"installed": False, "logged_in": False, "detail": "CLI 미설치"},
+        "claude": {"installed": False, "logged_in": False, "detail": "CLI 미설치"},
+        "grok": {"installed": False, "logged_in": False, "detail": "CLI 미설치"},
+    }
+)
+
+SNAPSHOT_HUBBOT_KEYS = {
+    "id",
+    "name",
+    "display_name",
+    "kind",
+    "is_builtin",
+    "status",
+    "online",
+    "room_id",
+    "activity",
+    "activity_detail",
+    "summary",
+    "mode",
+    "provider",
+    "auth_type",
+    "model",
+    "configured",
+    "confirm_before_action",
+    "auto_welcome",
+    "avatar_id",
+    "avatar_color",
+    "pending_action",
+    "last_message",
+    "proactive_watchdog",
+    "stall_threshold_minutes",
+    "needs_you_count",
+    "active_memories_count",
+    "running_missions_count",
+}
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def _wait_for(predicate: Callable[[], Any], timeout: float = 10.0, interval: float = 0.05, description: str = "condition"):
+    deadline = time.time() + timeout
+    last_error: Exception | None = None
+    while time.time() < deadline:
+        try:
+            result = predicate()
+            if result:
+                return result
+        except Exception as exc:  # noqa: BLE001 - retry loop
+            last_error = exc
+        time.sleep(interval)
+    raise AssertionError(f"timed out waiting for {description}: {last_error}")
+
+
+def _openai_tool_call(call_id: str, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "choices": [
+            {
+                "message": {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": call_id,
+                            "type": "function",
+                            "function": {"name": name, "arguments": json.dumps(arguments)},
+                        }
+                    ],
+                }
+            }
+        ]
+    }
+
+
+def _openai_text(text: str) -> dict[str, Any]:
+    return {"choices": [{"message": {"role": "assistant", "content": text}}]}
+
+
+class MockLLMServer:
+    """Minimal OpenAI-compatible server for deterministic autonomous turns."""
+
+    def __init__(self, responses: list[dict[str, Any]] | None = None) -> None:
+        self.responses = list(responses or [])
+        self.requests: list[dict[str, Any]] = []
+        self.lock = threading.Lock()
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, _fmt: str, *args: Any) -> None:
+                return
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length") or "0")
+                raw = self.rfile.read(length) if length else b"{}"
+                try:
+                    body = json.loads(raw.decode("utf-8"))
+                except json.JSONDecodeError:
+                    body = {}
+                with outer.lock:
+                    outer.requests.append(body)
+                    payload = outer.responses.pop(0) if outer.responses else _openai_text("확인했습니다.")
+                encoded = json.dumps(payload).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(encoded)))
+                self.end_headers()
+                self.wfile.write(encoded)
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+        host, port = self.httpd.server_address[:2]
+        self.base_url = f"http://127.0.0.1:{port}/v1"
+
+    def close(self) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.thread.join(timeout=2)
+
+
+class HubBotOpsTestCase(unittest.TestCase):
+    env_overrides: dict[str, str] = {}
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name).resolve()
+        self.db_path = self.root / "peers.db"
+        self.port = _free_port()
+        self.base = f"http://127.0.0.1:{self.port}"
+        self.env = os.environ.copy()
+        self.env.update(
+            {
+                "CLAUDE_PEERS_PORT": str(self.port),
+                "CLAUDE_PEERS_HOST": "127.0.0.1",
+                "CLAUDE_PEERS_DB": str(self.db_path),
+                "CLAUDE_PEERS_HUB_TOKEN": TOKEN,
+                "PEERS_UNANSWERED_THRESHOLD_MS": "1",
+                "HUBBOT_CLI_PROBE_MOCK": MOCK_CLI_STATUS_JSON,
+                "HUBBOT_WATCHDOG_INTERVAL_MS": "0",
+            }
+        )
+        for key in ("HUBBOT_PROVIDER", "HUBBOT_AUTH_TYPE", "HUBBOT_MODEL", "HUBBOT_BASE_URL", "HUBBOT_API_KEY"):
+            self.env.pop(key, None)
+        self.env.update(self.env_overrides)
+        self.broker = subprocess.Popen(
+            ["bun", str(BROKER_PATH)],
+            cwd=REPO_ROOT,
+            env=self.env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        self.mock_servers: list[MockLLMServer] = []
+        try:
+            _wait_for(self._health_ok, timeout=10.0, description="broker health")
+        except Exception:
+            self._stop_broker()
+            raise
+
+    def tearDown(self) -> None:
+        self._stop_broker()
+        for server in self.mock_servers:
+            server.close()
+        self.tmp.cleanup()
+
+    def _stop_broker(self) -> None:
+        if getattr(self, "broker", None) is not None and self.broker.poll() is None:
+            self.broker.terminate()
+            try:
+                self.broker.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                self.broker.kill()
+                self.broker.wait(timeout=2)
+
+    def _health_ok(self) -> bool:
+        try:
+            with urllib.request.urlopen(f"{self.base}/health", timeout=0.4) as resp:
+                return resp.status == 200
+        except Exception:
+            return False
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        *,
+        token: str | None = TOKEN,
+    ) -> tuple[int, dict[str, Any]]:
+        headers: dict[str, str] = {}
+        if token is not None:
+            headers["Authorization"] = f"Bearer {token}"
+        data = None
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            data = json.dumps(body).encode("utf-8")
+        req = urllib.request.Request(f"{self.base}{path}", data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                status = resp.status
+        except urllib.error.HTTPError as exc:
+            raw = exc.read().decode("utf-8", errors="replace")
+            status = exc.code
+        try:
+            payload = json.loads(raw or "{}")
+        except json.JSONDecodeError:
+            payload = {"raw": raw}
+        return status, payload
+
+    def create_peer(self, alias: str, role: str = "bot", **extra: Any) -> str:
+        status, payload = self.request(
+            "POST",
+            "/api/peers",
+            {"alias": alias, "kind": "peer", "role": role, "summary": f"{alias} test peer", **extra},
+        )
+        self.assertEqual(status, 201, payload)
+        peer_id = str(payload["id"])
+        if role != "human":
+            self.sqlite_exec("UPDATE peers SET status = 'online' WHERE id = ?", (peer_id,))
+        return peer_id
+
+    def sqlite_exec(self, sql: str, params: tuple[Any, ...] = ()) -> None:
+        conn = sqlite3.connect(self.db_path, timeout=5)
+        try:
+            conn.execute("PRAGMA busy_timeout=3000")
+            conn.execute(sql, params)
+            conn.commit()
+        finally:
+            conn.close()
+
+    def sqlite_one(self, sql: str, params: tuple[Any, ...] = ()) -> Any:
+        conn = sqlite3.connect(self.db_path, timeout=5)
+        try:
+            conn.execute("PRAGMA busy_timeout=3000")
+            return conn.execute(sql, params).fetchone()
+        finally:
+            conn.close()
+
+    def snapshot(self) -> dict[str, Any]:
+        status, payload = self.request("GET", "/api/snapshot")
+        self.assertEqual(status, 200, payload)
+        return payload
+
+    def messages(self, room_id: str = "direct:hubbot") -> list[dict[str, Any]]:
+        status, payload = self.request("GET", f"/api/messages?room_id={urllib.parse.quote(room_id)}&limit=200")
+        self.assertEqual(status, 200, payload)
+        return list(payload.get("messages") or [])
+
+    def send_to_hubbot(self, human_id: str, text: str) -> int:
+        status, payload = self.request(
+            "POST",
+            "/api/messages",
+            {"from_id": human_id, "to_id": "hubbot", "room_id": "direct:hubbot", "text": text},
+        )
+        self.assertEqual(status, 201, payload)
+        return int(payload["id"])
+
+    def wait_hub_reply(self, user_message_id: int, timeout: float = 10.0) -> dict[str, Any]:
+        def find() -> dict[str, Any] | None:
+            for message in self.messages():
+                if message.get("from_id") == "hubbot" and message.get("reply_to_id") == user_message_id:
+                    return message
+            return None
+
+        return _wait_for(find, timeout=timeout, description=f"HubBot reply to message {user_message_id}")
+
+    def ask_hubbot(self, human_id: str, text: str, timeout: float = 10.0) -> dict[str, Any]:
+        message_id = self.send_to_hubbot(human_id, text)
+        return self.wait_hub_reply(message_id, timeout=timeout)
+
+    def put_config(self, payload: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        return self.request("PUT", "/api/hubbot/config", payload)
+
+    def create_task(self, title: str, assignees: list[str], **extra: Any) -> dict[str, Any]:
+        status, payload = self.request(
+            "POST",
+            "/api/tasks",
+            {"title": title, "assignees": assignees, **extra},
+        )
+        self.assertEqual(status, 201, payload)
+        return payload["task"]
+
+    def create_memory(self, title: str, rule: str, **extra: Any) -> dict[str, Any]:
+        status, payload = self.request(
+            "POST",
+            "/api/hubbot/memories",
+            {"title": title, "rule": rule, **extra},
+        )
+        self.assertEqual(status, 201, payload)
+        return payload["memory"]
+
+    def scan(self, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        status, payload = self.request("POST", "/api/hubbot/watchdog/scan", body or {})
+        self.assertEqual(status, 200, payload)
+        return payload
+
+
+class SnapshotAndConfigTests(HubBotOpsTestCase):
+    def test_snapshot_carries_all_27_fields_and_ops_counts(self) -> None:
+        snap = self.snapshot()
+        hubbot = snap["hubbot"]
+        self.assertEqual(set(hubbot.keys()), SNAPSHOT_HUBBOT_KEYS)
+        self.assertEqual(len(hubbot.keys()), 27)
+        self.assertTrue(hubbot["proactive_watchdog"])
+        self.assertEqual(hubbot["stall_threshold_minutes"], 15)
+        self.assertEqual(hubbot["needs_you_count"], 0)
+        self.assertEqual(hubbot["active_memories_count"], 0)
+        self.assertEqual(hubbot["running_missions_count"], 0)
+        # Existing contracts stay untouched.
+        self.assertEqual(snap["peers"], [])
+        self.assertEqual(snap["stats"]["peers_online"], 0)
+        self.assertEqual(snap["stats"]["messages_total"], 0)
+
+        human = self.create_peer("Owner", "human")
+        bot = self.create_peer("OpsBot")
+        self.create_memory("배포 규칙", "금요일 18시 이후 배포하지 않는다")
+        self.create_task("진행 업무", [bot], status="in_progress", dispatch=False)
+        self.sqlite_exec("UPDATE peers SET backend_status = 'degraded' WHERE id = ?", (bot,))
+        status, payload = self.request(
+            "POST",
+            "/api/approvals",
+            {"requester_id": bot, "title": "배포 승인", "summary": "확인 부탁드립니다"},
+        )
+        self.assertEqual(status, 201, payload)
+        self.create_task("멈춘 업무", [bot], status="in_progress", dispatch=False)
+        self.sqlite_exec("UPDATE tasks SET updated_at = '2020-01-01T00:00:00.000Z' WHERE title = '멈춘 업무'")
+
+        snap = self.snapshot()
+        hubbot = snap["hubbot"]
+        self.assertEqual(hubbot["active_memories_count"], 1)
+        self.assertGreaterEqual(hubbot["needs_you_count"], 2)
+        self.assertIsNotNone(human)
+
+    def test_config_round_trip_and_clamp(self) -> None:
+        status, payload = self.put_config({"proactive_watchdog": False, "stall_threshold_minutes": 60})
+        self.assertEqual(status, 200, payload)
+        self.assertFalse(payload["config"]["proactive_watchdog"])
+        self.assertEqual(payload["config"]["stall_threshold_minutes"], 60)
+
+        status, payload = self.put_config({"stall_threshold_minutes": 500})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["config"]["stall_threshold_minutes"], 240)
+        status, payload = self.put_config({"stall_threshold_minutes": 1})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["config"]["stall_threshold_minutes"], 5)
+
+        snap = self.snapshot()
+        self.assertFalse(snap["hubbot"]["proactive_watchdog"])
+        self.assertEqual(snap["hubbot"]["stall_threshold_minutes"], 5)
+
+    def test_dockerfile_copies_hubbot_ops_module(self) -> None:
+        lines = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8").splitlines()
+        self.assertIn("hubbot_ops.ts", lines[4])
+
+
+class BriefingTests(HubBotOpsTestCase):
+    def _fixture(self) -> dict[str, str]:
+        human = self.create_peer("Owner", "human")
+        bot = self.create_peer("StallBot")
+        self.create_task("멈춘 업무", [bot], status="in_progress", dispatch=False)
+        self.sqlite_exec("UPDATE tasks SET updated_at = '2020-01-01T00:00:00.000Z' WHERE id = 1")
+        self.sqlite_exec(
+            "UPDATE peers SET backend_status = 'degraded', backend_error = 'upstream 503' WHERE id = ?",
+            (bot,),
+        )
+        status, payload = self.request(
+            "POST",
+            "/api/approvals",
+            {"requester_id": bot, "title": "릴리스 승인", "summary": "확인 필요"},
+        )
+        self.assertEqual(status, 201, payload)
+        status, payload = self.request(
+            "POST",
+            "/api/messages",
+            {"from_id": human, "to_id": bot, "room_id": f"direct:{bot}", "text": "상태 알려줘"},
+        )
+        self.assertEqual(status, 201, payload)
+        message_id = int(payload["id"])
+        self.sqlite_exec(
+            "UPDATE messages SET delivered = 1, from_kind = 'peer', sent_at = '2020-01-01T00:00:00.000Z' WHERE id = ?",
+            (message_id,),
+        )
+        return {"human": human, "bot": bot}
+
+    def test_briefing_reports_every_needs_you_signal(self) -> None:
+        ids = self._fixture()
+        status, payload = self.request("GET", "/api/hubbot/briefing")
+        self.assertEqual(status, 200, payload)
+        briefing = payload["briefing"]
+        self.assertTrue(briefing["summary"].startswith("지금 확인 필요"))
+        self.assertGreaterEqual(briefing["needs_you_count"], 4)
+
+        self.assertEqual(len(briefing["pending_approvals"]), 1)
+        approval = briefing["pending_approvals"][0]
+        self.assertEqual(approval["peer_id"], ids["bot"])
+        self.assertEqual(approval["title"], "릴리스 승인")
+
+        self.assertEqual(len(briefing["stalled_tasks"]), 1)
+        stalled = briefing["stalled_tasks"][0]
+        self.assertEqual(stalled["title"], "멈춘 업무")
+        self.assertEqual(stalled["assignees"], [ids["bot"]])
+        self.assertGreaterEqual(stalled["idle_minutes"], 15)
+        self.assertEqual(stalled["room_id"], "task:1")
+
+        self.assertEqual(len(briefing["degraded_bots"]), 1)
+        self.assertEqual(briefing["degraded_bots"][0]["backend_error"], "upstream 503")
+
+        self.assertEqual(len(briefing["unanswered_rooms"]), 1)
+        unanswered = briefing["unanswered_rooms"][0]
+        self.assertEqual(unanswered["peer_id"], ids["bot"])
+        self.assertEqual(unanswered["count"], 1)
+        self.assertEqual(unanswered["room_id"], f"direct:{ids['bot']}")
+
+        self.assertEqual(briefing["idle_bots"], [])
+
+    def test_briefing_respects_stall_threshold_config(self) -> None:
+        bot = self.create_peer("ThresholdBot")
+        self.create_task("최근 업무", [bot], status="in_progress", dispatch=False)
+        stale = (datetime.now(timezone.utc) - timedelta(minutes=60)).isoformat().replace("+00:00", "Z")
+        self.sqlite_exec("UPDATE tasks SET updated_at = ? WHERE id = 1", (stale,))
+        self.put_config({"stall_threshold_minutes": 240})
+        status, payload = self.request("GET", "/api/hubbot/briefing")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["briefing"]["stalled_tasks"], [])
+        self.put_config({"stall_threshold_minutes": 5})
+        status, payload = self.request("GET", "/api/hubbot/briefing")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(len(payload["briefing"]["stalled_tasks"]), 1)
+
+    def test_empty_hub_briefing_is_quiet(self) -> None:
+        status, payload = self.request("GET", "/api/hubbot/briefing")
+        self.assertEqual(status, 200, payload)
+        briefing = payload["briefing"]
+        self.assertEqual(briefing["needs_you_count"], 0)
+        self.assertEqual(briefing["pending_approvals"], [])
+        self.assertEqual(briefing["stalled_tasks"], [])
+        self.assertEqual(briefing["degraded_bots"], [])
+        self.assertEqual(briefing["unanswered_rooms"], [])
+        scan = self.scan()
+        self.assertFalse(scan["posted"])
+        self.assertEqual(scan["new_alerts_count"], 0)
+        self.assertIsNone(scan["message"])
+        self.assertEqual(self.messages(), [])
+
+
+class WatchdogScanTests(HubBotOpsTestCase):
+    def _degraded_hub(self) -> dict[str, str]:
+        human = self.create_peer("Owner", "human")
+        bot = self.create_peer("BrokenBot")
+        self.sqlite_exec(
+            "UPDATE peers SET backend_status = 'degraded', backend_error = 'socket hang up' WHERE id = ?",
+            (bot,),
+        )
+        return {"human": human, "bot": bot}
+
+    def test_scan_posts_once_then_cooldown_suppresses_duplicates(self) -> None:
+        self._degraded_hub()
+        first = self.scan()
+        self.assertTrue(first["posted"])
+        self.assertEqual(first["new_alerts_count"], 1)
+        self.assertIsNotNone(first["message"])
+        self.assertEqual(first["message"]["from_id"], "hubbot")
+        self.assertIn("[선택지]", first["message"]["text"])
+        self.assertIn("끊긴 봇 복구", first["message"]["text"])
+        self.assertEqual(len(self.messages()), 1)
+
+        second = self.scan()
+        self.assertFalse(second["posted"])
+        self.assertEqual(second["new_alerts_count"], 0)
+        self.assertIsNone(second["message"])
+        self.assertEqual(len(self.messages()), 1)
+
+        forced = self.scan({"force": True})
+        self.assertTrue(forced["posted"])
+        self.assertGreaterEqual(forced["new_alerts_count"], 1)
+        self.assertEqual(len(self.messages()), 2)
+
+    def test_scan_without_post_never_writes_chat(self) -> None:
+        self._degraded_hub()
+        result = self.scan({"post_to_chat": False})
+        self.assertFalse(result["posted"])
+        self.assertEqual(result["new_alerts_count"], 1)
+        self.assertIsNone(result["message"])
+        self.assertEqual(self.messages(), [])
+
+    def test_disabled_watchdog_stays_silent_until_forced(self) -> None:
+        self._degraded_hub()
+        self.put_config({"proactive_watchdog": False})
+        result = self.scan()
+        self.assertFalse(result["posted"])
+        self.assertEqual(result["new_alerts_count"], 1)
+        self.assertEqual(self.messages(), [])
+        forced = self.scan({"force": True})
+        self.assertTrue(forced["posted"])
+        self.assertEqual(len(self.messages()), 1)
+
+    def test_scan_uses_stalled_task_and_approval_signals(self) -> None:
+        human = self.create_peer("Owner", "human")
+        bot = self.create_peer("SlowBot")
+        self.create_task("멈춘 업무", [bot], status="in_progress", dispatch=False)
+        self.sqlite_exec("UPDATE tasks SET updated_at = '2020-01-01T00:00:00.000Z' WHERE id = 1")
+        status, payload = self.request(
+            "POST",
+            "/api/approvals",
+            {"requester_id": bot, "title": "검토 승인", "summary": "확인"},
+        )
+        self.assertEqual(status, 201, payload)
+        result = self.scan()
+        self.assertTrue(result["posted"])
+        self.assertEqual(result["new_alerts_count"], 2)
+        text = result["message"]["text"]
+        self.assertIn("멈춤 의심", text)
+        self.assertIn("승인 대기", text)
+        snap = self.snapshot()
+        self.assertGreaterEqual(snap["hubbot"]["needs_you_count"], 2)
+        self.assertIsNotNone(human)
+
+
+class SharedMemoryTests(HubBotOpsTestCase):
+    def test_memory_crud_both_prefixes_and_parity_401(self) -> None:
+        memory = self.create_memory("배포 규칙", "금요일 18시 이후 배포 금지", tags=["deploy"], source_bot="hubbot")
+        self.assertEqual(memory["title"], "배포 규칙")
+        self.assertEqual(memory["tags"], ["deploy"])
+        self.assertTrue(memory["active"])
+
+        status, payload = self.request("GET", "/api/hubbot/memories")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(len(payload["memories"]), 1)
+
+        status, payload = self.request("GET", "/hubbot/memories")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["memories"][0]["id"], memory["id"])
+
+        status, payload = self.request("PATCH", f"/api/hubbot/memories/{memory['id']}", {"active": False})
+        self.assertEqual(status, 200, payload)
+        self.assertFalse(payload["memory"]["active"])
+        status, payload = self.request("GET", "/api/hubbot/memories?active_only=1")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["memories"], [])
+
+        status, payload = self.request("DELETE", f"/hubbot/memories/{memory['id']}")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload, {"ok": True, "deleted": True, "id": memory["id"]})
+        status, payload = self.request("DELETE", f"/api/hubbot/memories/{memory['id']}")
+        self.assertEqual(status, 404, payload)
+
+        status, payload = self.request("POST", "/api/hubbot/memories", {"title": "", "rule": "x"})
+        self.assertEqual(status, 400, payload)
+        status, payload = self.request("POST", "/api/hubbot/memories", {"title": "t", "rule": "x" * 1001})
+        self.assertEqual(status, 400, payload)
+
+        for method, path in (
+            ("GET", "/hubbot/memories"),
+            ("GET", "/hubbot/briefing"),
+            ("POST", "/hubbot/watchdog/scan"),
+            ("GET", "/hubbot/missions"),
+            ("POST", "/hubbot/missions/1/launch"),
+            ("PATCH", "/hubbot/memories/1"),
+            ("DELETE", "/hubbot/memories/1"),
+        ):
+            with self.subTest(path=path, method=method):
+                status, payload = self.request(method, path, {} if method in ("POST", "PATCH") else None, token=None)
+                self.assertEqual(status, 401, payload)
+                self.assertEqual(payload.get("error"), "unauthorized")
+
+    def test_stage1_rule_save_command_stores_memory(self) -> None:
+        human = self.create_peer("Owner", "human")
+        reply = self.ask_hubbot(human, "규칙 저장: 배포 규칙 | 금요일 18시 이후에는 배포하지 않는다")
+        self.assertIn("공유 규칙을 저장", reply["text"])
+        status, payload = self.request("GET", "/api/hubbot/memories")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(len(payload["memories"]), 1)
+        memory = payload["memories"][0]
+        self.assertEqual(memory["title"], "배포 규칙")
+        self.assertIn("금요일 18시 이후", memory["rule"])
+        listed = self.ask_hubbot(human, "공유 규칙 보여줘")
+        self.assertIn("배포 규칙", listed["text"])
+
+    def test_memory_injected_once_into_hubbot_created_task(self) -> None:
+        human = self.create_peer("Owner", "human")
+        bot = self.create_peer("IdleBot")
+        self.put_config({"confirm_before_action": False})
+        memory = self.create_memory("배포 규칙", "금요일 18시 이후 배포 금지")
+        self.ask_hubbot(human, "유휴 봇에 업무 배분")
+        snap = self.snapshot()
+        tasks = [task for task in snap["tasks"] if bot in (task.get("assignees") or [])]
+        self.assertTrue(tasks, snap["tasks"])
+        description = tasks[0]["description"]
+        self.assertIn("[공유 운영 규칙]", description)
+        self.assertIn(f"{memory['title']}: {memory['rule']}", description)
+        self.assertEqual(description.count(memory["rule"]), 1)
+
+    def test_memory_injected_into_autonomous_bot_message(self) -> None:
+        human = self.create_peer("Owner", "human")
+        bot = self.create_peer("PingBot")
+        memory = self.create_memory("보고 규칙", "모든 완료 보고에는 변경 파일 목록을 포함한다")
+        mock = MockLLMServer(
+            responses=[
+                _openai_tool_call("call_msg", "send_message_to_bot", {"bot_id": bot, "text": "상태 확인해줘"}),
+                _openai_text("메시지를 보냈습니다."),
+            ]
+        )
+        self.mock_servers.append(mock)
+        status, payload = self.put_config(
+            {
+                "provider": "openai",
+                "api_key": "sk-test-hubbot-ops-123456",
+                "base_url": mock.base_url,
+                "model": "gpt-test",
+                "confirm_before_action": False,
+            }
+        )
+        self.assertEqual(status, 200, payload)
+        self.ask_hubbot(human, "핑봇에게 상태 확인 메시지를 보내줘", timeout=15.0)
+        room_messages = self.messages(f"direct:{bot}")
+        self.assertTrue(room_messages)
+        text = room_messages[-1]["text"]
+        self.assertIn("[공유 운영 규칙]", text)
+        self.assertIn(memory["rule"], text)
+        self.assertEqual(text.count(memory["rule"]), 1)
+
+
+class MissionTests(HubBotOpsTestCase):
+    def _mission_fixture(self) -> dict[str, Any]:
+        human = self.create_peer("Owner", "human")
+        first = self.create_peer("MissionBotA")
+        second = self.create_peer("MissionBotB")
+        memory = self.create_memory("검증 규칙", "변경 후에는 반드시 테스트를 실행한다")
+        return {"human": human, "bots": [first, second], "memory": memory}
+
+    def _create_mission(self, goal: str, **extra: Any) -> dict[str, Any]:
+        status, payload = self.request("POST", "/api/hubbot/missions", {"goal": goal, **extra})
+        self.assertEqual(status, 201, payload)
+        return payload["mission"]
+
+    def test_auto_plan_assigns_round_robin_bots(self) -> None:
+        ids = self._mission_fixture()
+        mission = self._create_mission("결제 화면 개선, 알림 문구 정리")
+        self.assertEqual(mission["status"], "draft")
+        self.assertEqual(len(mission["steps"]), 2)
+        self.assertEqual(mission["steps"][0]["assignee_id"], ids["bots"][0])
+        self.assertEqual(mission["steps"][1]["assignee_id"], ids["bots"][1])
+        self.assertEqual(mission["progress"]["pending"], 2)
+        self.assertTrue(all(step["task_id"] is None for step in mission["steps"]))
+
+        status, payload = self.request("GET", "/hubbot/missions")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["missions"][0]["id"], mission["id"])
+
+    def test_mission_launch_creates_real_tasks_and_completes(self) -> None:
+        ids = self._mission_fixture()
+        mission = self._create_mission("결제 화면 개선, 알림 문구 정리")
+        status, payload = self.request("POST", f"/api/hubbot/missions/{mission['id']}/launch", {})
+        self.assertEqual(status, 200, payload)
+        launched = payload["mission"]
+        self.assertEqual(launched["status"], "running")
+        self.assertEqual(launched["progress"]["in_progress"], 2)
+        for step in launched["steps"]:
+            self.assertIsNotNone(step["task_id"])
+            self.assertEqual(step["room_id"], f"task:{step['task_id']}")
+
+        snap = self.snapshot()
+        self.assertEqual(snap["hubbot"]["running_missions_count"], 1)
+        self.assertEqual(snap["hubbot"]["active_memories_count"], 1)
+        task_ids = [step["task_id"] for step in launched["steps"]]
+        tasks = {task["id"]: task for task in snap["tasks"]}
+        rooms = {room["id"]: room for room in snap["rooms"]}
+        for task_id in task_ids:
+            self.assertIn(task_id, tasks)
+            self.assertEqual(tasks[task_id]["status"], "in_progress")
+            self.assertIn("[공유 운영 규칙]", tasks[task_id]["description"])
+            self.assertIn(ids["memory"]["rule"], tasks[task_id]["description"])
+            self.assertIn(f"task:{task_id}", rooms)
+
+        for task_id in task_ids:
+            status, payload = self.request("PATCH", f"/api/tasks/{task_id}", {"status": "done"})
+            self.assertEqual(status, 200, payload)
+
+        status, payload = self.request("GET", "/api/hubbot/missions")
+        self.assertEqual(status, 200, payload)
+        final = payload["missions"][0]
+        self.assertEqual(final["status"], "completed")
+        self.assertEqual(final["progress"]["done"], 2)
+        self.assertIn("미션 완료", final["summary"])
+        snap = self.snapshot()
+        self.assertEqual(snap["hubbot"]["running_missions_count"], 0)
+        reports = [message for message in self.messages() if "미션 완료" in message["text"]]
+        self.assertEqual(len(reports), 1)
+        self.assertIn("MissionBotA", reports[0]["text"])
+        self.assertIn("MissionBotB", reports[0]["text"])
+        self.assertIn("요약: 2/2 단계 완료", reports[0]["text"])
+        self.assertIn("[선택지]", reports[0]["text"])
+
+    def test_mission_cancel_marks_pending_steps(self) -> None:
+        self._mission_fixture()
+        mission = self._create_mission("문서 정리, 링크 점검")
+        status, payload = self.request("POST", f"/api/hubbot/missions/{mission['id']}/cancel", {})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["mission"]["status"], "cancelled")
+        self.assertTrue(all(step["status"] == "cancelled" for step in payload["mission"]["steps"]))
+        status, payload = self.request("POST", f"/api/hubbot/missions/{mission['id']}/launch", {})
+        self.assertEqual(status, 400, payload)
+
+    def test_stage1_mission_command_stages_then_launches(self) -> None:
+        ids = self._mission_fixture()
+        human = ids["human"]
+        reply = self.ask_hubbot(human, "미션 시작: 랜딩페이지 리뉴얼")
+        self.assertIn("미션 드래프트", reply["text"])
+        self.assertIn("✅ 확인 · 바로 실행", reply["text"])
+        status, payload = self.request("GET", "/api/hubbot/missions")
+        self.assertEqual(status, 200, payload)
+        mission = payload["missions"][0]
+        self.assertEqual(mission["status"], "draft")
+
+        confirmed = self.ask_hubbot(human, "✅ 확인 · 바로 실행")
+        self.assertIn("실행", confirmed["text"])
+        status, payload = self.request("GET", "/api/hubbot/missions")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["missions"][0]["status"], "running")
+        status, snapshot = self.request("GET", "/api/snapshot")
+        self.assertEqual(status, 200, snapshot)
+        self.assertEqual(snapshot["hubbot"]["running_missions_count"], 1)
+
+        status, payload = self.request("POST", f"/api/hubbot/missions/{mission['id']}/cancel", {})
+        self.assertEqual(status, 200, payload)
+
+
+if __name__ == "__main__":
+    unittest.main()
