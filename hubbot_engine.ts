@@ -560,6 +560,7 @@ export interface HubBotSnapshotInput {
   mode: "autonomous" | "builtin_stage1";
   activity: HubBotActivity;
   activityDetail?: string;
+  activityUpdatedAt?: number | null;
   pendingAction?: { id: string; summary: string } | null;
   lastMessage?: { id: number; from_id: string; text: string; created_at: string } | null;
   ops?: {
@@ -590,6 +591,9 @@ export function buildHubBotSnapshot(input: HubBotSnapshotInput): Record<string, 
     room_id: HUBBOT_ROOM_ID,
     activity: input.activity,
     activity_detail: input.activityDetail || defaultDetail,
+    ...(input.activityUpdatedAt !== null && input.activityUpdatedAt !== undefined
+      ? { activity_updated_at: input.activityUpdatedAt }
+      : {}),
     summary: HUBBOT_SUMMARY,
     mode: input.mode,
     provider: input.config.provider || "none",
@@ -666,6 +670,22 @@ export interface HubBotTurnInput {
   message_id?: number | null;
   config: HubBotConfig;
   mode: "autonomous" | "builtin_stage1";
+  /** Optional granular progress callback for live "working" presence labels. */
+  onProgress?: (detail: string) => void;
+}
+
+const HUBBOT_TOOL_PROGRESS_LABELS: Record<string, string> = {
+  list_peers: "봇 현황 확인 중…",
+  get_status: "봇 현황 확인 중…",
+  send_message: "봇에게 작업 전달 중…",
+  delegate_task: "봇에게 작업 전달 중…",
+  run_dream_cycle: "기억 통합 실행 중…",
+  diagnose_stuck_task: "막힌 작업 원인 분석 중…",
+  create_mission: "미션 계획 수립 중…",
+};
+
+function hubBotToolProgressLabel(toolName: string): string {
+  return HUBBOT_TOOL_PROGRESS_LABELS[toolName] ?? `도구 실행 중 (${toolName})…`;
 }
 
 export interface HubBotTurnResult {
@@ -1454,6 +1474,7 @@ export class HubBotEngine {
     ];
     let lastError = "";
     for (let round = 0; round < 5; round += 1) {
+      input.onProgress?.(round === 0 ? "답변을 작성하고 있어요…" : "결과를 정리하고 있어요…");
       const result = await callHubBotLLM(input.config, messages, [...HUBBOT_TOOLS]);
       if (!result.ok) {
         lastError = result.error ?? "LLM call failed";
@@ -1466,6 +1487,7 @@ export class HubBotEngine {
           tool_calls: result.tool_calls,
         });
         for (const call of result.tool_calls) {
+          input.onProgress?.(hubBotToolProgressLabel(call.name));
           const action = actionFromToolCall(call.name, call.arguments);
           if (!action) {
             messages.push({
