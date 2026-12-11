@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-BRIDGE_VERSION = "0.8.11"
+BRIDGE_VERSION = "0.8.12"
 BRIDGE_ADAPTER = "cli_bridge.py"
 USER_AGENT = "peers-cli-bridge/1.0"
 CLI_DETECT_ORDER = ("claude", "codex", "agy", "pi", "gemini", "opencode")
