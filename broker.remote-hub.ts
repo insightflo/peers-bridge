@@ -3747,6 +3747,16 @@ function resolveSplitSender(rawFromId: unknown): { fromId: string; fromAlias: st
   return { fromId: trimmed, fromAlias: trimmed, fromKind: "system" };
 }
 
+function isRequesterMatchForSplitTarget(requesterId: string, targetId: string): boolean {
+  if (!requesterId || !targetId) return false;
+  if (requesterId === targetId) return true;
+  const requesterPeer = getPeer(requesterId);
+  if (requesterPeer?.host_id && requesterPeer.host_id === targetId) return true;
+  const targetPeer = getPeer(targetId);
+  if (targetPeer?.host_id && targetPeer.host_id === requesterId) return true;
+  return false;
+}
+
 function handleSplitTaskFromRoom(body: Record<string, unknown>): Response {
   const sourceRoomId = normalizeRoomId(body.source_room_id);
   if (!sourceRoomId || sourceRoomId.toLowerCase() === "history") {
@@ -3790,6 +3800,11 @@ function handleSplitTaskFromRoom(body: Record<string, unknown>): Response {
     return splitErrorResponse("notify_bots must be a boolean", 400);
   }
   const notifyBots = body.notify_bots !== false;
+
+  if (body.skip_requester_trigger !== undefined && body.skip_requester_trigger !== null && typeof body.skip_requester_trigger !== "boolean") {
+    return splitErrorResponse("skip_requester_trigger must be a boolean", 400);
+  }
+  const skipRequesterTrigger = body.skip_requester_trigger === true;
 
   if (body.post_source_notice !== undefined && body.post_source_notice !== null && typeof body.post_source_notice !== "boolean") {
     return splitErrorResponse("post_source_notice must be a boolean", 400);
@@ -3927,6 +3942,7 @@ function handleSplitTaskFromRoom(body: Record<string, unknown>): Response {
     if (notifyBots) {
       for (const targetId of assignees) {
         if (isPeerMuted(targetId)) continue;
+        if (skipRequesterTrigger && isRequesterMatchForSplitTarget(sender.fromId, targetId)) continue;
         const mid = insertMessageRow(
           sender.fromId,
           targetId,
@@ -3943,7 +3959,8 @@ function handleSplitTaskFromRoom(body: Record<string, unknown>): Response {
       if (dispatched.length > 0) {
         briefingMessageId = dispatched[0];
       } else {
-        // All assignees are muted: keep a settled reference briefing so topic history isn't empty.
+        // All assignees are muted or excluded by skip_requester_trigger:
+        // keep a settled reference briefing so topic history isn't empty without triggering a self-loop.
         briefingMessageId = insertSettledMessageRow(
           sender.fromId,
           assignees[0],
@@ -4420,6 +4437,20 @@ function isPeerNotifyMuted(peerId: string): boolean {
   return Boolean(row?.notify_muted);
 }
 
+// Additive room/task metadata joined from existing chat_rooms and tasks tables (zero schema changes).
+// Uses exact 'task:' || t.id / t.room_id matching with LIMIT 1 to avoid substr() off-by-one bugs and row fanout.
+const messageRoomMetaCols = `cr.name AS room_name,
+  COALESCE(
+    (SELECT t.id FROM tasks t WHERE m.room_id LIKE 'task:%' AND m.room_id = 'task:' || t.id LIMIT 1),
+    (SELECT t.id FROM tasks t WHERE m.room_id LIKE 'task:%' AND t.room_id = m.room_id ORDER BY t.id DESC LIMIT 1)
+  ) AS task_id,
+  COALESCE(
+    (SELECT t.title FROM tasks t WHERE m.room_id LIKE 'task:%' AND m.room_id = 'task:' || t.id LIMIT 1),
+    (SELECT t.title FROM tasks t WHERE m.room_id LIKE 'task:%' AND t.room_id = m.room_id ORDER BY t.id DESC LIMIT 1)
+  ) AS task_title`;
+
+const messageRoomMetaJoins = `LEFT JOIN chat_rooms cr ON cr.id = m.room_id AND cr.deleted = 0`;
+
 // OpenBot hosts poll on behalf of their children; the IN list varies per host,
 // so the statement is built from the resolved child IDs (never from input).
 function selectUndeliveredForHost(hostId: string): MessageWithAttachments[] {
@@ -4432,7 +4463,8 @@ function selectUndeliveredForHost(hostId: string): MessageWithAttachments[] {
        fp.role AS from_role,
        r.from_id AS reply_to_from_id,
        CASE WHEN rp.alias_custom = 1 AND COALESCE(rp.alias, '') <> '' THEN rp.alias ELSE COALESCE(rha.name, rp.alias, r.from_alias) END AS reply_to_alias,
-       SUBSTR(r.text, 1, 200) AS reply_to_text
+       SUBSTR(r.text, 1, 200) AS reply_to_text,
+       ${messageRoomMetaCols}
      FROM messages m
      LEFT JOIN peers fp ON fp.id = m.from_id
      LEFT JOIN host_agents fha ON fha.host_id = fp.host_id AND fha.agent_id = fp.agent_id
@@ -4440,6 +4472,7 @@ function selectUndeliveredForHost(hostId: string): MessageWithAttachments[] {
      LEFT JOIN messages r ON r.id = m.reply_to_id
      LEFT JOIN peers rp ON rp.id = r.from_id
      LEFT JOIN host_agents rha ON rha.host_id = rp.host_id AND rha.agent_id = rp.agent_id
+     ${messageRoomMetaJoins}
      WHERE m.to_id IN (${ids.map(() => "?").join(", ")})
      AND m.delivered = 0 ORDER BY m.sent_at ASC, m.id ASC`,
   ).all(...ids) as MessageRow[]).map(toMessage);
@@ -4452,7 +4485,8 @@ const selectUndeliveredRows = db.prepare(`
     fp.role AS from_role,
     r.from_id AS reply_to_from_id,
     CASE WHEN rp.alias_custom = 1 AND COALESCE(rp.alias, '') <> '' THEN rp.alias ELSE COALESCE(rha.name, rp.alias, r.from_alias) END AS reply_to_alias,
-    SUBSTR(r.text, 1, 200) AS reply_to_text
+    SUBSTR(r.text, 1, 200) AS reply_to_text,
+    ${messageRoomMetaCols}
   FROM messages m
   LEFT JOIN peers fp ON fp.id = m.from_id
   LEFT JOIN host_agents fha ON fha.host_id = fp.host_id AND fha.agent_id = fp.agent_id
@@ -4460,6 +4494,7 @@ const selectUndeliveredRows = db.prepare(`
   LEFT JOIN messages r ON r.id = m.reply_to_id
   LEFT JOIN peers rp ON rp.id = r.from_id
   LEFT JOIN host_agents rha ON rha.host_id = rp.host_id AND rha.agent_id = rp.agent_id
+  ${messageRoomMetaJoins}
   WHERE m.to_id = ? AND m.delivered = 0 ORDER BY m.sent_at ASC
 `);
 
@@ -4477,6 +4512,9 @@ type MessageRow = Message & {
   from_role?: string | null;
   attachments?: string | null;
   room_id?: string | null;
+  room_name?: string | null;
+  task_id?: number | null;
+  task_title?: string | null;
   reply_to_id?: number | null;
   reply_to_from_id?: string | null;
   reply_to_alias?: string | null;
@@ -4484,7 +4522,12 @@ type MessageRow = Message & {
 };
 
 // Every message payload the broker hands out carries `attachments` as a parsed array.
-type MessageWithAttachments = Omit<MessageRow, "attachments"> & { attachments: AttachmentRef[] };
+type MessageWithAttachments = Omit<MessageRow, "attachments" | "room_name" | "task_id" | "task_title"> & {
+  attachments: AttachmentRef[];
+  room_name?: string;
+  task_id?: number;
+  task_title?: string;
+};
 
 function parseAttachments(json: string | null | undefined): AttachmentRef[] {
   if (!json) return [];
@@ -4519,8 +4562,23 @@ function normalizeLiteralNewlines(raw: string): string {
 }
 
 function toMessage(row: MessageRow): MessageWithAttachments {
-  const { attachments, text, ...rest } = row;
-  return { ...rest, text: normalizeLiteralNewlines(text), attachments: parseAttachments(attachments) };
+  const { attachments, text, room_name, task_id, task_title, ...rest } = row;
+  const out: MessageWithAttachments = {
+    ...rest,
+    text: normalizeLiteralNewlines(text),
+    attachments: parseAttachments(attachments),
+  };
+  if (typeof room_name === "string" && room_name.trim() !== "") {
+    out.room_name = room_name;
+  }
+  const parsedTaskId = typeof task_id === "number" ? task_id : Number(task_id);
+  if (task_id !== null && task_id !== undefined && Number.isInteger(parsedTaskId) && parsedTaskId > 0) {
+    out.task_id = parsedTaskId;
+  }
+  if (typeof task_title === "string" && task_title.trim() !== "") {
+    out.task_title = task_title;
+  }
+  return out;
 }
 
 function insertMessageRow(fromId: string, toId: string, text: string, fromAlias: string | null,
@@ -7306,11 +7364,13 @@ function dashboardPeers() {
 const messageProjection = `SELECT m.id, m.from_id, m.from_alias, m.from_kind,
   m.to_id, p.alias AS to_alias, m.text, m.sent_at, m.delivered, m.replied_at, m.unanswered_cleared_at, m.attachments, m.room_id,
   m.reply_to_id, r.from_id AS reply_to_from_id, COALESCE(rp.alias, r.from_alias) AS reply_to_alias,
-  SUBSTR(r.text, 1, 200) AS reply_to_text
+  SUBSTR(r.text, 1, 200) AS reply_to_text,
+  ${messageRoomMetaCols}
   FROM messages m
   LEFT JOIN peers p ON p.id = m.to_id
   LEFT JOIN messages r ON r.id = m.reply_to_id
-  LEFT JOIN peers rp ON rp.id = r.from_id`;
+  LEFT JOIN peers rp ON rp.id = r.from_id
+  ${messageRoomMetaJoins}`;
 
 const selectRecentMessages = db.prepare(`${messageProjection} ORDER BY m.id DESC LIMIT ?`);
 const selectMessageById = db.prepare(`${messageProjection} WHERE m.id = ?`);
