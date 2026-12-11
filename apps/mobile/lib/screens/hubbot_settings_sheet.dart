@@ -243,6 +243,7 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
     _applyConfig(_controller.hubBotConfig);
     _flow = _controller.hubBotAuthFlow;
     unawaited(_refreshConfig());
+    unawaited(_loadSkills());
   }
 
   @override
@@ -378,6 +379,27 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
       _flow = _controller.hubBotAuthFlow ?? _flow;
     });
     _syncPolling();
+  }
+
+  /// Loads the optional built-in skill pack; older hubs return an empty list.
+  Future<void> _loadSkills() async {
+    try {
+      await _controller.loadHubBotSkills();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  Future<void> _toggleSkill(HubBotSkill skill, bool enabled) async {
+    try {
+      await _controller.toggleHubBotSkill(skill.id, enabled);
+    } catch (e) {
+      if (!mounted) return;
+      _setFeedback(e.toString(), isError: true);
+      return;
+    }
+    if (!mounted) return;
+    setState(() {});
   }
 
   void _setFeedback(String message, {bool isError = false}) {
@@ -1512,10 +1534,79 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
   }
 
   Widget _buildOptionsTab(AppStrings s, ColorScheme cs) {
+    final skills = _controller.hubBotSkills;
     return Column(
       key: const ValueKey('hubbot-pane-options'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (skills.isNotEmpty) ...[
+          _sectionTitle(s.t('기본 탑재 스킬', 'Built-in skills'), cs),
+          const SizedBox(height: 2),
+          Text(
+            s.t(
+              '허브봇이 따르는 운영 규율을 켜고 끕니다.',
+              'Toggle the operating disciplines HubBot follows.',
+            ),
+            style: TextStyle(
+              fontSize: 11,
+              color: cs.onSurface.withValues(alpha: 0.62),
+            ),
+          ),
+          const SizedBox(height: 2),
+          for (final skill in skills)
+            SwitchListTile(
+              key: ValueKey('hubbot-skill-${skill.id}-switch'),
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              visualDensity: VisualDensity.compact,
+              title: Text(
+                skill.label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 2),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (skill.license.trim().isNotEmpty)
+                        _statusChip(
+                          skill.license.trim(),
+                          AppColors.violet,
+                        ),
+                      if (skill.category.trim().isNotEmpty)
+                        _statusChip(
+                          skill.category.trim(),
+                          AppColors.emerald,
+                        ),
+                    ],
+                  ),
+                  if (skill.summary.trim().isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      skill.summary.trim(),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11.5, height: 1.3),
+                    ),
+                  ],
+                ],
+              ),
+              value: skill.enabled,
+              onChanged: _busy
+                  ? null
+                  : (value) => _toggleSkill(skill, value),
+            ),
+          const Divider(height: 18),
+        ],
         SwitchListTile(
           key: const ValueKey('hubbot-confirm-before-action-switch'),
           contentPadding: EdgeInsets.zero,

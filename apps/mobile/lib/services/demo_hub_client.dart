@@ -112,6 +112,10 @@ class DemoHubApiClient extends HubApiClient {
   late HubBotBriefing _hubBotBriefing;
   final List<HubBotMemory> _hubBotMemories = <HubBotMemory>[];
   final List<HubBotMission> _hubBotMissions = <HubBotMission>[];
+  final List<HubBotSkill> _hubBotSkills = <HubBotSkill>[];
+  final List<HubBotEvolution> _hubBotEvolutions = <HubBotEvolution>[];
+  HubBotDreamResult? _lastHubBotDream;
+  int _nextEvolutionId = 1;
   int _nextMemoryId = 1;
   int _nextMissionId = 1;
   String? _telephonySecret;
@@ -181,6 +185,18 @@ class DemoHubApiClient extends HubApiClient {
       needsYouCount: 1,
       activeMemoriesCount: 1,
       runningMissionsCount: 0,
+      enabledSkills: const [
+        'pstack',
+        'neverstuck',
+        'mistology',
+        'dreaming',
+        'rrsi',
+      ],
+      lastDreamAt: DateTime.now()
+          .toUtc()
+          .subtract(const Duration(hours: 6))
+          .millisecondsSinceEpoch,
+      pendingEvolutionsCount: 1,
       lastMessage: HubBotLastMessage(
         id: 0,
         fromId: 'hubbot',
@@ -402,6 +418,95 @@ class DemoHubApiClient extends HubApiClient {
         scope: 'shared',
         createdAt: now,
         updatedAt: now,
+      ),
+    );
+    _hubBotSkills.addAll(const [
+      HubBotSkill(
+        id: 'pstack',
+        name: 'pstack (품질·병렬 실행 규율)',
+        category: 'execution',
+        license: 'MIT',
+        sourceUrl: 'https://github.com/cursor/plugins/tree/main/pstack',
+        summary: '근본 원인 우선, 파급 범위 확인, 위임 작업의 명시적 검증 기준, 반복 교훈의 구조화.',
+        enabled: true,
+      ),
+      HubBotSkill(
+        id: 'neverstuck',
+        name: 'NeverStuck (반복 막힘·루프 탈출)',
+        category: 'reliability',
+        license: 'MIT',
+        sourceUrl: 'https://github.com/chldbwnstm/NeverStuck',
+        summary: '2회 이상 실패/정체 시 원인 메커니즘 진단, 경쟁 가설, 반증 가능한 실험 1개 후 재시도.',
+        enabled: true,
+      ),
+      HubBotSkill(
+        id: 'mistology',
+        name: 'MISTOLOGY (오답 온톨로지·검증 기억)',
+        category: 'memory',
+        license: 'Apache-2.0',
+        sourceUrl: 'https://github.com/chldbwnstm/mistology',
+        summary: '검증된 교훈만 저장(evidence+verified), supersede 버전관리, 1~2홉 태그 프리플라이트.',
+        enabled: true,
+      ),
+      HubBotSkill(
+        id: 'dreaming',
+        name: 'Dreaming (유휴 기억 통합·패턴 정제)',
+        category: 'memory',
+        license: 'Clean-room (AGPL-3.0)',
+        sourceUrl: 'https://github.com/insightflo/peers-bridge',
+        summary: '유휴/요청 시 최근 메시지·업무·승인·기억을 스캔해 중복·모순·정체 패턴을 정리하고 감사 기록.',
+        enabled: true,
+      ),
+      HubBotSkill(
+        id: 'rrsi',
+        name: 'RRSI (정규화 자기진화 하네스)',
+        category: 'governance',
+        license: 'Apache-2.0',
+        sourceUrl: 'https://github.com/google-research/rrsi',
+        summary: '하네스 자기개선 로그: 라운드당 제안 2개 상한, SHA-256 시도집합 중복 차단, 비평가 안전/누출 심사.',
+        enabled: true,
+      ),
+    ]);
+    _lastHubBotDream = HubBotDreamResult(
+      runId: 1,
+      dryRun: false,
+      scannedMessages: 12,
+      scannedTasks: 4,
+      scannedApprovals: 1,
+      scannedMemories: 1,
+      duplicatesFound: 1,
+      mergedCount: 1,
+      contradictionsFound: 0,
+      staleRules: 0,
+      patternsExtracted: 2,
+      summary: _t(
+        '중복 기억 1건을 병합하고 반복 패턴 2개를 추출했습니다.',
+        'Merged 1 duplicate memory and extracted 2 recurring patterns.',
+      ),
+      lastDreamAt: DateTime.now()
+          .toUtc()
+          .subtract(const Duration(hours: 6))
+          .millisecondsSinceEpoch,
+    );
+    _hubBotEvolutions.add(
+      HubBotEvolution(
+        id: _nextEvolutionId++,
+        component: 'memory',
+        hypothesis: _t(
+          '승인 기준을 "10만원 이상 결제"로 통일하면 규칙 중복이 줄어든다.',
+          'Unifying the approval rule at "payments over 100k KRW" removes duplicates.',
+        ),
+        hypothesisHash: 'a1b2c3d4e5f60718',
+        diffSummary: _t(
+          '공유 규칙 2건을 1건으로 병합',
+          'Merge 2 shared rules into 1',
+        ),
+        evidence: _t('최근 승인 3건이 모두 동일 기준', '3 recent approvals share one rule'),
+        scoreBefore: 0.62,
+        scoreAfter: 0.78,
+        status: 'proposed',
+        criticNote: _t('안전 심사 통과', 'Safety screen passed'),
+        createdAt: now,
       ),
     );
     _hubBotMissions.add(
@@ -1601,6 +1706,9 @@ class DemoHubApiClient extends HubApiClient {
           text: reply.text,
           createdAt: sentAt,
         ),
+        enabledSkills: _hubBotInfo.enabledSkills,
+        lastDreamAt: _hubBotInfo.lastDreamAt,
+        pendingEvolutionsCount: _hubBotInfo.pendingEvolutionsCount,
       );
       _emitEvent(_buildMessageEvent(reply));
       _emitSnapshot();
@@ -1729,6 +1837,11 @@ class DemoHubApiClient extends HubApiClient {
       needsYouCount: _hubBotInfo.needsYouCount,
       activeMemoriesCount: _hubBotMemories.length,
       runningMissionsCount: _hubBotMissions.where((m) => m.isRunning).length,
+      enabledSkills: _hubBotInfo.enabledSkills,
+      lastDreamAt: _hubBotInfo.lastDreamAt,
+      pendingEvolutionsCount: _hubBotEvolutions
+          .where((e) => e.isProposed)
+          .length,
     );
     _emitSnapshot();
     return _hubBotConfig;
@@ -1991,6 +2104,125 @@ class DemoHubApiClient extends HubApiClient {
     return _setMissionStatus(id, 'cancelled');
   }
 
+  @override
+  Future<List<HubBotSkill>> fetchHubBotSkills() async =>
+      List<HubBotSkill>.unmodifiable(_hubBotSkills);
+
+  @override
+  Future<List<HubBotSkill>> updateHubBotSkills(
+    List<String> enabledSkills,
+  ) async {
+    final enabled = enabledSkills
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toSet();
+    for (var i = 0; i < _hubBotSkills.length; i++) {
+      _hubBotSkills[i] = _hubBotSkills[i].copyWith(
+        enabled: enabled.contains(_hubBotSkills[i].id),
+      );
+    }
+    _hubBotInfo = _hubBotInfoWith(enabledSkills: _enabledSkillIds());
+    _emitSnapshot();
+    return List<HubBotSkill>.unmodifiable(_hubBotSkills);
+  }
+
+  List<String> _enabledSkillIds() => [
+    for (final skill in _hubBotSkills)
+      if (skill.enabled) skill.id,
+  ];
+
+  @override
+  Future<HubBotDreamResult?> runHubBotDream({bool dryRun = false}) async {
+    final activeMemories = _hubBotMemories.where((m) => m.active).length;
+    final duplicateTitles = <String>{};
+    var duplicates = 0;
+    for (final memory in _hubBotMemories) {
+      if (!duplicateTitles.add(memory.label)) duplicates++;
+    }
+    final merged = dryRun ? 0 : duplicates;
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final result = HubBotDreamResult(
+      runId: (_lastHubBotDream?.runId ?? 0) + 1,
+      dryRun: dryRun,
+      scannedMessages: _messages.length,
+      scannedTasks: _tasks.length,
+      scannedApprovals: _approvals.length,
+      scannedMemories: activeMemories,
+      duplicatesFound: duplicates,
+      mergedCount: merged,
+      contradictionsFound: 0,
+      staleRules: 0,
+      patternsExtracted: dryRun ? 0 : 1,
+      summary: dryRun
+          ? _t(
+              '미리보기입니다. 실제로 병합하지 않고 중복·모순만 확인했습니다.',
+              'Preview only: duplicates and contradictions were checked without merging.',
+            )
+          : _t(
+              '기억 통합 완료: 중복 $merged건 병합, 반복 패턴 1개 추출.',
+              'Consolidation done: merged $merged duplicates, extracted 1 pattern.',
+            ),
+      lastDreamAt: dryRun ? _lastHubBotDream?.lastDreamAt : now,
+    );
+    _lastHubBotDream = result;
+    if (!dryRun) {
+      _hubBotInfo = _hubBotInfoWith(lastDreamAt: now);
+      _emitSnapshot();
+    }
+    return result;
+  }
+
+  @override
+  Future<List<HubBotEvolution>> fetchHubBotEvolutions({int limit = 30}) async {
+    final items = _hubBotEvolutions.take(limit).toList();
+    return List<HubBotEvolution>.unmodifiable(items);
+  }
+
+  @override
+  Future<HubBotEvolution?> decideHubBotEvolution(
+    int id,
+    String decision, {
+    String? note,
+  }) async {
+    final index = _hubBotEvolutions.indexWhere((e) => e.id == id);
+    if (index < 0) {
+      throw HubApiException(_t('제안을 찾을 수 없습니다.', 'Proposal not found.'));
+    }
+    final normalized = decision.trim().toLowerCase();
+    final status = switch (normalized) {
+      'accept' => 'accepted',
+      'reject' => 'rejected',
+      'prune' => 'pruned',
+      _ => normalized,
+    };
+    final current = _hubBotEvolutions[index];
+    final updated = HubBotEvolution(
+      id: current.id,
+      component: current.component,
+      hypothesis: current.hypothesis,
+      hypothesisHash: current.hypothesisHash,
+      diffSummary: current.diffSummary,
+      evidence: current.evidence,
+      scoreBefore: current.scoreBefore,
+      scoreAfter: current.scoreAfter,
+      status: status,
+      criticNote: (note != null && note.trim().isNotEmpty)
+          ? note.trim()
+          : current.criticNote,
+      targetMemoryId: current.targetMemoryId,
+      createdAt: current.createdAt,
+      decidedAt: _nowIso(),
+    );
+    _hubBotEvolutions[index] = updated;
+    _hubBotInfo = _hubBotInfoWith(
+      pendingEvolutionsCount: _hubBotEvolutions
+          .where((e) => e.isProposed)
+          .length,
+    );
+    _emitSnapshot();
+    return updated;
+  }
+
   HubBotMission _setMissionStatus(int id, String status) {
     final index = _hubBotMissions.indexWhere((m) => m.id == id);
     if (index < 0) {
@@ -2029,6 +2261,9 @@ class DemoHubApiClient extends HubApiClient {
     int? needsYouCount,
     int? activeMemoriesCount,
     int? runningMissionsCount,
+    List<String>? enabledSkills,
+    int? lastDreamAt,
+    int? pendingEvolutionsCount,
   }) {
     return HubBotInfo(
       id: _hubBotInfo.id,
@@ -2060,6 +2295,10 @@ class DemoHubApiClient extends HubApiClient {
           activeMemoriesCount ?? _hubBotInfo.activeMemoriesCount,
       runningMissionsCount:
           runningMissionsCount ?? _hubBotInfo.runningMissionsCount,
+      enabledSkills: enabledSkills ?? _hubBotInfo.enabledSkills,
+      lastDreamAt: lastDreamAt ?? _hubBotInfo.lastDreamAt,
+      pendingEvolutionsCount:
+          pendingEvolutionsCount ?? _hubBotInfo.pendingEvolutionsCount,
     );
   }
 
