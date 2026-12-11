@@ -3488,9 +3488,23 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <label class="hubbot-toggle-row" for="hubbotProactiveWatchdog"><span><strong id="hubbotProactiveWatchdogLabel">능동 멈춤·장애 감지</strong><br><span class="hubbot-key-hint">허브봇이 스스로 멈춘 업무와 끊긴 봇을 찾아 대화방에 알립니다.</span></span><input id="hubbotProactiveWatchdog" name="proactive_watchdog" type="checkbox" checked></label>
    <label class="hubbot-toggle-row" for="hubbotStallMinutes"><span><strong id="hubbotStallMinutesLabel">멈춤 감지 기준 (분)</strong><br><span class="hubbot-key-hint">이 시간 동안 진짜 변화가 없으면 멈춘 업무로 판단합니다. 5~240분 사이로 설정하세요.</span></span><input id="hubbotStallMinutes" class="hubbot-stall-input" name="stall_threshold_minutes" type="number" min="5" max="240" step="5" value="15" inputmode="numeric" aria-describedby="hubbotStallMinutesHint"></label>
    <span id="hubbotStallMinutesHint" class="hubbot-key-hint">기본값은 15분입니다.</span>
+   <div id="hubbotSkillsSection" class="hubbot-ops-form" hidden>
+    <div class="hubbot-card-head"><strong id="hubbotSkillsTitle" class="hubbot-card-title">기본 탑재 스킬</strong><span id="hubbotSkillsCount" class="hubbot-card-state">0/0</span></div>
+    <p class="hubbot-card-note" id="hubbotSkillsHint">허브봇이 항상 따르는 내장 운영 스킬입니다. 필요한 스킬만 켜 두세요.</p>
+    <div id="hubbotSkillsList" class="hubbot-ops-list" role="list" aria-live="polite"></div>
+    <span id="hubbotSkillsStatus" class="inline-status" role="status" aria-live="polite" hidden></span>
+   </div>
   </div>
   <div id="hubbotPanelMemories" class="hubbot-panel" role="tabpanel" aria-labelledby="hubbotTabMemories" tabindex="0" hidden>
    <p class="hubbot-card-note" id="hubbotMemIntro">여기에 저장한 공유 규칙은 봇 제조사와 상관없이 모든 봇·업무 배분 요청에 자동으로 주입됩니다.</p>
+   <div id="hubbotDreamBar" class="hubbot-ops-form" hidden>
+    <div class="hubbot-card-head"><strong id="hubbotDreamTitle" class="hubbot-card-title">기억 통합 (Dreaming)</strong><span id="hubbotDreamState" class="hubbot-card-state">대기</span></div>
+    <p class="hubbot-card-note" id="hubbotDreamSummary" role="status" aria-live="polite">아직 실행 기록이 없습니다. 지금 기억 통합을 실행하면 중복 규칙과 모순이 정리됩니다.</p>
+    <div class="hubbot-ops-actions">
+     <button type="button" id="hubbotRunDreamBtn" class="primary">지금 기억 통합</button>
+     <button type="button" id="hubbotDryRunDreamBtn">미리보기</button>
+    </div>
+   </div>
    <div class="hubbot-ops-form">
     <label for="hubbotMemTitle"><span id="hubbotMemTitleLabel">제목</span></label>
     <input id="hubbotMemTitle" name="mem_title" type="text" maxlength="120" autocomplete="off" placeholder="예: 배포 전 승인 규칙" aria-describedby="hubbotMemTitleHint">
@@ -3507,6 +3521,12 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
     <div class="hubbot-ops-actions"><button type="button" id="hubbotMemAddBtn" class="primary"><span class="kub-ico-slot" data-kub-ico="plus" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">규칙 추가</span></button><span id="hubbotMemStatus" class="inline-status" role="status" aria-live="polite" hidden></span></div>
    </div>
    <div id="hubbotMemList" class="hubbot-ops-list" role="list" aria-live="polite"></div>
+   <div id="hubbotEvolutionsSection" class="hubbot-ops-form" hidden>
+    <div class="hubbot-card-head"><strong id="hubbotEvolutionsTitle" class="hubbot-card-title">RRSI 자기진화 제안</strong><span id="hubbotEvolutionsCount" class="hubbot-card-state">0</span></div>
+    <p class="hubbot-card-note" id="hubbotEvolutionsHint">제안을 승인하면 기억에 반영되고, 거절하거나 정리하면 목록에서 상태가 바뀝니다.</p>
+    <div id="hubbotEvolutionsList" class="hubbot-ops-list" role="list" aria-live="polite"></div>
+    <span id="hubbotEvolutionsStatus" class="inline-status" role="status" aria-live="polite" hidden></span>
+   </div>
   </div>
   <div id="hubbotPanelMissions" class="hubbot-panel" role="tabpanel" aria-labelledby="hubbotTabMissions" tabindex="0" hidden>
    <p class="hubbot-card-note" id="hubbotMissionIntro">목표를 입력하면 허브봇이 실행 단계와 담당 봇을 포함한 미션 계획을 만듭니다.</p>
@@ -14400,7 +14420,12 @@ function applyStaticLang() {
  setTxt('#hubbotProactiveWatchdogLabel', '능동 멈춤·장애 감지', 'Proactive stall & failure watchdog');
  setTxt('#hubbotStallMinutesLabel', '멈춤 감지 기준 (분)', 'Stall threshold (minutes)');
  setTxt('#hubbotStallMinutesHint', '기본값은 15분입니다.', 'The default is 15 minutes.');
+ setTxt('#hubbotSkillsTitle', '기본 탑재 스킬', 'Built-in skills');
+ setTxt('#hubbotSkillsHint', '허브봇이 항상 따르는 내장 운영 스킬입니다. 필요한 스킬만 켜 두세요.', 'Built-in operating skills HubBot always follows. Enable only the ones you need.');
  setTxt('#hubbotMemIntro', '여기에 저장한 공유 규칙은 봇 제조사와 상관없이 모든 봇·업무 배분 요청에 자동으로 주입됩니다.', 'Rules saved here are injected into every bot and task dispatch regardless of bot vendor.');
+ setTxt('#hubbotDreamTitle', '기억 통합 (Dreaming)', 'Dream consolidation');
+ setTxt('#hubbotRunDreamBtn', '지금 기억 통합', 'Run Dream Cycle');
+ setTxt('#hubbotDryRunDreamBtn', '미리보기', 'Preview');
  setTxt('#hubbotMemTitleLabel', '제목', 'Title');
  setTxt('#hubbotMemTitleHint', '규칙을 한눈에 구분할 짧은 제목입니다.', 'A short title so the rule is easy to recognize.');
  setTxt('#hubbotMemRuleLabel', '규칙 내용', 'Rule');
@@ -14410,6 +14435,8 @@ function applyStaticLang() {
  setTxt('#hubbotMissionIntro', '목표를 입력하면 허브봇이 실행 단계와 담당 봇을 포함한 미션 계획을 만듭니다.', 'Enter a goal and HubBot builds a mission plan with steps and assigned bots.');
  setTxt('#hubbotMissionGoalLabel', '목표', 'Goal');
  setTxt('#hubbotMissionPlanBtn .kub-lbl', '미션 계획 만들기', 'Plan mission');
+ setTxt('#hubbotEvolutionsTitle', 'RRSI 자기진화 제안', 'RRSI self-evolution proposals');
+ setTxt('#hubbotEvolutionsHint', '제안을 승인하면 기억에 반영되고, 거절하거나 정리하면 목록에서 상태가 바뀝니다.', 'Approving writes the proposal into memory; rejecting or pruning updates its status.');
  if ($('hubbotNeedsYouBar')) $('hubbotNeedsYouBar').setAttribute('aria-label', t('허브봇 확인 필요 요약', 'HubBot needs-you summary'));
  if ($('hubbotNeedsYouDismissBtn')) $('hubbotNeedsYouDismissBtn').setAttribute('aria-label', t('확인 필요 요약 닫기', 'Dismiss the needs-you summary'));
  setTxt('#hubbotSubIntro', '이미 로그인한 공식 CLI가 있으면 재로그인 없이 그대로 연결됩니다. 설치 여부를 자동으로 감지합니다.', 'If an official CLI is already signed in, HubBot reuses that session without another login. Installation status is detected automatically.');
@@ -29047,6 +29074,99 @@ function hubBotBriefingSummaryText(briefing) {
  if (b.summary) return b.summary;
  return t('모든 봇 정상', 'All bots healthy');
 }
+function hubBotSkillLicensePill(license) {
+ const value = text(license).trim();
+ return value || t('내장', 'Built-in');
+}
+function normalizeHubBotSkill(raw, idx = 0) {
+ const src = hubBotPlainObject(raw) || {};
+ const id = text(src.id || src.skill_id || ('skill-' + idx)).trim();
+ return {
+  id,
+  name: text(src.name || src.title || id).trim(),
+  category: text(src.category).trim(),
+  license: hubBotSkillLicensePill(src.license),
+  source_url: text(src.source_url || src.sourceUrl).trim(),
+  summary: text(src.summary || src.description).trim(),
+  enabled: src.enabled !== false,
+ };
+}
+function hubBotSkillList(res) {
+ const src = hubBotPlainObject(res);
+ const list = Array.isArray(res) ? res : (src ? (Array.isArray(src.skills) ? src.skills : (Array.isArray(src.items) ? src.items : [])) : []);
+ return list.map(normalizeHubBotSkill).filter(s => Boolean(s.id));
+}
+function hubBotEnabledSkillIds(res, fallback = []) {
+ const src = hubBotPlainObject(res);
+ const raw = Array.isArray(res) ? res : (src && Array.isArray(src.enabled_skills) ? src.enabled_skills : (src && Array.isArray(src.enabled) ? src.enabled : null));
+ if (!raw) {
+  const skills = hubBotSkillList(res);
+  if (skills.length) return skills.filter(s => s.enabled).map(s => s.id);
+  return Array.isArray(fallback) ? fallback.filter(v => typeof v === 'string').map(v => v.trim()).filter((id, idx, list) => Boolean(id) && list.indexOf(id) === idx) : [];
+ }
+ const ids = [];
+ for (const value of raw) {
+  if (typeof value !== 'string') continue;
+  const id = value.trim();
+  if (id && ids.indexOf(id) < 0) ids.push(id);
+ }
+ return ids;
+}
+const HUBBOT_EVOLUTION_STATUSES = Object.freeze(['proposed', 'accepted', 'rejected', 'pruned']);
+function normalizeHubBotEvolutionStatus(value) {
+ const key = text(value).trim().toLowerCase();
+ return HUBBOT_EVOLUTION_STATUSES.indexOf(key) >= 0 ? key : 'proposed';
+}
+function normalizeHubBotEvolution(raw, idx = 0) {
+ const src = hubBotPlainObject(raw) || {};
+ const readScore = value => (value === null || value === undefined || value === '' || !Number.isFinite(Number(value))) ? null : Number(value);
+ const target = Number(src.target_memory_id);
+ return {
+  id: text(src.id || src.evolution_id || ('evolution-' + idx)).trim(),
+  component: text(src.component).trim(),
+  hypothesis: text(src.hypothesis).trim(),
+  hypothesis_hash: text(src.hypothesis_hash || src.hash).trim(),
+  diff_summary: text(src.diff_summary || src.diff).trim(),
+  evidence: text(src.evidence).trim(),
+  score_before: readScore(src.score_before),
+  score_after: readScore(src.score_after),
+  status: normalizeHubBotEvolutionStatus(src.status),
+  critic_note: text(src.critic_note).trim(),
+  target_memory_id: Number.isFinite(target) && target > 0 ? target : null,
+  created_at: text(src.created_at).trim(),
+  decided_at: text(src.decided_at).trim(),
+ };
+}
+function hubBotEvolutionList(res) {
+ const src = hubBotPlainObject(res);
+ const list = Array.isArray(res) ? res : (src ? (Array.isArray(src.evolutions) ? src.evolutions : (Array.isArray(src.items) ? src.items : [])) : []);
+ return list.map(normalizeHubBotEvolution).filter(e => Boolean(e.id));
+}
+function hubBotEvolutionStatusLabel(status) {
+ const st = normalizeHubBotEvolutionStatus(status);
+ if (st === 'accepted') return t('승인됨', 'Accepted');
+ if (st === 'rejected') return t('거절됨', 'Rejected');
+ if (st === 'pruned') return t('정리됨', 'Pruned');
+ return t('제안', 'Proposed');
+}
+function hubBotDreamSummaryText(dream) {
+ const src = hubBotPlainObject(dream) || {};
+ const msg = hubBotCount(src.scanned_messages);
+ const tasks = hubBotCount(src.scanned_tasks);
+ const approvals = hubBotCount(src.scanned_approvals);
+ const memories = hubBotCount(src.scanned_memories);
+ const duplicates = hubBotCount(src.duplicates_found);
+ const merged = hubBotCount(src.merged_count);
+ const contradictions = hubBotCount(src.contradictions_found);
+ const stale = hubBotCount(src.stale_rules);
+ const patterns = hubBotCount(src.patterns_extracted);
+ const dryRun = src.dry_run === true;
+ return [
+  t('스캔 메시지 ' + msg + ' · 업무 ' + tasks + ' · 승인 ' + approvals + ' · 기억 ' + memories, 'Scanned ' + msg + ' messages · ' + tasks + ' tasks · ' + approvals + ' approvals · ' + memories + ' memories'),
+  t('중복 ' + duplicates + (dryRun ? ' (예정)' : ' (' + merged + '건 병합)'), 'Duplicates ' + duplicates + (dryRun ? ' (planned)' : ' (' + merged + ' merged)')),
+  t('모순 ' + contradictions + ' · 노후 ' + stale + ' · 반복 패턴 ' + patterns, 'Contradictions ' + contradictions + ' · stale ' + stale + ' · patterns ' + patterns),
+ ].join(' · ');
+}
 // --- HubBot UI helpers (end) ---
 
 let hubBotConfigCache = null;
@@ -29220,6 +29340,8 @@ function activateHubBotTab(tabId, moveFocus = false) {
   const tab = $(target);
   if (tab && typeof tab.focus === 'function') tab.focus();
  }
+ if (target === 'hubbotTabOps') void loadHubBotSkills();
+ if (target === 'hubbotTabMemories') { void loadHubBotDreamHistory(); void loadHubBotEvolutions(); }
 }
 async function loadHubBotConfig(force = false) {
  if (hubBotConfigCache && !force) return hubBotConfigCache;
@@ -29358,6 +29480,9 @@ async function openHubBotSettingsDialog(trigger = null, tabId = 'hubbotTabSub') 
  void loadHubBotMemories(true);
  void loadHubBotMissions(true);
  void loadHubBotBriefing(true);
+ void loadHubBotSkills(true);
+ void loadHubBotDreamHistory(true);
+ void loadHubBotEvolutions(true);
 }
 function closeHubBotSettingsDialog() {
  const dlg = $('hubbotSettingsDialog');
@@ -29535,6 +29660,19 @@ let hubBotMemoriesAvailable = true;
 let hubBotMissionsAvailable = true;
 let hubBotMemoriesLoading = false;
 let hubBotMissionsLoading = false;
+let hubBotSkillsCache = [];
+let hubBotEnabledSkillsCache = [];
+let hubBotSkillsAvailable = true;
+let hubBotSkillsLoading = false;
+let hubBotSkillsSaving = false;
+let hubBotDreamAvailable = true;
+let hubBotDreamRunning = false;
+let hubBotDreamSummaryCache = '';
+let hubBotDreamLastRun = null;
+let hubBotEvolutionsCache = [];
+let hubBotEvolutionsAvailable = true;
+let hubBotEvolutionsLoading = false;
+let hubBotEvolutionDeciding = false;
 let hubBotNeedsBarDismissed = false;
 try { hubBotNeedsBarDismissed = sessionStorage.getItem(HUBBOT_NEEDS_BAR_SESSION_KEY) === '1'; } catch {}
 function hubBotApiStatus(error) {
@@ -29747,6 +29885,282 @@ function renderHubBotMemories() {
   host.append(item);
  }
 }
+async function loadHubBotSkills(force = false) {
+ if (!hubBotSnapshot()) return;
+ if (hubBotSkillsLoading) return;
+ if (!force && hubBotSkillsCache.length) { renderHubBotSkills(); return; }
+ hubBotSkillsLoading = true;
+ try {
+  const res = await hubBotOptionalGet('/api/hubbot/skills');
+  hubBotSkillsAvailable = res != null;
+  if (res != null) {
+   hubBotSkillsCache = hubBotSkillList(res);
+   hubBotEnabledSkillsCache = hubBotEnabledSkillIds(res, hubBotSkillsCache.filter(s => s.enabled).map(s => s.id));
+  }
+ } catch {} finally {
+  hubBotSkillsLoading = false;
+ }
+ renderHubBotSkills();
+}
+function renderHubBotSkills() {
+ const section = $('hubbotSkillsSection');
+ const host = $('hubbotSkillsList');
+ const count = $('hubbotSkillsCount');
+ if (!section || !host) return;
+ if (!hubBotSkillsAvailable) {
+  section.hidden = true;
+  return;
+ }
+ section.hidden = false;
+ host.replaceChildren();
+ const enabled = new Set(hubBotEnabledSkillsCache);
+ if (count) count.textContent = enabled.size + '/' + hubBotSkillsCache.length;
+ if (!hubBotSkillsCache.length) {
+  host.append(el('p', 'hubbot-ops-empty', t('이 허브는 기본 탑재 스킬 정보를 제공하지 않습니다.', 'This hub does not expose built-in skill settings.')));
+  return;
+ }
+ for (const skill of hubBotSkillsCache) {
+  const row = el('label', 'hubbot-toggle-row');
+  const body = el('span');
+  const head = el('span', 'hubbot-ops-badges');
+  head.append(el('strong', 'hubbot-card-title', skill.name), el('span', 'hubbot-ops-badge', hubBotSkillLicensePill(skill.license)));
+  body.append(head);
+  if (skill.summary) body.append(el('br'), el('span', 'hubbot-key-hint', skill.summary));
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.checked = enabled.has(skill.id);
+  input.dataset.skillId = skill.id;
+  input.setAttribute('aria-label', skill.name);
+  input.addEventListener('change', () => { void toggleHubBotSkill(skill, input); });
+  row.append(body, input);
+  host.append(row);
+ }
+}
+async function toggleHubBotSkill(skill, input) {
+ if (!skill || !skill.id) return;
+ if (hubBotSkillsSaving) {
+  if (input) input.checked = !input.checked;
+  return;
+ }
+ const previous = hubBotEnabledSkillsCache.slice();
+ const next = new Set(previous);
+ if (input && input.checked) next.add(skill.id);
+ else next.delete(skill.id);
+ hubBotSkillsSaving = true;
+ if (input) input.disabled = true;
+ status('hubbotSkillsStatus', '', 'success');
+ try {
+  const res = await api('/api/hubbot/skills', { method: 'PUT', body: JSON.stringify({ enabled_skills: Array.from(next) }) });
+  const list = hubBotSkillList(res);
+  if (list.length) hubBotSkillsCache = list;
+  hubBotEnabledSkillsCache = hubBotEnabledSkillIds(res, Array.from(next));
+  hubBotSkillsCache = hubBotSkillsCache.map(s => ({ ...s, enabled: hubBotEnabledSkillsCache.indexOf(s.id) >= 0 }));
+  status('hubbotSkillsStatus', t('스킬 설정을 저장했습니다.', 'Skill settings saved.'), 'success');
+ } catch (error) {
+  hubBotEnabledSkillsCache = previous;
+  if (isHubBotEndpointMissing(error)) {
+   hubBotSkillsAvailable = false;
+  } else {
+   status('hubbotSkillsStatus', error && error.message ? error.message : t('스킬 설정을 저장하지 못했습니다.', 'Could not save skill settings.'), 'error');
+  }
+ } finally {
+  hubBotSkillsSaving = false;
+  if (input) input.disabled = false;
+  renderHubBotSkills();
+ }
+}
+async function loadHubBotDreamHistory(force = false) {
+ if (!hubBotSnapshot()) return;
+ try {
+  const res = await hubBotOptionalGet('/api/hubbot/dream/history');
+  hubBotDreamAvailable = res != null;
+  if (res != null) {
+   const src = hubBotPlainObject(res) || {};
+   const runs = Array.isArray(res) ? res : (Array.isArray(src.runs) ? src.runs : (Array.isArray(src.dreams) ? src.dreams : []));
+   const latest = runs.length ? hubBotPlainObject(runs[0]) : null;
+   if (latest) {
+    hubBotDreamLastRun = latest;
+    hubBotDreamSummaryCache = text(latest.summary).trim() || hubBotDreamSummaryText(latest);
+   }
+  }
+ } catch {
+  hubBotDreamAvailable = false;
+ }
+ renderHubBotDreamBar();
+}
+function hubBotDreamTimestampText(value) {
+ const ms = Number(value);
+ if (!Number.isFinite(ms) || ms <= 0) return '';
+ try { return new Date(ms).toLocaleString(); } catch { return ''; }
+}
+function renderHubBotDreamBar() {
+ const bar = $('hubbotDreamBar');
+ if (!bar) return;
+ if (!hubBotDreamAvailable) {
+  bar.hidden = true;
+  return;
+ }
+ bar.hidden = false;
+ const state = $('hubbotDreamState');
+ const summaryEl = $('hubbotDreamSummary');
+ const hb = hubBotSnapshot() || {};
+ const lastAt = hubBotCount(hb.last_dream_at) || hubBotCount(hubBotDreamLastRun && hubBotDreamLastRun.created_at);
+ const summary = hubBotDreamSummaryCache || (hubBotDreamLastRun ? hubBotDreamSummaryText(hubBotDreamLastRun) : '');
+ const when = hubBotDreamTimestampText(lastAt);
+ if (state) {
+  if (hubBotDreamRunning) state.textContent = t('실행 중…', 'Running…');
+  else state.textContent = lastAt ? hubBotDreamTimestampText(lastAt) : t('대기', 'Idle');
+ }
+ if (summaryEl) {
+  if (hubBotDreamRunning) summaryEl.textContent = t('기억을 통합하는 중입니다…', 'Consolidating memories…');
+  else if (summary) summaryEl.textContent = summary + (when ? ' · ' + when : '');
+  else if (when) summaryEl.textContent = t('최근 기억 통합: ', 'Last dream run: ') + when;
+  else summaryEl.textContent = t('아직 실행 기록이 없습니다. 지금 기억 통합을 실행하면 중복 규칙과 모순이 정리됩니다.', 'No runs yet. Run dream consolidation to merge duplicates and surface contradictions.');
+ }
+}
+async function runHubBotDream(dryRun) {
+ if (hubBotDreamRunning) return;
+ const runBtn = $('hubbotRunDreamBtn');
+ const dryBtn = $('hubbotDryRunDreamBtn');
+ hubBotDreamRunning = true;
+ for (const btn of [runBtn, dryBtn]) {
+  if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
+ }
+ renderHubBotDreamBar();
+ try {
+  let res = null;
+  try {
+   res = await api('/api/hubbot/dream', { method: 'POST', body: JSON.stringify({ dry_run: dryRun === true }) });
+  } catch (error) {
+   if (!isHubBotEndpointMissing(error)) throw error;
+  }
+  if (!res) {
+   hubBotDreamAvailable = false;
+   renderHubBotDreamBar();
+   showToast(t('이 허브는 기억 통합을 지원하지 않습니다.', 'This hub does not support dream consolidation.'), 'warn');
+   return;
+  }
+  const dream = hubBotPlainObject(res.dream) || hubBotPlainObject(res.data && res.data.dream) || res;
+  hubBotDreamLastRun = hubBotPlainObject(dream);
+  hubBotDreamSummaryCache = text(dream.summary).trim() || hubBotDreamSummaryText(dream);
+  renderHubBotDreamBar();
+  showToast(dryRun === true ? t('미리보기를 마쳤습니다.', 'Preview complete.') : t('기억 통합을 마쳤습니다.', 'Dream cycle complete.'), 'success');
+  if (dryRun !== true) {
+   await refresh();
+   hubBotMemoriesCache = [];
+   hubBotEvolutionsCache = [];
+   await loadHubBotMemories(true);
+   await loadHubBotEvolutions(true);
+  }
+ } catch (error) {
+  showToast(error && error.message ? error.message : t('기억 통합에 실패했습니다.', 'Dream cycle failed.'), 'error');
+ } finally {
+  hubBotDreamRunning = false;
+  for (const btn of [runBtn, dryBtn]) {
+   if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+  }
+  renderHubBotDreamBar();
+ }
+}
+async function loadHubBotEvolutions(force = false) {
+ if (!hubBotSnapshot()) return;
+ if (hubBotEvolutionsLoading) return;
+ if (!force && hubBotEvolutionsCache.length) { renderHubBotEvolutions(); return; }
+ hubBotEvolutionsLoading = true;
+ try {
+  const res = await hubBotOptionalGet('/api/hubbot/evolutions');
+  hubBotEvolutionsAvailable = res != null;
+  if (res != null) hubBotEvolutionsCache = hubBotEvolutionList(res);
+ } catch {} finally {
+  hubBotEvolutionsLoading = false;
+ }
+ renderHubBotEvolutions();
+}
+function hubBotEvolutionActionButton(evo, decision, label, primary) {
+ const btn = el('button', primary ? 'primary' : '', label);
+ btn.type = 'button';
+ btn.setAttribute('aria-label', label + ' · ' + (evo.component || evo.id));
+ btn.addEventListener('click', () => { void decideHubBotEvolution(evo, decision, btn); });
+ return btn;
+}
+function renderHubBotEvolutions() {
+ const section = $('hubbotEvolutionsSection');
+ const host = $('hubbotEvolutionsList');
+ const count = $('hubbotEvolutionsCount');
+ if (!section || !host) return;
+ if (!hubBotEvolutionsAvailable) {
+  section.hidden = true;
+  return;
+ }
+ section.hidden = false;
+ host.replaceChildren();
+ if (count) count.textContent = String(hubBotEvolutionsCache.length);
+ if (!hubBotEvolutionsCache.length) {
+  host.append(el('p', 'hubbot-ops-empty', t('아직 자기진화 제안이 없습니다.', 'No self-evolution proposals yet.')));
+  return;
+ }
+ for (const evo of hubBotEvolutionsCache) {
+  const item = el('div', 'hubbot-ops-item' + (evo.status === 'pruned' ? ' is-inactive' : ''));
+  item.setAttribute('role', 'listitem');
+  const head = el('div', 'hubbot-ops-head');
+  head.append(el('span', 'hubbot-ops-name', evo.component || evo.id));
+  const badges = el('div', 'hubbot-ops-badges');
+  const tone = evo.status === 'accepted' ? 'st-done' : (evo.status === 'rejected' ? 'st-cancelled' : 'st-draft');
+  badges.append(el('span', 'hubbot-ops-badge ' + tone, hubBotEvolutionStatusLabel(evo.status)));
+  if (evo.hypothesis_hash) badges.append(el('span', 'hubbot-ops-badge is-muted', clipText(evo.hypothesis_hash, 12)));
+  head.append(badges);
+  item.append(head);
+  if (evo.hypothesis) item.append(el('p', 'hubbot-ops-rule', evo.hypothesis));
+  if (evo.diff_summary) item.append(el('p', 'hubbot-ops-rule', evo.diff_summary));
+  if (evo.critic_note) item.append(el('p', 'hubbot-card-note', evo.critic_note));
+  const acts = el('div', 'hubbot-ops-acts');
+  if (evo.status === 'proposed') {
+   acts.append(
+    hubBotEvolutionActionButton(evo, 'accept', t('승인', 'Approve'), true),
+    hubBotEvolutionActionButton(evo, 'reject', t('거절', 'Reject'), false),
+   );
+  } else if (evo.status === 'accepted') {
+   acts.append(hubBotEvolutionActionButton(evo, 'prune', t('정리', 'Prune'), false));
+  }
+  if (acts.childNodes.length) item.append(acts);
+  host.append(item);
+ }
+}
+async function decideHubBotEvolution(evo, decision, btn) {
+ if (!evo || !evo.id || hubBotEvolutionDeciding) return;
+ if (['accept', 'reject', 'prune'].indexOf(decision) < 0) return;
+ hubBotEvolutionDeciding = true;
+ if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
+ status('hubbotEvolutionsStatus', '', 'success');
+ try {
+  let res = null;
+  try {
+   res = await api('/api/hubbot/evolutions/' + encodeURIComponent(evo.id) + '/decide', { method: 'POST', body: JSON.stringify({ decision }) });
+  } catch (error) {
+   if (!isHubBotEndpointMissing(error)) throw error;
+  }
+  if (!res) {
+   hubBotEvolutionsAvailable = false;
+   renderHubBotEvolutions();
+   return;
+  }
+  status('hubbotEvolutionsStatus', t('제안 상태를 바꿨습니다.', 'Evolution updated.'), 'success');
+  hubBotEvolutionsCache = [];
+  hubBotMemoriesCache = [];
+  await loadHubBotEvolutions(true);
+  await loadHubBotMemories(true);
+ } catch (error) {
+  if (isHubBotEndpointMissing(error)) {
+   hubBotEvolutionsAvailable = false;
+   renderHubBotEvolutions();
+  } else {
+   status('hubbotEvolutionsStatus', error && error.message ? error.message : t('제안을 바꾸지 못했습니다.', 'Could not update evolution.'), 'error');
+  }
+ } finally {
+  hubBotEvolutionDeciding = false;
+  if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+ }
+}
 async function loadHubBotMissions(force = false) {
  if (!hubBotSnapshot()) return;
  if (hubBotMissionsLoading) return;
@@ -29953,6 +30367,8 @@ if ($('hubbotNeedsYouDismissBtn')) $('hubbotNeedsYouDismissBtn').addEventListene
  renderHubBotNeedsYouBar();
 });
 if ($('hubbotMemAddBtn')) $('hubbotMemAddBtn').addEventListener('click', () => { void addHubBotMemory(); });
+if ($('hubbotRunDreamBtn')) $('hubbotRunDreamBtn').addEventListener('click', () => { void runHubBotDream(false); });
+if ($('hubbotDryRunDreamBtn')) $('hubbotDryRunDreamBtn').addEventListener('click', () => { void runHubBotDream(true); });
 if ($('hubbotMemTitle')) $('hubbotMemTitle').addEventListener('keydown', event => {
  if (event.key !== 'Enter') return;
  event.preventDefault();
