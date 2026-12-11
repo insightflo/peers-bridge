@@ -1120,9 +1120,11 @@ func TestAsyncDispatcherSilentAckAutoSplitSplitsQuietlyAndCompletesTask(t *testi
 	})
 
 	gate := make(chan struct{})
+	turnCtxCh := make(chan context.Context, 1)
 	var sawAckSent atomic.Bool
 	inner := &funcTestHandler{
 		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			turnCtxCh <- ctx
 			<-gate
 			// The split must mark the turn as acknowledged so downstream handlers
 			// suppress a duplicate ⏳ notice, even though no chat ack was sent.
@@ -1157,6 +1159,25 @@ func TestAsyncDispatcherSilentAckAutoSplitSplitsQuietlyAndCompletesTask(t *testi
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+
+	var turnCtx context.Context
+	select {
+	case turnCtx = <-turnCtxCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for the turn handler to start")
+	}
+	// The split is observable on the broker before SplitTaskFromRoom returns and
+	// the ack goroutine calls ackState.MarkSent(). Poll that state while the
+	// handler is still blocked on gate so sawAckSent can never read an early
+	// false from HTTP return scheduling.
+	ackDeadline := time.Now().Add(2 * time.Second)
+	for !AsyncAckWasSent(turnCtx) {
+		if time.Now().After(ackDeadline) {
+			t.Fatal("timed out waiting for the silent split to mark AsyncAckWasSent")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
 	// Surface the split phase through the streamer before the turn completes.
 	clk.Advance(10 * time.Second)
 	act.tick(context.Background())
