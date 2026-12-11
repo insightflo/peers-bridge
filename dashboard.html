@@ -16252,6 +16252,15 @@ function formatTypingElapsed(sinceMs) {
  const min = Math.floor(sec / 60), rem = sec % 60;
  return rem ? t(min + '분 ' + rem + '초', min + 'm ' + rem + 's') : t(min + '분', min + 'm');
 }
+function hubBotOptimisticWorking() {
+ // Composer sends to HubBot land in the optimistic queue until the hub echoes the
+ // real message. Treat that pending window as local "working" so the typing/work
+ // bars react immediately and clear naturally on the next snapshot.
+ if (typeof optimisticListForRoom !== 'function' || typeof optimisticMessages === 'undefined') return null;
+ const pending = optimisticListForRoom(optimisticMessages, HUBBOT_ROOM_ID);
+ if (!pending.length) return null;
+ return { activity: 'working', activity_detail: t('입력 중…', 'Typing…'), activity_updated_at: Date.now() };
+}
 function roomTypingPeers(cfg, raw) {
  if (!cfg || cfg.type === 'history') return [];
  const now = Date.now(), allPeers = peers(), msgs = Array.isArray(raw) ? raw : [];
@@ -16302,9 +16311,13 @@ function roomTypingPeers(cfg, raw) {
  // Built-in HubBot emits the exact canonical typing entry shape every consumer reads
  // (syncTypingHost, makeTypingSidebarEl, workingBotsForRoom). Older hubs without
  // activity_updated_at fall back to "now" so the elapsed timer still starts cleanly.
- const hbTyping = typeof hubBotSnapshot === 'function' ? hubBotSnapshot() : null;
  const hubRoom = text(cfg.id) === 'direct:hubbot' || (Array.isArray(cfg.members) && cfg.members.some(id => text(id) === 'hubbot'));
- if (hubRoom && hbTyping && hbTyping.activity === 'working') {
+ let hbTyping = typeof hubBotSnapshot === 'function' ? hubBotSnapshot() : null;
+ const hbOptimistic = hubRoom && (!hbTyping || hbTyping.activity !== 'working') && typeof hubBotOptimisticWorking === 'function' ? hubBotOptimisticWorking() : null;
+ if (hbOptimistic && !(hbTyping && hbTyping.activity === 'working')) hbTyping = Object.assign({}, hbTyping || {}, hbOptimistic);
+ if (hbTyping && !(hbTyping.activity === 'working')) hbTyping = null;
+ // Same guard as !out.some((x) => x.id === 'hubbot'): never emit HubBot twice.
+ if (hubRoom && hbTyping && !out.some(x => x.id === 'hubbot')) {
   const hbPeer = hubBotPeer(hbTyping);
   const hbStamp = hbTyping.activity_updated_at;
   const since = (typeof hbStamp === 'number' && hbStamp > 0) ? hbStamp : Date.now();
@@ -17085,7 +17098,9 @@ function syncMessengerHeaderActions(cfg, directPeer, isHistory, isPeerPair) {
   }
  }
  if (ktmCallBtn) {
-  const showCall = !!(cfg.type === 'direct' && directPeer && !isHuman(directPeer));
+  const hbRoom = isHubBotRoom(cfg.id);
+  const hbMode = hbRoom ? text((hubBotSnapshot() || {}).mode) : '';
+  const showCall = !!(cfg.type === 'direct' && directPeer && !isHuman(directPeer)) && (!hbRoom || hbMode === 'autonomous');
   ktmCallBtn.hidden = !showCall;
   if (showCall) {
    const isCallingThis = Boolean(voiceCallState.active && voiceCallState.peerId === directPeer.id);
@@ -17164,7 +17179,9 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
  else if ($('ktmSummaryPanel') && !$('ktmSummaryPanel').hidden) refreshSummaryPreview();
  const offBanner = $('ktmOfflineSvcBanner');
  const mutedBanner = $('ktmMutedBanner');
- const directPeer = cfg.type === 'direct' && cfg.members.length === 1 ? peers().find(p => p.id === cfg.members[0]) : null;
+ const directPeer = cfg.type === 'direct' && cfg.members.length === 1
+  ? (peers().find(p => p.id === cfg.members[0]) || peerOrHubBotById(cfg.members[0]))
+  : null;
  const isDirectWebSvc = !!(directPeer && directPeer.service_config && directPeer.service_config.adapter === 'web');
  if (typeof syncKtmRoomAvatarBtn === 'function') syncKtmRoomAvatarBtn(directPeer, isRenamingThis);
  syncMessengerHeaderActions(cfg, directPeer, isHistory, isPeerPair);
@@ -24428,6 +24445,7 @@ async function sendTurnCallMessage(rawUtterance) {
    text: txt,
    room_id: voiceCallState.chatRoomId || ('direct:' + voiceCallState.peerId),
    to_id: voiceCallState.peerId,
+   voice_call: true,
   };
   if (me) body.from_id = me.id;
   await api('/api/messages', { method: 'POST', body: JSON.stringify(body) });
@@ -24806,7 +24824,8 @@ if ($('ktmCallBtn')) {
  $('ktmCallBtn').addEventListener('click', () => {
   const cfg = roomConfig(activeRoomId);
   if (!cfg || cfg.type !== 'direct' || !cfg.members.length) return;
-  const peer = peers().find(p => p.id === cfg.members[0]);
+  const targetId = text(cfg.members[0]);
+  const peer = peers().find(p => p.id === targetId) || (typeof peerOrHubBotById === 'function' ? peerOrHubBotById(targetId) : null);
   if (peer && !isHuman(peer)) void startVoiceCall(peer);
  });
 }
@@ -29308,10 +29327,13 @@ function renderHubBotChips(chips, hb) {
 }
 function applyHubBotHeaderVisibility(hb) {
  if (hb) {
-  for (const id of ['ktmInviteBtn','ktmSplitTopicBtn','ktmMuteBtn','ktmNotifyBtn','ktmCallBtn','ktmSummarizeBtn','ktmDeleteRoomBtn']) {
+  for (const id of ['ktmInviteBtn','ktmSplitTopicBtn','ktmMuteBtn','ktmNotifyBtn','ktmSummarizeBtn','ktmDeleteRoomBtn']) {
    const b = $(id);
    if (b) b.hidden = true;
   }
+  // Voice calls are callable only while HubBot runs in autonomous AI mode.
+  const callBtn = $('ktmCallBtn');
+  if (callBtn) callBtn.hidden = hb.mode !== 'autonomous';
  }
  const btn = $('ktmHubBotSettingsBtn');
  if (!btn) return;
@@ -29323,6 +29345,8 @@ function applyHubBotHeaderVisibility(hb) {
 }
 function hubBotPeer(hb) {
  if (!hb) return null;
+ const optimistic = typeof hubBotOptimisticWorking === 'function' ? hubBotOptimisticWorking() : null;
+ const useOptimistic = Boolean(optimistic && hb.activity !== 'working');
  return {
   id: 'hubbot',
   alias: hb.display_name,
@@ -29332,8 +29356,9 @@ function hubBotPeer(hb) {
   kind: 'hubbot',
   role: 'hubbot',
   status: hb.online === false ? 'offline' : 'online',
-  activity: hb.activity,
-  activity_detail: hb.activity_detail,
+  activity: useOptimistic ? optimistic.activity : hb.activity,
+  activity_detail: useOptimistic ? optimistic.activity_detail : hb.activity_detail,
+  activity_updated_at: useOptimistic ? optimistic.activity_updated_at : (hb.activity_updated_at || null),
   avatar_character: hb.avatar_id,
   avatar_shape: 'circle',
   avatar_color: hb.avatar_color === 'teal' ? 'mint' : hb.avatar_color,
