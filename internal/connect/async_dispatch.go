@@ -122,6 +122,73 @@ func AsyncAckWasSent(ctx context.Context) bool {
 	return ok && state.WasSent()
 }
 
+// AsyncSplitState records the task:#N room an async turn was split into while
+// the turn is still running. It is created once per turn in executeTurn and
+// shared with the split goroutine so in-flight handlers can route their final
+// reply into the newly created task room instead of the source room.
+type AsyncSplitState struct {
+	mu     sync.RWMutex
+	taskID int64
+	roomID string
+}
+
+// Set records the split task and room for the turn.
+func (s *AsyncSplitState) Set(taskID int64, roomID string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.taskID = taskID
+	s.roomID = strings.TrimSpace(roomID)
+	s.mu.Unlock()
+}
+
+// Get returns the split task and room (zero values when the turn was not split).
+func (s *AsyncSplitState) Get() (int64, string) {
+	if s == nil {
+		return 0, ""
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.taskID, s.roomID
+}
+
+type asyncSplitStateKey struct{}
+
+// WithAsyncSplitState attaches a fresh AsyncSplitState to ctx and returns both the
+// derived context and the state pointer so callers can share it directly.
+func WithAsyncSplitState(ctx context.Context) (context.Context, *AsyncSplitState) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	state := &AsyncSplitState{}
+	return context.WithValue(ctx, asyncSplitStateKey{}, state), state
+}
+
+// AsyncSplitRoom returns the task:#N room the turn carried by ctx was split into,
+// or "" when the turn has not been split (yet).
+func AsyncSplitRoom(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	state, ok := ctx.Value(asyncSplitStateKey{}).(*AsyncSplitState)
+	if !ok || state == nil {
+		return ""
+	}
+	_, roomID := state.Get()
+	return roomID
+}
+
+// AsyncReplyRoom returns the split task:#N room when the turn carried by ctx was
+// split mid-flight, otherwise it returns fallbackRoom verbatim. Handlers use it
+// for their final reply so an auto-split turn never leaves the task room empty.
+func AsyncReplyRoom(ctx context.Context, fallbackRoom string) string {
+	if roomID := AsyncSplitRoom(ctx); roomID != "" {
+		return roomID
+	}
+	return fallbackRoom
+}
+
 type asyncQueuedItem struct {
 	ctx context.Context
 	msg hub.Message
@@ -334,6 +401,7 @@ func (d *AsyncDispatcher) executeTurn(item asyncQueuedItem) {
 
 	turnCtx, turnCancel := context.WithCancel(item.ctx)
 	turnCtx, ackState := WithAsyncAckState(turnCtx)
+	turnCtx, splitState := WithAsyncSplitState(turnCtx)
 	d.mu.Lock()
 	d.activeSeq++
 	seq := d.activeSeq
@@ -396,6 +464,7 @@ func (d *AsyncDispatcher) executeTurn(item asyncQueuedItem) {
 				if tid <= 0 {
 					return
 				}
+				splitState.Set(tid, trid)
 				splitMu.Lock()
 				splitTaskID = tid
 				splitRoomID = trid
@@ -571,7 +640,7 @@ func (d *AsyncDispatcher) sendSlowAckOrSplit(ctx context.Context, ackState *Asyn
 			if !d.cfg.SilentAck {
 				ackCtx, cancel := context.WithTimeout(ctx, defaultAsyncAckHTTPTimeout)
 				defer cancel()
-				ackText := fmt.Sprintf("⏳ 접수했습니다 — 업무 #%d로 분리해 백그라운드에서 진행 중입니다. 다른 지시도 바로 주셔도 됩니다.", taskID)
+				ackText := formatSplitAckText(taskID, taskRoomID)
 				d.sendAckMessage(ackCtx, ackState, responderID, m, room, ackText)
 			}
 			return taskID, taskRoomID
@@ -586,6 +655,16 @@ func (d *AsyncDispatcher) sendSlowAckOrSplit(ctx context.Context, ackState *Asyn
 
 	d.sendPlainAck(ctx, ackState, responderID, m, room)
 	return 0, ""
+}
+
+// formatSplitAckText renders the immediate split notice. It always names the
+// dedicated task:#N room so the user knows where progress and the final reply
+// will arrive, while keeping the "업무 #%d" wording other surfaces reference.
+func formatSplitAckText(taskID int64, taskRoomID string) string {
+	if room := strings.TrimSpace(taskRoomID); room != "" {
+		return fmt.Sprintf("⏳ 접수했습니다 — 업무 #%d(%s) 전용 업무방으로 분리해 진행 중입니다. 진행 상황과 최종 답변은 해당 업무방으로 안내해 드릴게요. 다른 지시도 바로 주셔도 됩니다.", taskID, room)
+	}
+	return fmt.Sprintf("⏳ 접수했습니다 — 업무 #%d 전용 업무방으로 분리해 진행 중입니다. 진행 상황과 최종 답변은 해당 업무방으로 안내해 드릴게요. 다른 지시도 바로 주셔도 됩니다.", taskID)
 }
 
 // sendPlainAck posts the generic ⏳ instant ack for a slow turn.

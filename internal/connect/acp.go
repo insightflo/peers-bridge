@@ -1308,6 +1308,8 @@ func (a *ACPAgent) HandleMessages(ctx context.Context, msgs []hub.Message) error
 }
 
 func (a *ACPAgent) processMessage(ctx context.Context, m hub.Message, room string) error {
+	// A turn auto-split into task:#N must answer in that room, not the source room.
+	replyRoom := AsyncReplyRoom(ctx, m.RoomID)
 	localFiles := append([]string(nil), m.LocalFiles...)
 	downloadErr := ""
 	if len(m.Attachments) > 0 && len(localFiles) == 0 {
@@ -1370,7 +1372,7 @@ func (a *ACPAgent) processMessage(ctx context.Context, m hub.Message, room strin
 		if errors.Is(err, context.Canceled) && ctx.Err() == nil {
 			replyCtx, cancelReply := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancelReply()
-			_, _ = a.Hub.SendMessage(replyCtx, m.FromID, "중단했습니다.", m.RoomID, m.ID, false, nil)
+			_, _ = a.Hub.SendMessage(replyCtx, m.FromID, "중단했습니다.", replyRoom, m.ID, false, nil)
 			return nil
 		}
 		replyCtx := ctx
@@ -1379,7 +1381,7 @@ func (a *ACPAgent) processMessage(ctx context.Context, m hub.Message, room strin
 			replyCtx, cancelReply = context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancelReply()
 		}
-		_, _ = a.Hub.SendMessage(replyCtx, m.FromID, "⚠️ [ACP] 처리 중 오류: "+truncate(err.Error(), 700), m.RoomID, m.ID, false, nil)
+		_, _ = a.Hub.SendMessage(replyCtx, m.FromID, "⚠️ [ACP] 처리 중 오류: "+truncate(err.Error(), 700), replyRoom, m.ID, false, nil)
 		return err
 	}
 
@@ -1387,6 +1389,6 @@ func (a *ACPAgent) processMessage(ctx context.Context, m hub.Message, room strin
 	if text == "" {
 		return nil
 	}
-	_, err = a.Hub.SendMessage(ctx, m.FromID, truncate(text, acpMaxReplyRunes), m.RoomID, m.ID, false, nil)
+	_, err = a.Hub.SendMessage(ctx, m.FromID, truncate(text, acpMaxReplyRunes), replyRoom, m.ID, false, nil)
 	return err
 }

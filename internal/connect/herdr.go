@@ -1979,7 +1979,7 @@ func (a *HerdrAgent) injectCoalescedFollowups(ctx context.Context, batch []herdr
 			a.mu.Unlock()
 		}
 		if sendErr != nil {
-			_, _ = a.Hub.SendMessage(ctx, baseMsg.FromID, fmt.Sprintf("⚠️ [%s] 터미널(%s) 전송 실패: %v", a.effectiveAlias(), a.Terminal, sendErr), baseMsg.RoomID, baseMsg.ID, false, nil)
+			_, _ = a.Hub.SendMessage(ctx, baseMsg.FromID, fmt.Sprintf("⚠️ [%s] 터미널(%s) 전송 실패: %v", a.effectiveAlias(), a.Terminal, sendErr), AsyncReplyRoom(ctx, baseMsg.RoomID), baseMsg.ID, false, nil)
 			continue
 		}
 
@@ -1999,7 +1999,7 @@ func (a *HerdrAgent) injectCoalescedFollowups(ctx context.Context, batch []herdr
 				}
 			}
 			if hasHuman {
-				_, _ = a.Hub.SendMessage(ctx, baseMsg.FromID, fmt.Sprintf("📨 [%s] 현재 턴 진행 중이라 터미널(%s) 입력 대기열에 전달했습니다.", a.effectiveAlias(), a.Terminal), baseMsg.RoomID, baseMsg.ID, false, nil)
+				_, _ = a.Hub.SendMessage(ctx, baseMsg.FromID, fmt.Sprintf("📨 [%s] 현재 턴 진행 중이라 터미널(%s) 입력 대기열에 전달했습니다.", a.effectiveAlias(), a.Terminal), AsyncReplyRoom(ctx, baseMsg.RoomID), baseMsg.ID, false, nil)
 			}
 		}
 	}
@@ -2216,7 +2216,7 @@ func (a *HerdrAgent) dispatchLiveHC(ctx context.Context, m hub.Message, t HcTerm
 	before, _ := a.Runner.Read(ctx, targetAddr, 300)
 	if err := a.Runner.Send(ctx, targetAddr, prompt); err != nil {
 		a.markDelivered(ctx, m)
-		_, _ = a.Hub.SendMessage(ctx, m.FromID, fmt.Sprintf("⚠️ [%s] 터미널(%s) 전송 실패: %v", a.effectiveAlias(), targetAddr, err), m.RoomID, m.ID, false, nil)
+		_, _ = a.Hub.SendMessage(ctx, m.FromID, fmt.Sprintf("⚠️ [%s] 터미널(%s) 전송 실패: %v", a.effectiveAlias(), targetAddr, err), AsyncReplyRoom(ctx, m.RoomID), m.ID, false, nil)
 		return nil
 	}
 	// Mark delivered immediately after prompt injection before long wait.
@@ -2239,7 +2239,8 @@ func (a *HerdrAgent) dispatchLiveHC(ctx context.Context, m hub.Message, t HcTerm
 	}
 	if strings.TrimSpace(reply) != "" {
 		reply = FormatChatFriendlyReply(reply)
-		if _, err := a.Hub.SendMessage(ctx, m.FromID, reply, m.RoomID, m.ID, false, nil); err != nil {
+		replyRoom := AsyncReplyRoom(ctx, m.RoomID)
+		if _, err := a.Hub.SendMessage(ctx, m.FromID, reply, replyRoom, m.ID, false, nil); err != nil {
 			return err
 		}
 		if !isFallback {
@@ -2248,7 +2249,7 @@ func (a *HerdrAgent) dispatchLiveHC(ctx context.Context, m hub.Message, t HcTerm
 	}
 
 	lastFromID := strings.TrimSpace(m.FromID)
-	lastRoomID := strings.TrimSpace(m.RoomID)
+	lastRoomID := strings.TrimSpace(AsyncReplyRoom(ctx, m.RoomID))
 	lastReplyToID := m.ID
 	lastPromptMarker := a.buildTranscriptNeedle(marker, prompt)
 	lastTurnCursor := txCursor
@@ -2281,7 +2282,7 @@ func (a *HerdrAgent) dispatchLiveHC(ctx context.Context, m hub.Message, t HcTerm
 		}
 		if strings.TrimSpace(fuReply) != "" {
 			fuReply = FormatChatFriendlyReply(fuReply)
-			if _, err := a.Hub.SendMessage(ctx, fu.msg.FromID, fuReply, fu.msg.RoomID, fu.msg.ID, false, nil); err != nil {
+			if _, err := a.Hub.SendMessage(ctx, fu.msg.FromID, fuReply, AsyncReplyRoom(ctx, fu.msg.RoomID), fu.msg.ID, false, nil); err != nil {
 				return err
 			}
 			if !fuFallback {
@@ -2289,7 +2290,7 @@ func (a *HerdrAgent) dispatchLiveHC(ctx context.Context, m hub.Message, t HcTerm
 			}
 		}
 		lastFromID = strings.TrimSpace(fu.msg.FromID)
-		lastRoomID = strings.TrimSpace(fu.msg.RoomID)
+		lastRoomID = strings.TrimSpace(AsyncReplyRoom(ctx, fu.msg.RoomID))
 		lastReplyToID = fu.msg.ID
 		lastPromptMarker = a.buildTranscriptNeedle(fu.marker, fu.prompt)
 		lastTurnCursor = turnCursor
@@ -2356,7 +2357,7 @@ func (a *HerdrAgent) dispatchClosedAgy(ctx context.Context, m hub.Message, promp
 		reply = fmt.Sprintf("⚠️ [%s] 자동 재개 응답이 비어 있습니다.", a.effectiveAlias())
 		isFallback = true
 	}
-	if _, err := a.Hub.SendMessage(ctx, m.FromID, reply, m.RoomID, m.ID, false, nil); err != nil {
+	if _, err := a.Hub.SendMessage(ctx, m.FromID, reply, AsyncReplyRoom(ctx, m.RoomID), m.ID, false, nil); err != nil {
 		return err
 	}
 	if !isFallback {
