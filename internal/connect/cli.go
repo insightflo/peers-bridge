@@ -1046,7 +1046,7 @@ func (a *CLIAgent) process(ctx context.Context, m hub.Message, room string) erro
 	code, stdout, stderr, interrupted := a.runCLI(ctx, inv, room)
 	if interrupted {
 		a.setBackendHealth("ok", "")
-		_, _ = a.Hub.SendMessage(ctx, m.FromID, "중단했습니다.", room, m.ID, false, nil)
+		_, _ = a.Hub.SendMessage(ctx, m.FromID, "중단했습니다.", AsyncReplyRoom(ctx, room), m.ID, false, nil)
 		return nil
 	}
 	outfile := ""
@@ -1071,7 +1071,7 @@ func (a *CLIAgent) process(ctx context.Context, m hub.Message, room string) erro
 	if text == "" {
 		return nil
 	}
-	_, err = a.Hub.SendMessage(ctx, m.FromID, truncate(text, 12000), room, m.ID, false, nil)
+	_, err = a.Hub.SendMessage(ctx, m.FromID, truncate(text, 12000), AsyncReplyRoom(ctx, room), m.ID, false, nil)
 	return err
 }
 

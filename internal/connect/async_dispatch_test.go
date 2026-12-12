@@ -1416,6 +1416,174 @@ func TestAsyncAckStateHelpers(t *testing.T) {
 	}
 }
 
+func TestAsyncSplitStateAndAsyncReplyRoom(t *testing.T) {
+	ctx, state := WithAsyncSplitState(context.Background())
+	if state == nil {
+		t.Fatal("WithAsyncSplitState returned nil state")
+	}
+	if got := AsyncReplyRoom(ctx, "direct:bot1"); got != "direct:bot1" {
+		t.Fatalf("pre-split AsyncReplyRoom = %q, want direct:bot1", got)
+	}
+	if got := AsyncSplitRoom(ctx); got != "" {
+		t.Fatalf("pre-split AsyncSplitRoom = %q, want empty", got)
+	}
+
+	state.Set(42, "task:42")
+	if tid, room := state.Get(); tid != 42 || room != "task:42" {
+		t.Fatalf("Get() = (%d, %q), want (42, task:42)", tid, room)
+	}
+	if got := AsyncSplitRoom(ctx); got != "task:42" {
+		t.Fatalf("post-split AsyncSplitRoom = %q, want task:42", got)
+	}
+	if got := AsyncReplyRoom(ctx, "direct:bot1"); got != "task:42" {
+		t.Fatalf("post-split AsyncReplyRoom = %q, want task:42", got)
+	}
+
+	// A derived context keeps the same state pointer.
+	derived := context.WithValue(ctx, struct{ k string }{}, "v")
+	if got := AsyncReplyRoom(derived, "direct:bot1"); got != "task:42" {
+		t.Fatalf("derived context AsyncReplyRoom = %q, want task:42", got)
+	}
+
+	// Contexts without split state are a verbatim pass-through.
+	if got := AsyncReplyRoom(context.Background(), "direct:bot1"); got != "direct:bot1" {
+		t.Fatalf("bare context AsyncReplyRoom = %q, want direct:bot1", got)
+	}
+	//nolint:staticcheck // explicit nil ctx guard coverage
+	if got := AsyncReplyRoom(nil, "direct:bot1"); got != "direct:bot1" {
+		t.Fatalf("nil context AsyncReplyRoom = %q, want direct:bot1", got)
+	}
+	//nolint:staticcheck // explicit nil ctx guard coverage
+	nilCtx, nilCtxState := WithAsyncSplitState(nil)
+	if nilCtx == nil || nilCtxState == nil || AsyncSplitRoom(nilCtx) != "" {
+		t.Fatal("WithAsyncSplitState(nil) must return an inert-state context")
+	}
+
+	// A nil state pointer must stay inert.
+	var nilState *AsyncSplitState
+	nilState.Set(1, "task:1")
+	if tid, room := nilState.Get(); tid != 0 || room != "" {
+		t.Fatalf("nil state Get() = (%d, %q), want zero values", tid, room)
+	}
+}
+
+func TestAsyncDispatcherSplitRoutesInFlightReplyToTaskRoom(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	broker.splitTaskID = 55
+	hc := broker.newHubClient(t, "bot-1")
+
+	var mu sync.Mutex
+	observedRoom := ""
+	inner := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			m := msgs[0]
+			// Wait for the background split to land while this turn is in flight.
+			deadline := time.Now().Add(3 * time.Second)
+			for AsyncSplitRoom(ctx) == "" && time.Now().Before(deadline) {
+				time.Sleep(5 * time.Millisecond)
+			}
+			room := AsyncReplyRoom(ctx, m.RoomID)
+			mu.Lock()
+			observedRoom = room
+			mu.Unlock()
+			_, err := hc.SendMessage(ctx, m.FromID, "작업 완료했습니다", room, m.ID, false, nil)
+			return err
+		},
+	}
+
+	disp := NewAsyncDispatcher(inner, AsyncReceptionConfig{
+		Enabled:       true,
+		AckDelay:      50 * time.Millisecond,
+		SplitDelay:    50 * time.Millisecond,
+		AutoSplitTask: true,
+		Hub:           hc,
+	})
+	if err := disp.HandleMessages(context.Background(), []hub.Message{{
+		ID:       701,
+		FromID:   "human-1",
+		FromRole: "human",
+		FromKind: "human",
+		RoomID:   "direct:bot-1",
+		Text:     "장기 리팩터링 작업을 백그라운드로 진행해줘",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	disp.Wait()
+
+	mu.Lock()
+	room := observedRoom
+	mu.Unlock()
+	if room != "task:55" {
+		t.Fatalf("in-flight handler reply room = %q, want task:55 (split room)", room)
+	}
+
+	if splits := broker.splitSnapshot(); len(splits) != 1 {
+		t.Fatalf("expected 1 split, got %d: %+v", len(splits), splits)
+	}
+
+	var ackText, replyRoom, replyText string
+	for _, sent := range broker.sentSnapshot() {
+		txt := fmt.Sprint(sent["text"])
+		switch {
+		case strings.HasPrefix(txt, "⏳"):
+			ackText = txt
+		case txt == "작업 완료했습니다":
+			replyText = txt
+			replyRoom = fmt.Sprint(sent["room_id"])
+		}
+	}
+	if replyText == "" {
+		t.Fatal("final reply was never delivered to the broker")
+	}
+	if replyRoom != "task:55" {
+		t.Fatalf("final reply room_id = %q, want task:55 (source room direct:bot-1 must stay unanswered)", replyRoom)
+	}
+	if strings.Contains(ackText, "direct:bot-1") {
+		t.Fatalf("split ack must not point at the source room, got %q", ackText)
+	}
+	if !strings.Contains(ackText, "업무 #55") || !strings.Contains(ackText, "task:55") {
+		t.Fatalf("split ack must announce 업무 #55 in task:55, got %q", ackText)
+	}
+}
+
+func TestAsyncDispatcherNonSplitReplyKeepsSourceRoom(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	hc := broker.newHubClient(t, "bot-1")
+
+	inner := &funcTestHandler{
+		handleFn: func(ctx context.Context, msgs []hub.Message) error {
+			m := msgs[0]
+			_, err := hc.SendMessage(ctx, m.FromID, "일반 답변", AsyncReplyRoom(ctx, m.RoomID), m.ID, false, nil)
+			return err
+		},
+	}
+
+	disp := NewAsyncDispatcher(inner, AsyncReceptionConfig{
+		Enabled:  true,
+		AckDelay: 200 * time.Millisecond,
+		Hub:      hc,
+	})
+	if err := disp.HandleMessages(context.Background(), []hub.Message{{
+		ID:       702,
+		FromID:   "human-1",
+		FromRole: "human",
+		FromKind: "human",
+		RoomID:   "direct:bot-1",
+		Text:     "quick ping",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	disp.Wait()
+
+	sent := broker.sentSnapshot()
+	if len(sent) != 1 {
+		t.Fatalf("expected 1 reply message, got %d: %+v", len(sent), sent)
+	}
+	if room := fmt.Sprint(sent[0]["room_id"]); room != "direct:bot-1" {
+		t.Fatalf("non-split reply room_id = %q, want direct:bot-1", room)
+	}
+}
+
 func TestParseAsyncAckDelay(t *testing.T) {
 	cases := map[string]time.Duration{
 		"":      0,

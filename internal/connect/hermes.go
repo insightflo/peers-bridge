@@ -1540,6 +1540,8 @@ func (a *HermesAgent) HandleMessages(ctx context.Context, msgs []hub.Message) er
 			a.Client.ensureStateDir(a.Hub.StateDir)
 		}
 		profile := canonicalHermesProfileName(a.Profile)
+		// A turn auto-split into task:#N must answer in that room, not the source room.
+		replyRoom := AsyncReplyRoom(ctx, m.RoomID)
 		localFiles := append([]string(nil), m.LocalFiles...)
 		downloadErr := ""
 		if len(m.Attachments) > 0 && len(localFiles) == 0 {
@@ -1586,7 +1588,7 @@ func (a *HermesAgent) HandleMessages(ctx context.Context, msgs []hub.Message) er
 			if firstErr == nil {
 				firstErr = err
 			}
-			_, _ = a.Hub.SendMessage(ctx, m.FromID, "⚠️ [Hermes] 처리 중 오류: "+err.Error(), m.RoomID, m.ID, false, nil)
+			_, _ = a.Hub.SendMessage(ctx, m.FromID, "⚠️ [Hermes] 처리 중 오류: "+err.Error(), replyRoom, m.ID, false, nil)
 			if lease != nil {
 				a.Activity.End(context.Background(), lease)
 			} else {
@@ -1598,7 +1600,7 @@ func (a *HermesAgent) HandleMessages(ctx context.Context, msgs []hub.Message) er
 		if result != nil {
 			text = result.Text
 		}
-		_, sendErr := a.Hub.SendMessage(ctx, m.FromID, text, m.RoomID, m.ID, false, mediaPaths)
+		_, sendErr := a.Hub.SendMessage(ctx, m.FromID, text, replyRoom, m.ID, false, mediaPaths)
 		removeHermesTempFiles(mediaPaths)
 		if sendErr != nil && firstErr == nil {
 			firstErr = sendErr
@@ -2433,7 +2435,7 @@ func (h *DynamicHermesHost) processQueuedMessage(ctx context.Context, item herme
 		replyText = hermesErrorReplyText(runErr)
 		mediaPaths = nil
 	}
-	if _, err := h.Hub.SendMessageAsReply(ctx, responder, m.FromID, m.RoomID, m.ID, replyText, false, mediaPaths); err != nil {
+	if _, err := h.Hub.SendMessageAsReply(ctx, responder, m.FromID, AsyncReplyRoom(ctx, m.RoomID), m.ID, replyText, false, mediaPaths); err != nil {
 		h.log("Hermes reply delivery failed: " + err.Error())
 	}
 	if activityLease == nil {

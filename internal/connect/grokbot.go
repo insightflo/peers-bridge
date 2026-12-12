@@ -183,9 +183,9 @@ func (a *GrokBotAgent) HandleMessages(ctx context.Context, msgs []hub.Message) e
 			to, room := a.ownerRoute()
 			// Owner forwarding is deliberately not a threaded reply when no
 			// human route is known; this prevents peer:* bot-loop rebound.
-			_, err = a.Hub.SendMessage(ctx, to, reply, room, 0, false, nil)
+			_, err = a.Hub.SendMessage(ctx, to, reply, AsyncReplyRoom(ctx, room), 0, false, nil)
 		} else {
-			_, err = a.Hub.SendMessage(ctx, m.FromID, reply, m.RoomID, m.ID, false, nil)
+			_, err = a.Hub.SendMessage(ctx, m.FromID, reply, AsyncReplyRoom(ctx, m.RoomID), m.ID, false, nil)
 		}
 		if err != nil {
 			return err
