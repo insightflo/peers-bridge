@@ -343,6 +343,53 @@ Map<String, dynamic> buildMetricsPayload() => <String, dynamic>{
   'metrics': <String>['업무 3', '확인 필요 1'],
 };
 
+/// EXACT `#3386` live payload (`zai/glm-5.3`): a `hubbot-card` fence wrapped in
+/// an extra ```` ``` ```` fence, plain-string `items[]`, plain-string `callout`
+/// and chat prose before/after. This used to leak raw JSON into the chat room.
+Map<String, dynamic> buildNestedStringPayload() => <String, dynamic>{
+  'title': '해커톤 진행 여부 — 현재 상태',
+  'subtitle': '업무 #6 · 담당: 헌터 (OpenBot-Mac) · 상태: in_progress',
+  'items': <String>[
+    '✅ 헌터가 온라인 상태이고 작업중(working)으로 표시됨',
+    '⏳ 그런데 방금 헌터에게 상태 보고를 요청했고 아직 답이 없음',
+    '⚠️ 마지막 응답이 12분 전이라 실제 진행 여부는 아직 미확인',
+    '📌 업무 #6 은 in_progress 상태로 남아 있음',
+  ],
+  'callout': "결론: '진행 중'으로 등록은 되어 있으나 실제 진행 여부는 확인되지 않았습니다.",
+  'actions': <String>[],
+};
+
+const String kNestedProseBefore =
+    '지난번 요청 확인했습니다. 업무 #6 상태를 다시 봤습니다.';
+const String kNestedProseAfter =
+    '정리하면 위와 같습니다. 추가 확인이 필요하면 말씀해 주세요.';
+const String kNestedCalloutBody =
+    "'진행 중'으로 등록은 되어 있으나 실제 진행 여부는 확인되지 않았습니다.";
+const List<String> kNestedItemTitles = <String>[
+  '헌터가 온라인 상태이고 작업중(working)으로 표시됨',
+  '그런데 방금 헌터에게 상태 보고를 요청했고 아직 답이 없음',
+  '마지막 응답이 12분 전이라 실제 진행 여부는 아직 미확인',
+  '업무 #6 은 in_progress 상태로 남아 있음',
+];
+
+/// `#3386` message body: prose → outer ``` fence → hubbot-card fence → prose.
+String buildNestedStringFence() =>
+    '$kNestedProseBefore\n'
+    '```\n'
+    '```hubbot-card\n'
+    '${const JsonEncoder.withIndent('  ').convert(buildNestedStringPayload())}\n'
+    '```\n'
+    '```\n'
+    '$kNestedProseAfter';
+
+/// Truncated / malformed `hubbot-card` payload with prose around it.
+const String kBrokenFenceMessage =
+    '업무 #6 상태를 확인하는 중입니다.\n'
+    '```hubbot-card\n'
+    '{"title": "해커톤 진행 여부", "items": [\n'
+    '```\n'
+    '확인 후 다시 알려드리겠습니다.';
+
 void main() {
   group('Explicit hubbot-card JSON (Path A)', () {
     test('parses the fenced block, strips decorative emoji and keeps the '
@@ -526,6 +573,177 @@ void main() {
       await tester.tap(secondaryCta);
       await tester.pump();
       expect(expanded, 1);
+    });
+  });
+
+  group('Nested double fence + string items/callout (#3386 live payload)', () {
+    test('unwraps the outer fence and promotes string items and the string '
+        'callout', () {
+      final parse = parseHubBotReportCard(buildNestedStringFence());
+      expect(parse, isNotNull);
+      final card = parse!.card;
+
+      expect(card.title, '해커톤 진행 여부 — 현재 상태');
+      expect(
+        card.subtitle,
+        '업무 #6 · 담당: 헌터 (OpenBot-Mac) · 상태: in_progress',
+      );
+      expect(card.rawFallback, isNull);
+      expect(card.items, hasLength(4));
+      expect(card.items.map((i) => i.title), kNestedItemTitles);
+      expect(card.items.map((i) => i.tone), <HubBotTone>[
+        HubBotTone.success,
+        HubBotTone.review,
+        HubBotTone.warning,
+        HubBotTone.neutral,
+      ]);
+      expect(card.items.map((i) => i.badge), <String>[
+        '완료',
+        '리뷰 중',
+        '주의',
+        '메모',
+      ]);
+      expect(
+        card.items.every((i) => (i.id ?? '').isEmpty),
+        isTrue,
+        reason: 'string rows must never degrade into blank id-only rows',
+      );
+
+      expect(card.callout, isNotNull);
+      expect(card.callout!.tone, HubBotTone.warning);
+      expect(card.callout!.title, '요약');
+      expect(card.callout!.body, kNestedCalloutBody);
+      expect(card.actions, isEmpty);
+
+      // The WHOLE outer fence is gone — no stray ``` above/below the card.
+      expect(parse.rest, contains(kNestedProseBefore));
+      expect(parse.rest, contains(kNestedProseAfter));
+      expect(parse.rest.contains('```'), isFalse);
+      expect(parse.rest.contains('hubbot-card'), isFalse);
+      expect(parse.rest.contains('"items"'), isFalse);
+    });
+
+    test('a plain single fence with the same string items/callout also '
+        'normalizes', () {
+      final card = parseHubBotReportCard(
+        '```hubbot-card\n'
+        '${jsonEncode(buildNestedStringPayload())}\n'
+        '```',
+      )!.card;
+      expect(card.items.map((i) => i.title), kNestedItemTitles);
+      expect(card.callout!.title, '요약');
+      expect(card.callout!.tone, HubBotTone.warning);
+    });
+
+    testWidgets('renders the native card with title, subtitle, all 4 promoted '
+        'rows, the warning callout and zero raw JSON', (tester) async {
+      final card = parseHubBotReportCard(buildNestedStringFence())!.card;
+      await tester.pumpWidget(
+        _harness(
+          theme: buildLightTheme(),
+          child: HubBotReportCard(data: card),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('hubbot-report-card')), findsOneWidget);
+      expect(find.text('해커톤 진행 여부 — 현재 상태'), findsOneWidget);
+      expect(
+        find.text('업무 #6 · 담당: 헌터 (OpenBot-Mac) · 상태: in_progress'),
+        findsOneWidget,
+      );
+      for (final title in kNestedItemTitles) {
+        expect(find.text(title), findsOneWidget);
+      }
+      expect(
+        find.byKey(const ValueKey('hubbot-report-card-callout')),
+        findsOneWidget,
+      );
+      expect(find.text('요약'), findsOneWidget);
+      expect(find.text(kNestedCalloutBody), findsOneWidget);
+
+      final rendered = tester
+          .widgetList<Text>(find.byType(Text))
+          .map((widget) => widget.data ?? '')
+          .join('\n');
+      expect(rendered.contains('```'), isFalse);
+      expect(rendered.contains('hubbot-card'), isFalse);
+      expect(rendered.contains('"items"'), isFalse);
+      expect(rendered.contains('{'), isFalse);
+    });
+
+    final themes = <String, ThemeData Function()>{
+      'light': buildLightTheme,
+      'dark': buildDarkTheme,
+    };
+    for (final entry in themes.entries) {
+      testWidgets('has ZERO RenderFlex overflow at 360x640 @ textScale 1.3 in '
+          '${entry.key}', (tester) async {
+        _usePhoneSurface(tester);
+        final overflow = captureOverflow(tester);
+        final card = parseHubBotReportCard(buildNestedStringFence())!.card;
+
+        await tester.pumpWidget(
+          _harness(
+            theme: entry.value(),
+            textScale: 1.3,
+            child: HubBotReportCard(data: card),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(overflow, isEmpty);
+        for (final pill in <String>['완료', '리뷰 중', '주의', '메모']) {
+          expect(
+            tester.renderObject<RenderParagraph>(find.text(pill)).size.width,
+            lessThanOrEqualTo(360),
+            reason: '${entry.key}: "$pill" pill overflows 360dp',
+          );
+        }
+        final subtitle = tester.renderObject<RenderParagraph>(
+          find.text('업무 #6 · 담당: 헌터 (OpenBot-Mac) · 상태: in_progress'),
+        );
+        // Two-line ellipsis is the intended treatment for a long subtitle.
+        expect(subtitle.size.width, lessThanOrEqualTo(360));
+      });
+    }
+  });
+
+  group('Malformed hubbot-card fence — quiet collapsed fallback', () {
+    test('collapses the raw fence instead of dumping JSON into the body', () {
+      final parse = parseHubBotReportCard(kBrokenFenceMessage);
+      expect(parse, isNotNull);
+      expect(parse!.card.rawFallback, isNotNull);
+      expect(parse.card.rawFallback, contains('"title"'));
+      expect(parse.card.rawFallback!.contains('```'), isFalse);
+      expect(parse.card.title, '구조화 카드 형식 오류');
+      expect(parse.rest, contains('업무 #6 상태를 확인하는 중입니다.'));
+      expect(parse.rest, contains('확인 후 다시 알려드리겠습니다.'));
+      expect(parse.rest.contains('```'), isFalse);
+      expect(parse.rest.contains('"title"'), isFalse);
+    });
+
+    testWidgets('shows a collapsed summary and reveals the raw payload only on '
+        'expand', (tester) async {
+      final card = parseHubBotReportCard(kBrokenFenceMessage)!.card;
+      await tester.pumpWidget(
+        _harness(
+          theme: buildDarkTheme(),
+          child: HubBotReportCard(data: card),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('hubbot-report-card-fallback')),
+        findsOneWidget,
+      );
+      expect(find.text('구조화 카드 형식 오류 — 원문 보기'), findsOneWidget);
+      expect(find.textContaining('"title"'), findsNothing);
+
+      await tester.tap(find.text('구조화 카드 형식 오류 — 원문 보기'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('"title"'), findsOneWidget);
     });
   });
 

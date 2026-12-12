@@ -1127,6 +1127,12 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 .hrc-btn-primary:hover{border-color:var(--hrc-primary-bg);background:var(--hrc-primary-bg);color:var(--hrc-primary-ink)}
 .hrc-btn-secondary{border:1px solid var(--hrc-primary-bg);background:var(--msg-doc-card);color:var(--hrc-primary-bg)}
 .hrc-btn-secondary:hover{border-color:var(--hrc-primary-bg);background:var(--msg-doc-card);color:var(--hrc-primary-bg)}
+.hrc-raw-fallback{display:grid;border:1px solid var(--msg-doc-hairline);border-radius:var(--r-sm);background:var(--msg-doc-card);color:var(--msg-doc-muted);font-size:11.5px;overflow:hidden}
+.hrc-raw-fallback-summary{display:flex;align-items:center;gap:6px;padding:7px 10px;font-weight:700;line-height:1.35;color:var(--msg-doc-muted);cursor:pointer;list-style:none}
+.hrc-raw-fallback-summary::-webkit-details-marker{display:none}
+.hrc-raw-fallback[open] .hrc-raw-fallback-summary{border-bottom:1px solid var(--msg-doc-hairline)}
+.hrc-raw-fallback-pre{margin:0;padding:8px 10px 9px;max-height:180px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.45;color:var(--msg-doc-ink);white-space:pre-wrap;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){.hrc-raw-fallback-summary{transition:none}}
 @media (hover: hover){.hubbot-needs-toggle:hover,.hubbot-needs-bar .hubbot-needs-pill:hover{border-color:var(--amber);background:color-mix(in srgb,var(--amber) 12%,transparent);color:inherit}.msg-doc-actions .kt-act-btn:hover{border-color:transparent;background:color-mix(in srgb,var(--msg-doc-ink) 8%,transparent);color:var(--msg-doc-ink)}}
 @media (max-width:640px){.hubbot-needs-summary{display:none}.hubbot-needs-bar{flex-wrap:wrap}}
 @media (max-width:340px){.hrc-cta-row{grid-template-columns:1fr}.hrc-btn{min-height:34px;padding:7px 12px;white-space:normal}}
@@ -18035,7 +18041,8 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
    const wrap = el('div','kt-bubble-wrap');
    const isBookmarked = item.id != null && roomBookmarkIds.has(String(item.id));
    const hrcSpec = !item.fromMe ? parseHubBotReportCard(item.text) : null;
-   const isDocBot = Boolean(hrcSpec);
+   const hrcFallback = !item.fromMe && !hrcSpec ? parseHubBotCardFallback(item.text) : null;
+   const isDocBot = Boolean(hrcSpec || hrcFallback);
    if (isDocBot) row.classList.add('msg-doc-row');
    const bubble = el('article','kt-bubble' + (isHistory ? '' : ' selectable') + (isBookmarked ? ' is-bookmarked' : '') + (isDocBot ? ' msg-doc-bot' : ''));
    if (item.id != null) bubble.dataset.msgId = String(item.id);
@@ -18066,8 +18073,13 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
    const sumSplit = item.fromMe ? /^([\s\S]*?)\n\n(--- (?:모인 의견|Collected opinions) \((\d+)[^)]*\) ---\n[\s\S]*)$/.exec(text(displayBody)) : null;
    if (isDocBot) {
     const docQuote = el('div','msg-doc-quote');
-    docQuote.append(renderHubBotReportCard(hrcSpec, { onSend: prompt => sendHubBotCardPrompt(prompt) }));
+    if (hrcSpec) docQuote.append(renderHubBotReportCard(hrcSpec, { onSend: prompt => sendHubBotCardPrompt(prompt) }));
+    else docQuote.append(renderHubBotCardFallbackNote(hrcFallback));
     bubble.append(docQuote);
+    if (hrcFallback) {
+     const prose = [text(hrcFallback.before), text(hrcFallback.after)].join('\n\n').trim();
+     if (prose) bubble.append(renderMentionParagraph(prose, bubble));
+    }
    } else if (sumSplit) {
     if (sumSplit[1].trim()) bubble.append(renderMentionParagraph(sumSplit[1].trim(), bubble));
     const det = document.createElement('details'); det.className = 'kt-summary-details';
@@ -20011,16 +20023,56 @@ const HRC_TONES = ['info', 'review', 'neutral', 'success', 'danger', 'warn'];
 const HRC_BOUNDARY = '[\\s·|,;:\\[\\]()\\-—]';
 function normalizeHubBotCardTone(value, fallback) {
  const key = text(value).trim().toLowerCase();
- return HRC_TONES.includes(key) ? key : (fallback || 'neutral');
+ // Accept the mobile/web alias spellings the LLM emits (`warning`, `error`).
+ const alias = key === 'warning' ? 'warn' : (key === 'error' ? 'danger' : key);
+ return HRC_TONES.includes(alias) ? alias : (fallback || 'neutral');
 }
 function stripHubBotDecor(value) {
  return text(value)
-  .replace(/[\u{1F000}-\u{1FAFF}\u{2190}-\u{21FF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu, ' ')
+  .replace(/[\u{1F000}-\u{1FAFF}\u{2190}-\u{21FF}\u{2300}-\u{23FF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu, ' ')
   .replace(/\s+/g, ' ')
   .trim();
 }
 function hubBotCardCleanRowText(value) {
  return text(value).replace(/^[\s>|·•*_~—–-]+/, '').replace(/[\s|·•*_~—–-]+$/, '').trim();
+}
+// Leading decorative mark -> (tone, badge) for plain-string `items[]` entries.
+const HUBBOT_CARD_STRING_MARKS = [
+ { marks: ['\u2705', '\u2714', '\u2713', '\u{1F7E2}'], tone: 'success', badge: '완료' },
+ { marks: ['\u{1F6A8}', '\u26D4', '\u{1F534}', '\u{1F6D1}'], tone: 'danger', badge: '막힘' },
+ { marks: ['\u26A0', '\u{1F7E1}', '\u{1F536}', '\u2757'], tone: 'warning', badge: '주의' },
+ { marks: ['\u23F3', '\u23F1', '\u{1F550}', '\u{1F551}', '\u{1F552}'], tone: 'review', badge: '리뷰 중' },
+];
+function hubBotCardStringMark(value) {
+ const src = text(value).trim();
+ if (!src) return null;
+ for (const entry of HUBBOT_CARD_STRING_MARKS) {
+  for (const mark of entry.marks) if (src.startsWith(mark)) return entry;
+ }
+ return null;
+}
+function hubBotCardItemFromString(value) {
+ const src = text(value).trim();
+ const title = stripHubBotDecor(src);
+ if (!title) return null;
+ const mark = hubBotCardStringMark(src);
+ return {
+  id: '',
+  title,
+  meta: '',
+  badge: mark ? mark.badge : '메모',
+  tone: mark ? mark.tone : 'neutral',
+ };
+}
+function hubBotCardCalloutFromString(value) {
+ let body = stripHubBotDecor(hubBotCardCleanRowText(text(value)));
+ if (!body) return null;
+ const split = /^([^:：]{1,24})[:：]\s*([\s\S]+)$/.exec(body);
+ if (split && /^(?:결론|요약|정리|summary|conclusion|note|참고)$/i.test(hubBotCardCleanRowText(split[1]))) {
+  body = hubBotCardCleanRowText(split[2]);
+ }
+ if (!body) return null;
+ return { tone: 'warning', title: '요약', body };
 }
 function matchHubBotCardStatus(value) {
  const src = text(value);
@@ -20068,6 +20120,8 @@ function hubBotCardSubtitle(items) {
 function normalizeHubBotCardSpec(value) {
  const src = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
  const items = (Array.isArray(src.items) ? src.items : []).slice(0, 12).map((item, index) => {
+  // Real LLM output frequently emits `items: ["✅ ...", "⏳ ..."]`.
+  if (typeof item === 'string') return hubBotCardItemFromString(item);
   const row = item && typeof item === 'object' ? item : {};
   return {
    id: text(row.id != null ? row.id : String(index + 1)).trim(),
@@ -20076,9 +20130,11 @@ function normalizeHubBotCardSpec(value) {
    badge: text(row.badge).trim(),
    tone: normalizeHubBotCardTone(row.tone, 'neutral'),
   };
- }).filter(row => row.title || row.id);
+ }).filter(Boolean).filter(row => row.title);
  let callout = null;
- if (src.callout && typeof src.callout === 'object') {
+ if (typeof src.callout === 'string') {
+  callout = hubBotCardCalloutFromString(src.callout);
+ } else if (src.callout && typeof src.callout === 'object') {
   const title = text(src.callout.title).trim();
   const body = text(src.callout.body).trim();
   if (title || body) callout = { tone: normalizeHubBotCardTone(src.callout.tone, 'warn'), title, body };
@@ -20099,12 +20155,61 @@ function normalizeHubBotCardSpec(value) {
  if (!title && !subtitle && !items.length && !callout && !actions.length && !metrics.length) return null;
  return { title, subtitle, metrics, items, callout, actions };
 }
+function hubBotCardFenceCount(value) {
+ const hits = text(value).match(/```/g);
+ return hits ? hits.length : 0;
+}
+function sanitizeHubBotCardPayload(value) {
+ let body = text(value).replace(/\r\n?/g, '\n').trim();
+ // Models sometimes repeat the fence opener or leave a trailing ``` inside.
+ for (let guard = 0; guard < 4; guard += 1) {
+  const next = body
+   .replace(/^```[ \t]*/i, '')
+   .replace(/^hubbot-card[ \t]*\n?/i, '')
+   .trim();
+  if (next === body) break;
+  body = next;
+ }
+ return body.replace(/```[ \t]*$/, '').trim();
+}
+function extractHubBotCardFence(source) {
+ const raw = text(source).replace(/\r\n?/g, '\n');
+ const marker = /```[ \t]*hubbot-card[ \t]*\n/i.exec(raw);
+ if (!marker) return null;
+ const payloadStart = marker.index + marker[0].length;
+ const close = raw.indexOf('```', payloadStart);
+ const payloadEnd = close < 0 ? raw.length : close;
+ let start = marker.index;
+ let end = close < 0 ? raw.length : close + 3;
+ // Unwrap an extra ``` fence wrapped around the whole hubbot-card block.
+ const before = raw.slice(0, start);
+ const outerOpen = /```[ \t]*\n[ \t\n]*$/.exec(before);
+ if (outerOpen && hubBotCardFenceCount(before.slice(0, outerOpen.index)) % 2 === 0) {
+  const outerClose = /^[ \t\n]*```/.exec(raw.slice(end));
+  if (outerClose) {
+   start = outerOpen.index;
+   end += outerClose[0].length;
+  }
+ }
+ return {
+  payload: sanitizeHubBotCardPayload(raw.slice(payloadStart, payloadEnd)),
+  raw: raw.slice(start, end),
+  before: raw.slice(0, start),
+  after: raw.slice(end),
+ };
+}
 function extractHubBotCardFencedSpec(source) {
- const m = /```[ \t]*hubbot-card[ \t]*\n([\s\S]*?)```/i.exec(text(source));
- if (!m) return null;
+ const fence = extractHubBotCardFence(source);
+ if (!fence || !fence.payload) return null;
  let parsed = null;
- try { parsed = JSON.parse(m[1].trim()); } catch { return null; }
+ try { parsed = JSON.parse(fence.payload); } catch { return null; }
  return normalizeHubBotCardSpec(parsed);
+}
+function parseHubBotCardFallback(source) {
+ const fence = extractHubBotCardFence(source);
+ if (!fence) return null;
+ if (extractHubBotCardFencedSpec(source)) return null;
+ return fence;
 }
 function autoParseHubBotReportCard(source) {
  const lines = text(source).replace(/\r\n?/g, '\n').split('\n');
@@ -20267,6 +20372,24 @@ function sendHubBotCardPrompt(promptText) {
  if (typeof updateKtmTargetSummary === 'function') updateKtmTargetSummary();
  const form = $('ktmForm');
  if (form && typeof form.requestSubmit === 'function') form.requestSubmit();
+}
+function renderHubBotCardFallbackNote(fence) {
+ const payload = text(fence && fence.payload).trim();
+ const box = document.createElement('details');
+ box.className = 'hrc-raw-fallback';
+ const summary = document.createElement('summary');
+ summary.className = 'hrc-raw-fallback-summary';
+ summary.textContent = typeof t === 'function'
+  ? t('구조화 카드 형식 오류 — 원문 보기', 'Malformed structured card — view raw')
+  : '구조화 카드 형식 오류 — 원문 보기';
+ box.append(summary);
+ if (payload) {
+  const pre = document.createElement('pre');
+  pre.className = 'hrc-raw-fallback-pre';
+  pre.textContent = payload;
+  box.append(pre);
+ }
+ return box;
 }
 // --- HubBot report card parser & renderer (end) ---
 function extractYouTubeIds(rawText) {
