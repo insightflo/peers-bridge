@@ -96,7 +96,7 @@ export const HUBBOT_DECISION_PROVIDERS: readonly HubBotDecisionProviderSpec[] = 
     category: "decision_model",
     api_style: "decisions_openrouter",
     default_base_url: "https://api.typesafe.ai/v1/systemone",
-    default_model: "jev-1.14",
+    default_model: "jev-1.13.0",
     requires_api_key: true,
     allow_private_http: false,
     zero_output_tokens: true,
