@@ -1081,3 +1081,246 @@ func TestReplyToAsDoesNotMutateStateOrRegister(t *testing.T) {
 		t.Fatalf("sendPayload=%v", sendPayload)
 	}
 }
+
+func TestListRoomsPrimaryGETRooms(t *testing.T) {
+	var paths []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		if r.Header.Get("Authorization") != "Bearer tok" {
+			t.Errorf("missing auth header")
+		}
+		switch r.URL.Path {
+		case "/rooms":
+			if r.Method != "GET" {
+				t.Errorf("primary rooms method = %s", r.Method)
+			}
+			if r.URL.Query().Get("kind") != "grp" || r.URL.Query().Get("q") != "ops" {
+				t.Errorf("bad rooms query %q", r.URL.RawQuery)
+			}
+			fmt.Fprint(w, `{"rooms":[`+
+				`{"id":"grp:ops","name":"Ops","members":["p1","p2"],"bot_relay":true,"created_at":"2024-01-01T00:00:00Z","updated_at":"2024-01-02T00:00:00Z"},`+
+				`{"id":"task:7","name":"Ops task","members":["p1"]}]}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer ts.Close()
+	c := testClient(ts.URL)
+	defer c.close()
+
+	rooms, err := c.ListChatRooms(context.Background(), "grp", "ops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rooms) != 1 || rooms[0].ID != "grp:ops" || rooms[0].Name != "Ops" {
+		t.Fatalf("rooms=%+v", rooms)
+	}
+	if len(rooms[0].Members) != 2 || rooms[0].Members[1] != "p2" || !rooms[0].BotRelay {
+		t.Fatalf("room fields=%+v", rooms[0])
+	}
+	if rooms[0].CreatedAt != "2024-01-01T00:00:00Z" || rooms[0].UpdatedAt != "2024-01-02T00:00:00Z" {
+		t.Fatalf("room timestamps=%+v", rooms[0])
+	}
+	joined := strings.Join(paths, "\n")
+	if strings.Contains(joined, "/list-rooms") || strings.Contains(joined, "/api/rooms") {
+		t.Fatalf("primary route unexpectedly fell back:\n%s", joined)
+	}
+}
+
+func TestListRoomsFallsBackToPostListRooms(t *testing.T) {
+	var paths []string
+	var listPayload map[string]any
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		switch r.URL.Path {
+		case "/list-rooms":
+			if r.Method != "POST" {
+				t.Errorf("list-rooms method = %s", r.Method)
+			}
+			_ = json.NewDecoder(r.Body).Decode(&listPayload)
+			fmt.Fprint(w, `{"rooms":[{"id":"grp:keep","name":"Keep"},{"id":"task:1","name":"Drop"}]}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer ts.Close()
+	c := testClient(ts.URL)
+	defer c.close()
+
+	rooms, err := c.ListChatRooms(context.Background(), "grp", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rooms) != 1 || rooms[0].ID != "grp:keep" {
+		t.Fatalf("rooms=%+v", rooms)
+	}
+	if listPayload["kind"] != "grp" {
+		t.Fatalf("list-rooms payload=%v", listPayload)
+	}
+	if _, ok := listPayload["q"]; ok {
+		t.Fatalf("empty query should be omitted: %v", listPayload)
+	}
+	joined := strings.Join(paths, "\n")
+	if !strings.Contains(joined, "GET /rooms") || !strings.Contains(joined, "POST /list-rooms") {
+		t.Fatalf("missing primary/list fallback order:\n%s", joined)
+	}
+	if strings.Contains(joined, "/api/rooms") {
+		t.Fatalf("legacy route hit unexpectedly:\n%s", joined)
+	}
+	if strings.Index(joined, "GET /rooms") > strings.Index(joined, "POST /list-rooms") {
+		t.Fatalf("fallback order wrong:\n%s", joined)
+	}
+}
+
+func TestListRoomsLegacyAPIFallbackFiltersClientSide(t *testing.T) {
+	var paths []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.Method+" "+r.URL.Path)
+		switch r.URL.Path {
+		case "/rooms", "/list-rooms":
+			// Emulate an older hub: the modern routes do not exist and GET falls
+			// through to the plain-text terminal fallback.
+			if r.Method == "GET" {
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				fmt.Fprint(w, "claude-peers broker")
+				return
+			}
+			w.WriteHeader(404)
+		case "/api/rooms":
+			// Legacy hubs ignore kind/q and return every room.
+			fmt.Fprint(w, `{"rooms":[`+
+				`{"id":"grp:Ops-Room","name":"Ops"},`+
+				`{"id":"task:9","name":"Legacy ops"},`+
+				`{"id":"grp:unrelated","name":"Other"}]}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer ts.Close()
+	c := testClient(ts.URL)
+	defer c.close()
+
+	rooms, err := c.ListChatRooms(context.Background(), "grp", "ops")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rooms) != 1 || rooms[0].ID != "grp:Ops-Room" {
+		t.Fatalf("client-side filter failed: %+v", rooms)
+	}
+	joined := strings.Join(paths, "\n")
+	for _, want := range []string{"GET /rooms", "POST /list-rooms", "GET /api/rooms"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing route %q in:\n%s", want, joined)
+		}
+	}
+	if strings.Index(joined, "GET /rooms") > strings.Index(joined, "POST /list-rooms") ||
+		strings.Index(joined, "POST /list-rooms") > strings.Index(joined, "GET /api/rooms") {
+		t.Fatalf("legacy fallback order wrong:\n%s", joined)
+	}
+
+	all, err := c.ListChatRooms(context.Background(), "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 3 {
+		t.Fatalf("unfiltered rooms=%+v", all)
+	}
+}
+
+func TestCreateRoomPrimaryAndFallbacks(t *testing.T) {
+	t.Run("primary create-room direct shape", func(t *testing.T) {
+		var paths []string
+		var payload map[string]any
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			paths = append(paths, r.Method+" "+r.URL.Path)
+			switch r.URL.Path {
+			case "/create-room":
+				if r.Header.Get("Authorization") != "Bearer tok" {
+					t.Errorf("missing auth header")
+				}
+				_ = json.NewDecoder(r.Body).Decode(&payload)
+				fmt.Fprint(w, `{"id":"grp:new","name":"New","members":["p1"],"bot_relay":true,"created_at":"c","updated_at":"u"}`)
+			default:
+				w.WriteHeader(404)
+			}
+		}))
+		defer ts.Close()
+		c := testClient(ts.URL)
+		defer c.close()
+
+		room, err := c.CreateRoom(context.Background(), CreateRoomRequest{ID: "grp:new", Name: "New", Members: []string{"p1"}, BotRelay: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if room == nil || room.ID != "grp:new" || room.Name != "New" || !room.BotRelay || len(room.Members) != 1 {
+			t.Fatalf("room=%+v", room)
+		}
+		if payload["id"] != "grp:new" || payload["name"] != "New" || payload["bot_relay"] != true {
+			t.Fatalf("payload=%v", payload)
+		}
+		if strings.Contains(strings.Join(paths, "\n"), "/api/rooms") || strings.Contains(strings.Join(paths, "\n"), "POST /rooms") {
+			t.Fatalf("unexpected fallback:\n%s", strings.Join(paths, "\n"))
+		}
+	})
+
+	t.Run("fallback to rooms wrapper shape", func(t *testing.T) {
+		var paths []string
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			paths = append(paths, r.Method+" "+r.URL.Path)
+			switch r.URL.Path {
+			case "/rooms":
+				fmt.Fprint(w, `{"room":{"id":"grp:wrap","name":"Wrapped","members":[],"bot_relay":false}}`)
+			default:
+				w.WriteHeader(404)
+			}
+		}))
+		defer ts.Close()
+		c := testClient(ts.URL)
+		defer c.close()
+
+		room, err := c.CreateRoom(context.Background(), CreateRoomRequest{Name: "Wrapped"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if room == nil || room.ID != "grp:wrap" || room.Name != "Wrapped" {
+			t.Fatalf("room=%+v", room)
+		}
+		joined := strings.Join(paths, "\n")
+		if strings.Contains(joined, "/api/rooms") {
+			t.Fatalf("legacy fallback hit unexpectedly:\n%s", joined)
+		}
+	})
+
+	t.Run("legacy api fallback", func(t *testing.T) {
+		var paths []string
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			paths = append(paths, r.Method+" "+r.URL.Path)
+			switch r.URL.Path {
+			case "/api/rooms":
+				fmt.Fprint(w, `{"id":"task:3","name":"Legacy","members":["p9"],"bot_relay":false,"created_at":"c","updated_at":"u"}`)
+			default:
+				w.WriteHeader(404)
+			}
+		}))
+		defer ts.Close()
+		c := testClient(ts.URL)
+		defer c.close()
+
+		room, err := c.CreateRoom(context.Background(), CreateRoomRequest{Name: "Legacy", Members: []string{"p9"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if room == nil || room.ID != "task:3" || len(room.Members) != 1 || room.Members[0] != "p9" {
+			t.Fatalf("room=%+v", room)
+		}
+		joined := strings.Join(paths, "\n")
+		for _, want := range []string{"POST /create-room", "POST /rooms", "POST /api/rooms"} {
+			if !strings.Contains(joined, want) {
+				t.Fatalf("missing route %q in:\n%s", want, joined)
+			}
+		}
+		if strings.Index(joined, "POST /create-room") > strings.Index(joined, "POST /api/rooms") {
+			t.Fatalf("fallback order wrong:\n%s", joined)
+		}
+	})
+}

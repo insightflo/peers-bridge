@@ -237,6 +237,48 @@ def load_env_file(path: str | None) -> None:
             os.environ[k] = v
 
 
+def _filter_rooms(
+    rooms: list[dict[str, Any]] | None,
+    kind: str | None = None,
+    query: str | None = None,
+) -> list[dict[str, Any]]:
+    """Client-side room filter so legacy hubs (which ignore kind/q) behave the same.
+
+    ``kind`` accepts ``grp`` (room ids starting with ``grp:``), ``task`` (room
+    ids starting with ``task:``), or ``all``/empty for every room. ``query`` is a
+    case-insensitive substring match on the room id or name.
+    """
+    kind_norm = str(kind or "").strip().lower()
+    query_norm = str(query or "").strip().lower()
+    out: list[dict[str, Any]] = []
+    for room in rooms or []:
+        if not isinstance(room, dict):
+            continue
+        room_id = str(room.get("id") or "")
+        room_name = str(room.get("name") or "")
+        if kind_norm == "grp" and not room_id.startswith("grp:"):
+            continue
+        if kind_norm == "task" and not room_id.startswith("task:"):
+            continue
+        if query_norm and query_norm not in room_id.lower() and query_norm not in room_name.lower():
+            continue
+        out.append(room)
+    return out
+
+
+def _rooms_from_response(res: Any) -> list[dict[str, Any]]:
+    if isinstance(res, list):
+        return res
+    if isinstance(res, dict):
+        rooms = res.get("rooms")
+        if isinstance(rooms, list):
+            return rooms
+        value = res.get("value")
+        if isinstance(value, list):
+            return value
+    return []
+
+
 class PeersClient:
     def __init__(
         self,
@@ -774,6 +816,75 @@ class PeersClient:
             body["latest_update"] = latest_update
         return self.request_json("POST", "/create-task", body)
 
+    def list_rooms(self, kind: str | None = None, query: str | None = None) -> dict[str, Any]:
+        """List hub chat rooms, preferring the CF-Access-bypassing routes.
+
+        Order: ``POST /list-rooms`` -> ``GET /rooms`` -> ``GET /api/rooms``
+        (legacy hubs). The kind/query filter is always applied client-side so
+        results match on every hub version.
+        """
+        kind_val = str(kind or "").strip()
+        query_val = str(query or "").strip()
+        body: dict[str, Any] = {}
+        if kind_val:
+            body["kind"] = kind_val
+        if query_val:
+            body["q"] = query_val
+        params = urllib.parse.urlencode(
+            [(key, val) for key, val in (("kind", kind_val), ("q", query_val)) if val]
+        )
+        suffix = f"?{params}" if params else ""
+        attempts: tuple[tuple[str, str], ...] = (
+            ("POST", "/list-rooms"),
+            ("GET", f"/rooms{suffix}"),
+            ("GET", f"/api/rooms{suffix}"),
+        )
+        last_error: Exception | None = None
+        for method, path in attempts:
+            try:
+                res = self.request_json(method, path, body if method == "POST" else None)
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404:
+                    raise
+                last_error = exc
+                continue
+            except ValueError as exc:  # legacy plain-text/HTML fallback payload
+                last_error = exc
+                continue
+            return {"rooms": _filter_rooms(_rooms_from_response(res), kind=kind_val, query=query_val)}
+        if last_error is not None:
+            raise last_error
+        return {"rooms": []}
+
+    def create_room(
+        self,
+        name: str,
+        members: list[str] | None = None,
+        room_id: str = "",
+        bot_relay: bool = False,
+    ) -> dict[str, Any]:
+        """Create or upsert a chat room: /create-room -> /rooms -> /api/rooms."""
+        self.ensure_online()
+        body: dict[str, Any] = {
+            "name": name,
+            "members": list(members or []),
+            "bot_relay": bool(bot_relay),
+        }
+        room_id_val = str(room_id or "").strip()
+        if room_id_val:
+            body["id"] = room_id_val
+        last_error: Exception | None = None
+        for path in ("/create-room", "/rooms", "/api/rooms"):
+            try:
+                return self.request_json("POST", path, body)
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404:
+                    raise
+                last_error = exc
+        if last_error is not None:
+            raise last_error
+        raise RuntimeError("create_room failed")
+
     def update_task(
         self,
         task_id: int,
@@ -1121,6 +1232,19 @@ def build_parser() -> argparse.ArgumentParser:
     pt_upd.add_argument("--update", default=None, help="Latest progress note")
     pt_upd.add_argument("--title", default=None, help="Updated title")
     pt_upd.add_argument("--priority", default=None, choices=("low", "normal", "high"))
+
+    p_room = sub.add_parser("room", help="List or create chat rooms on the hub")
+    rsub = p_room.add_subparsers(dest="room_cmd", required=True)
+    pr_list = rsub.add_parser("list", help="List chat rooms (optionally filtered)")
+    pr_list.add_argument("--kind", default="all", choices=("grp", "task", "all"), help="Room kind filter")
+    pr_list.add_argument("--q", "--query", dest="q", default="", help="Case-insensitive substring filter on room id/name")
+
+    pr_new = rsub.add_parser("create", help="Create or upsert a chat room")
+    pr_new.add_argument("--name", required=True, help="Room display name")
+    pr_new.add_argument("--members", default="", help="Comma-separated member peer IDs")
+    pr_new.add_argument("--member", action="append", default=[], help="Member peer ID (repeatable)")
+    pr_new.add_argument("--id", default="", help="Optional room_id (e.g. grp:my-room)")
+    pr_new.add_argument("--bot-relay", action="store_true", help="Enable bot-to-bot relay for the room")
     return p
 
 
@@ -1288,6 +1412,24 @@ def main(argv: list[str] | None = None) -> int:
                 latest_update=args.update,
                 title=args.title,
                 priority=args.priority,
+            )
+            print(json.dumps(res, ensure_ascii=False))
+            return 0
+    if args.cmd == "room":
+        if args.room_cmd == "list":
+            res = client.list_rooms(kind=args.kind, query=args.q)
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+            return 0
+        if args.room_cmd == "create":
+            members = list(dict.fromkeys(
+                [m.strip() for m in (args.members or "").split(",") if m.strip()]
+                + [m.strip() for m in (args.member or []) if m.strip()]
+            ))
+            res = client.create_room(
+                name=args.name,
+                members=members,
+                room_id=args.id,
+                bot_relay=args.bot_relay,
             )
             print(json.dumps(res, ensure_ascii=False))
             return 0

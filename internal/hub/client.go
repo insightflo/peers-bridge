@@ -141,6 +141,26 @@ type Task struct {
 	LatestUpdate string   `json:"latest_update"`
 }
 
+// ChatRoom mirrors the hub's public chat-room shape (list and create).
+type ChatRoom struct {
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Members   []string `json:"members"`
+	BotRelay  bool     `json:"bot_relay"`
+	CreatedAt string   `json:"created_at"`
+	UpdatedAt string   `json:"updated_at"`
+}
+
+// CreateRoomRequest is the payload accepted by room create routes.
+type CreateRoomRequest struct {
+	ID       string   `json:"id,omitempty"`
+	Name     string   `json:"name"`
+	Members  []string `json:"members"`
+	BotRelay bool     `json:"bot_relay"`
+}
+
+var errRoomsLegacyResponse = errors.New("rooms route returned a legacy non-JSON response")
+
 type BundleFile struct {
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size"`
@@ -1391,6 +1411,183 @@ func (c *Client) UpdateTaskWithAssignees(ctx context.Context, id int64, fields m
 	var out map[string]any
 	err := c.JSON(ctx, "POST", "/update-task", body, &out)
 	return out, err
+}
+
+// RoomsKindMatches reports whether a room ID belongs to the requested kind
+// ("grp", "task", or "all"). Unknown kinds are treated as "all".
+func RoomsKindMatches(id, kind string) bool {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "grp":
+		return strings.HasPrefix(id, "grp:")
+	case "task":
+		return strings.HasPrefix(id, "task:")
+	}
+	return true
+}
+
+// filterRooms applies the idempotent client-side kind/query filter so legacy
+// hubs (which ignore kind/q) behave exactly like upgraded hubs.
+func filterRooms(rooms []ChatRoom, kind, query string) []ChatRoom {
+	q := strings.ToLower(strings.TrimSpace(query))
+	out := make([]ChatRoom, 0, len(rooms))
+	for _, room := range rooms {
+		if !RoomsKindMatches(room.ID, kind) {
+			continue
+		}
+		if q != "" && !strings.Contains(strings.ToLower(room.ID), q) && !strings.Contains(strings.ToLower(room.Name), q) {
+			continue
+		}
+		out = append(out, room)
+	}
+	return out
+}
+
+func decodeRooms(b []byte) ([]ChatRoom, error) {
+	trimmed := bytes.TrimSpace(b)
+	if len(trimmed) == 0 {
+		return nil, nil
+	}
+	if trimmed[0] == '[' {
+		var arr []ChatRoom
+		if err := json.Unmarshal(trimmed, &arr); err != nil {
+			return nil, err
+		}
+		return arr, nil
+	}
+	var wrapper struct {
+		Rooms []ChatRoom `json:"rooms"`
+		Value []ChatRoom `json:"value"`
+	}
+	if err := json.Unmarshal(trimmed, &wrapper); err != nil {
+		return nil, err
+	}
+	if wrapper.Rooms != nil {
+		return wrapper.Rooms, nil
+	}
+	return wrapper.Value, nil
+}
+
+func (c *Client) fetchRooms(ctx context.Context, method, path string, body any) ([]ChatRoom, error) {
+	headers := c.headers(body != nil)
+	b, err := c.do(ctx, method, path, body, headers)
+	if err != nil {
+		return nil, err
+	}
+	if bytes.Equal(bytes.TrimSpace(b), []byte("claude-peers broker")) {
+		return nil, errRoomsLegacyResponse
+	}
+	rooms, derr := decodeRooms(b)
+	if derr != nil {
+		return nil, fmt.Errorf("%w: %v", errRoomsLegacyResponse, derr)
+	}
+	return rooms, nil
+}
+
+// roomsFallbackAllowed reports whether a failed rooms request warrants trying
+// the next (older) route: a missing route (404) or a legacy non-JSON response
+// such as the broker's plain-text/HTML terminal fallback.
+func roomsFallbackAllowed(err error) bool {
+	if err == nil {
+		return false
+	}
+	return IsHTTPStatus(err, 404) || errors.Is(err, errRoomsLegacyResponse)
+}
+
+// ListChatRooms lists chat rooms with optional kind/query filtering, preferring
+// the CF-Access-compatible GET /rooms route, then POST /list-rooms, then the
+// legacy GET /api/rooms. The client-side kind/query filter is always applied so
+// legacy hubs that ignore kind/q behave identically.
+//
+// It is named ListChatRooms (not ListRooms) because client_tasks.go already
+// exposes the older unfiltered ListRooms(ctx) returning []ChatRoomSummary from
+// GET /api/rooms only; that legacy helper is left untouched so existing callers
+// and CLI behavior stay stable.
+func (c *Client) ListChatRooms(ctx context.Context, kind, query string) ([]ChatRoom, error) {
+	kind = strings.TrimSpace(kind)
+	query = strings.TrimSpace(query)
+	params := url.Values{}
+	if kind != "" {
+		params.Set("kind", kind)
+	}
+	if query != "" {
+		params.Set("q", query)
+	}
+	qs := params.Encode()
+	getPath := "/rooms"
+	legacyPath := "/api/rooms"
+	if qs != "" {
+		getPath += "?" + qs
+		legacyPath += "?" + qs
+	}
+	listBody := map[string]any{}
+	if kind != "" {
+		listBody["kind"] = kind
+	}
+	if query != "" {
+		listBody["q"] = query
+	}
+
+	rooms, err := c.fetchRooms(ctx, "GET", getPath, nil)
+	if roomsFallbackAllowed(err) {
+		rooms, err = c.fetchRooms(ctx, "POST", "/list-rooms", listBody)
+	}
+	if roomsFallbackAllowed(err) {
+		rooms, err = c.fetchRooms(ctx, "GET", legacyPath, nil)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return filterRooms(rooms, kind, query), nil
+}
+
+func decodeRoom(b []byte) (*ChatRoom, error) {
+	trimmed := bytes.TrimSpace(b)
+	if len(trimmed) == 0 {
+		return nil, errors.New("empty room response")
+	}
+	var wrapper struct {
+		Room *ChatRoom `json:"room"`
+	}
+	if err := json.Unmarshal(trimmed, &wrapper); err == nil && wrapper.Room != nil {
+		return wrapper.Room, nil
+	}
+	var direct ChatRoom
+	if err := json.Unmarshal(trimmed, &direct); err != nil {
+		return nil, err
+	}
+	return &direct, nil
+}
+
+// CreateRoom creates or upserts a chat room, preferring POST /create-room, then
+// POST /rooms, then the legacy POST /api/rooms. Both the {room: ...} wrapper and
+// the direct top-level room JSON shapes are accepted.
+func (c *Client) CreateRoom(ctx context.Context, req CreateRoomRequest) (*ChatRoom, error) {
+	body := map[string]any{
+		"name":      strings.TrimSpace(req.Name),
+		"members":   append([]string{}, req.Members...),
+		"bot_relay": req.BotRelay,
+	}
+	if id := strings.TrimSpace(req.ID); id != "" {
+		body["id"] = id
+	}
+	paths := []string{"/create-room", "/rooms", "/api/rooms"}
+	var lastErr error
+	for _, path := range paths {
+		b, err := c.do(ctx, "POST", path, body, c.headers(true))
+		if err != nil {
+			if !IsHTTPStatus(err, 404) {
+				return nil, err
+			}
+			lastErr = err
+			continue
+		}
+		room, derr := decodeRoom(b)
+		if derr != nil {
+			return nil, derr
+		}
+		return room, nil
+	}
+	return nil, lastErr
 }
 
 func (c *Client) StreamEvents(ctx context.Context, peerID string, onEvent func(Event)) error {
