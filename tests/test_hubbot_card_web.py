@@ -26,13 +26,28 @@ DASHBOARD_PATH = ROOT / "dashboard.html"
 
 CARD_START = "// --- HubBot report card parser & renderer (start) ---"
 CARD_END = "// --- HubBot report card parser & renderer (end) ---"
+CQT_START = "// --- Chat quick tools popover (bell) + header online badge (start) ---"
+CQT_END = "// --- Chat quick tools popover (bell) + header online badge (end) ---"
 CSS_MARKER = "/* --- Chat document cards:"
+CQT_CSS_MARKER = "/* --- Chat quick tools: bell popover (needs-you + 4x2 grid)"
 KUB_MARKER = "/* --- Global Kubai Duotone Icons & Unified Menus/Tabs --- */"
 R6_10_MARKER = "/* --- R6-10 UX Polish:"
 R6_MARKER = "/* --- Onboarding R6 (#155-#164):"
 BETTER_UI_MARKER = "/* better-ui concentric radius & smooth surfaces */"
 
 FORBIDDEN_DOM_WRITERS = ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function")
+
+QUICK_TOOL_LABELS = (
+    "앱·모듈",
+    "설정·제어",
+    "검색",
+    "담당자",
+    "음성 통화",
+    "소리·스피커",
+    "새로고침",
+    "더보기",
+)
+EMOJI_RE = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F]")
 
 SCREENSHOT_SAMPLE = """📊 업무 배분 점검 결과
 
@@ -141,6 +156,22 @@ def _extract_card_block(html: str) -> str:
     return html[start:end]
 
 
+def _extract_cqt_block(html: str) -> str:
+    start = html.index(CQT_START)
+    end = html.index(CQT_END, start) + len(CQT_END)
+    return html[start:end]
+
+
+def _extract_element_html(html: str, opening: str, closing: str) -> str:
+    start = html.index(opening)
+    end = html.index(closing, start) + len(closing)
+    return html[start:end]
+
+
+def _text_of(node: dict) -> str:
+    return (node.get("text") or "") + "".join(_text_of(child) for child in node.get("children") or [])
+
+
 def _extract_choices_helper(html: str) -> str:
     start = html.index("function extractMessageChoices(rawText) {")
     end = html.index("\n" + CARD_START, start)
@@ -179,6 +210,18 @@ def _renderer_program(html: str, body: str) -> str:
         + _extract_choices_helper(html)
         + "\n"
         + _extract_card_block(html)
+        + "\n"
+        + body
+    )
+
+
+def _cqt_program(html: str, body: str) -> str:
+    return (
+        "const text = value => value == null ? '' : String(value);\n"
+        "const t = (ko, en) => ko;\n"
+        + MOCK_DOM_JS
+        + "\n"
+        + _extract_cqt_block(html)
         + "\n"
         + body
     )
@@ -424,8 +467,18 @@ class HubBotCardRendererNodeTests(unittest.TestCase):
         self.assertEqual(find(rows[0], "hrc-task-meta")["text"], "지수")
         pill = find(rows[0], "hrc-status-pill")
         self.assertIn("is-info", classes(pill))
-        self.assertEqual(pill["text"], "진행 중")
+        self.assertEqual(_text_of(pill), "진행 중")
         self.assertIn("is-review", classes(find(rows[1], "hrc-status-pill")))
+
+        # Status pills lead with a text-free colored dot (dot first, label second).
+        dot = find(pill, "hrc-status-dot")
+        self.assertIsNotNone(dot)
+        self.assertEqual(dot["tagName"], "span")
+        self.assertEqual(dot["attributes"].get("aria-hidden"), "true")
+        self.assertEqual(_text_of(dot), "")
+        self.assertEqual(dot["children"], [])
+        self.assertIs(pill["children"][0], dot)
+        self.assertEqual(find(pill, "hrc-status-lbl")["text"], "진행 중")
 
         callout = find(tree, "hrc-callout")
         self.assertIn("is-warn", classes(callout))
@@ -467,6 +520,306 @@ class HubBotCardRendererNodeTests(unittest.TestCase):
         self.assertIn("<script>bad</script>", result["html"])
         # A text node is the only carrier: nothing was parsed into child elements.
         self.assertEqual([child["tagName"] for child in result["tree"]["children"][0]["children"]], [])
+
+
+class HubBotCardMetricChipTests(unittest.TestCase):
+    """Optional `metrics?: string[]` on HubBotCardSpec -> compact `.hrc-metric-chip` pills."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.html = DASHBOARD_PATH.read_text(encoding="utf-8")
+
+    def test_parser_normalizes_and_caps_metric_strings(self) -> None:
+        card = {
+            "title": "업무 배분 점검 결과",
+            "metrics": ["시스템 부하 78%", "", "  토큰 사용량 64%  ", 42, "a", "b", "c"],
+            "items": [{"id": 6, "title": "대시보드 카드", "badge": "진행 중", "tone": "info"}],
+        }
+        fence = "```hubbot-card\n" + json.dumps(card, ensure_ascii=False) + "\n```"
+        body = (
+            "const spec = parseHubBotReportCard(" + json.dumps(fence, ensure_ascii=False) + ");\n"
+            "console.log(JSON.stringify({ metrics: spec.metrics, empty: parseHubBotReportCard('{ x: 1 }') }));"
+        )
+        result = _run_node_json(_parser_program(self.html, body))
+        self.assertEqual(result["metrics"], ["시스템 부하 78%", "토큰 사용량 64%", "42", "a"])
+        self.assertIsNone(result["empty"])
+
+    def test_metrics_render_as_subtle_chips_beside_the_subtitle(self) -> None:
+        spec = {
+            "title": "업무 배분 점검 결과",
+            "subtitle": "총 2건",
+            "metrics": ["시스템 부하 78%", "토큰 사용량 64%"],
+            "items": [{"id": "6", "title": "대시보드 카드", "badge": "진행 중", "tone": "info"}],
+        }
+        body = (
+            "const card = renderHubBotReportCard(" + json.dumps(spec, ensure_ascii=False) + ", {});\n"
+            "console.log(JSON.stringify({ tree: inspect(card) }));"
+        )
+        tree = _run_node_json(_renderer_program(self.html, body))["tree"]
+
+        def classes(node):
+            raw = (node["className"] or "") + " " + (node["attributes"].get("class") or "")
+            return [token for token in raw.split() if token]
+
+        def find(node, cls):
+            if cls in classes(node):
+                return node
+            for child in node["children"]:
+                hit = find(child, cls)
+                if hit:
+                    return hit
+            return None
+
+        def collect(node, cls, out):
+            if cls in classes(node):
+                out.append(node)
+            for child in node["children"]:
+                collect(child, cls, out)
+            return out
+
+        meta_row = find(tree, "hrc-meta-row")
+        self.assertIsNotNone(meta_row)
+        self.assertEqual(_text_of(find(meta_row, "hrc-subtitle")), "총 2건")
+        chips = collect(meta_row, "hrc-metric-chip", [])
+        self.assertEqual([_text_of(chip) for chip in chips], ["시스템 부하 78%", "토큰 사용량 64%"])
+        self.assertEqual([chip["tagName"] for chip in chips], ["span", "span"])
+        # Chips only arrive when the spec carries metrics.
+        plain = _run_node_json(
+            _renderer_program(self.html, "const card = renderHubBotReportCard({ title: 'T', subtitle: 'S' }, {}); console.log(JSON.stringify({ tree: inspect(card) }));")
+        )["tree"]
+        self.assertIsNone(find(plain, "hrc-metric-chip"))
+
+
+class ChatQuickToolsStaticTests(unittest.TestCase):
+    """Bell toggle + `알림 및 빠른 도구` popover shell + online header dot."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.html = DASHBOARD_PATH.read_text(encoding="utf-8")
+        cls.css = _extract_style_css(cls.html)
+        cls.cqt_block = _extract_cqt_block(cls.html)
+        cls.bell_html = _extract_element_html(cls.html, '<button type="button" id="chatQuickToolsBellBtn"', "</button>")
+
+    def test_bell_toggle_is_a_clean_ktm_ico_svg_button(self) -> None:
+        self.assertIn('id="chatQuickToolsBellBtn"', self.bell_html)
+        self.assertIn('class="cqt-bell-btn ktm-icon-tab"', self.bell_html)
+        self.assertIn('aria-label="알림 및 빠른 도구"', self.bell_html)
+        self.assertIn('aria-controls="chatQuickToolsPopover"', self.bell_html)
+        self.assertIn('aria-expanded="false"', self.bell_html)
+        self.assertIn('class="ktm-ico"', self.bell_html)
+        self.assertIn('viewBox="0 0 24 24"', self.bell_html)
+        self.assertIn('stroke="currentColor"', self.bell_html)
+        self.assertIn('stroke-width="1.75"', self.bell_html)
+        self.assertIn('stroke-linecap="round"', self.bell_html)
+        self.assertIn('stroke-linejoin="round"', self.bell_html)
+        self.assertNotRegex(self.bell_html, r'\b(?:fill|stroke)\s*=\s*"#[0-9a-fA-F]+"')
+        self.assertIsNone(EMOJI_RE.search(self.bell_html), "the bell toggle must stay emoji-free")
+        # Text-free unread badge dot.
+        self.assertIn('<span class="cqt-bell-dot" aria-hidden="true"></span>', self.bell_html)
+
+    def test_popover_shell_is_an_empty_dialog_after_the_header(self) -> None:
+        self.assertIn('id="chatQuickToolsPopover"', self.html)
+        shell = re.search(r'<div id="chatQuickToolsPopover"[^>]*></div>', self.html)
+        self.assertIsNotNone(shell, "the popover shell must stay an empty DOM container (zero innerHTML)")
+        tag = shell.group(0)
+        self.assertIn('role="dialog"', tag)
+        self.assertIn('aria-label="알림 및 빠른 도구"', tag)
+        self.assertIn("hidden", tag)
+        self.assertLess(self.html.index("</header>"), self.html.index('id="chatQuickToolsPopover"'))
+
+    def test_online_header_dot_and_settings_affordances(self) -> None:
+        self.assertIn('id="ktmHeadOnlineBadge"', self.html)
+        self.assertIn('<span class="ktm-head-online-dot" aria-hidden="true"></span>', self.html)
+        self.assertIn('<span class="ktm-head-online-lbl">Online</span>', self.html)
+        for label in QUICK_TOOL_LABELS:
+            with self.subTest(label=label):
+                self.assertIn(label, self.cqt_block)
+        self.assertIn("빠른 도구", self.cqt_block)
+        self.assertIn("알림 및 빠른 도구", self.html)
+        self.assertIn("알림 및 도구 설정", self.cqt_block)
+        self.assertIn("승인·멈춤 작업이 기다리고 있습니다.", self.cqt_block)
+        self.assertIn("규칙·미션", self.cqt_block)
+        self.assertIn("지금 점검", self.cqt_block)
+
+    def test_quick_tools_are_wired_to_existing_dashboard_actions(self) -> None:
+        for token in (
+            "openHubBotSettingsDialog($(CQT_BELL_ID), tabId)",
+            "cqtOpenHubBotTab('hubbotTabOps')",
+            "cqtOpenHubBotTab('hubbotTabSub')",
+            "cqtOpenHubBotTab('hubbotTabMemories')",
+            "openKtmRoomSearch",
+            "setTab('peers')",
+            "ktmCallBtn",
+            "ktmAutoReadBtn",
+            "void refresh()",
+            "moreToolsBtn",
+            "void scanHubBotWatchdog()",
+            "wireChatQuickToolsBell();",
+            "pop.replaceChildren(buildChatQuickToolsPopover(cqtNeedsCount()))",
+            "bell.setAttribute('aria-expanded', 'true')",
+            "bell.setAttribute('aria-expanded', 'false')",
+            "event.key !== 'Escape'",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, self.cqt_block + self.html[self.html.index(CQT_END) :])
+
+    def test_zero_html_writers_and_zero_inline_handlers(self) -> None:
+        for forbidden in FORBIDDEN_DOM_WRITERS:
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, self.html)
+                self.assertNotIn(forbidden, self.cqt_block)
+        self.assertNotIn("insertAdjacentHTML", self.cqt_block)
+        self.assertNotIn("onclick=", self.cqt_block)
+        self.assertIn("document.createElementNS(", self.cqt_block)
+        self.assertIn("createCqtIcon(def.icon, 'cqt-tool-ico')", self.cqt_block)
+        self.assertIn("el('button', 'cqt-tool')", self.cqt_block)
+        self.assertIn("textContent", _extract_card_block(self.html))
+
+    def test_quick_tools_css_precedes_r6_and_kubai_markers(self) -> None:
+        self.assertEqual(self.css.count(CQT_CSS_MARKER), 1, "the quick-tools layer must be declared exactly once")
+        start = self.css.index(CQT_CSS_MARKER)
+        self.assertLess(self.css.index(CSS_MARKER), start, "the quick-tools layer rides with the chat document cards")
+        self.assertLess(start, self.css.index(BETTER_UI_MARKER), "quick-tools CSS must precede the better-ui layer")
+        self.assertLess(start, self.css.index(R6_10_MARKER), "quick-tools CSS must precede the R6-10 marker")
+        self.assertLess(start, self.css.index(R6_MARKER), "quick-tools CSS must precede the Onboarding R6 marker")
+        self.assertLess(start, self.css.index(KUB_MARKER), "quick-tools CSS must precede the Global Kubai marker")
+
+    def test_quick_tools_css_surface_grid_and_status_dot_tones(self) -> None:
+        start = self.css.index(CQT_CSS_MARKER)
+        block = self.css[start : self.css.index("/* --- R1 UX Polish:", start)]
+        for fragment in (
+            ".ktm-head .ktm-head-acts .cqt-bell-dot{",
+            ".ktm-head .ktm-head-acts .cqt-bell-dot[hidden]{display:none!important}",
+            ".cqt-popover{position:absolute",
+            ".cqt-popover[hidden]{display:none!important}",
+            ".cqt-needs{",
+            "border-left:3px solid var(--amber)",
+            "background:var(--hrc-amber-bg)",
+            ".cqt-needs-link{",
+            ".cqt-grid{display:grid;grid-template-columns:repeat(4,1fr)",
+            ".cqt-tool{",
+            ".cqt-tool-ico{",
+            ".cqt-foot{",
+            ".ktm-head-online-dot{",
+            ".hrc-meta-row{",
+            ".hrc-metric-chip{",
+            ".hrc-status-dot{",
+            ".hrc-status-pill.is-info .hrc-status-dot{background:#0284C7}",
+            ".hrc-status-pill.is-review .hrc-status-dot{background:#D97706}",
+            ".hrc-status-pill.is-neutral .hrc-status-dot{background:#64748B}",
+            ".hrc-status-pill.is-success .hrc-status-dot{background:#059669}",
+            ".hrc-status-pill.is-danger .hrc-status-dot{background:#DC2626}",
+            "font-variant-numeric:tabular-nums",
+            "overscroll-behavior:contain",
+        ):
+            with self.subTest(fragment=fragment):
+                self.assertIn(fragment, block)
+        self.assertNotIn("transition: all", block)
+        self.assertNotIn("transition:all", block)
+        # Header/popover hover affordances stay behind @media (hover: hover).
+        self.assertRegex(block, r"@media \(hover: hover\)\{[^}]*\.cqt-tool:hover")
+
+
+class ChatQuickToolsRendererNodeTests(unittest.TestCase):
+    """`buildChatQuickToolsPopover()` is pure DOM: zero innerHTML, 4x2 grid, 8 wired tools."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.html = DASHBOARD_PATH.read_text(encoding="utf-8")
+
+    NODE_HELPERS = r"""
+const textOf = node => (node._text || '') + node.children.map(textOf).join('');
+const rect = node => ({
+  name: node.attributes['aria-label'] || null,
+  ns: node.namespaceURI,
+  viewBox: node.attributes.viewBox || null,
+  fill: node.attributes.fill || null,
+  stroke: node.attributes.stroke || null,
+  strokeWidth: node.attributes['stroke-width'] || null,
+  linecap: node.attributes['stroke-linecap'] || null,
+  linejoin: node.attributes['stroke-linejoin'] || null,
+  ariaHidden: node.attributes['aria-hidden'] || null,
+  paths: node.children.length,
+});
+"""
+
+    def _build(self, needs: int) -> dict:
+        body = (
+            self.NODE_HELPERS
+            + "const body = buildChatQuickToolsPopover(" + str(needs) + ");\n"
+            + r"""
+const tools = collectByClass(body, 'cqt-tool', []);
+const grid = findByClass(body, 'cqt-grid');
+const out = {
+  tree: inspect(body),
+  needsTitle: textOf(findByClass(body, 'cqt-needs-title-lbl')),
+  needsSub: textOf(findByClass(body, 'cqt-needs-sub')),
+  needsLinks: collectByClass(body, 'cqt-needs-link', []).map(textOf),
+  sectionTitle: textOf(findByClass(body, 'cqt-sec-title')),
+  toolCount: tools.length,
+  gridColumns: grid ? grid.children.length : -1,
+  toolIds: tools.map(tool => tool.dataset.cqtTool),
+  toolLabels: tools.map(tool => textOf(findByClass(tool, 'cqt-tool-lbl'))),
+  toolAria: tools.map(tool => tool.attributes['aria-label']),
+  icons: tools.map(tool => rect(findByClass(tool, 'cqt-tool-ico'))),
+  needsIcon: rect(findByClass(body, 'cqt-needs-ico')),
+  footLabel: textOf(findByClass(body, 'cqt-foot-lbl')),
+  footChevron: textOf(findByClass(body, 'cqt-foot-chev')),
+  footAction: findByClass(body, 'cqt-foot').dataset.cqtAction,
+};
+console.log(JSON.stringify(out));
+"""
+        )
+        return _run_node_json(_cqt_program(self.html, body))
+
+    def test_four_by_two_grid_carries_all_eight_labelled_tools(self) -> None:
+        result = self._build(3)
+        self.assertEqual(result["sectionTitle"], "빠른 도구")
+        self.assertEqual(result["toolCount"], 8)
+        self.assertEqual(result["gridColumns"], 8)
+        self.assertEqual(tuple(result["toolLabels"]), QUICK_TOOL_LABELS)
+        self.assertEqual(
+            result["toolIds"],
+            ["apps", "control", "search", "people", "call", "speaker", "refresh", "more"],
+        )
+        self.assertEqual(tuple(result["toolAria"]), QUICK_TOOL_LABELS)
+        for icon in result["icons"]:
+            with self.subTest(icon=icon["name"]):
+                self.assertEqual(icon["ns"], "http://www.w3.org/2000/svg")
+                self.assertEqual(icon["viewBox"], "0 0 24 24")
+                self.assertEqual(icon["fill"], "none")
+                self.assertEqual(icon["stroke"], "currentColor")
+                self.assertEqual(icon["strokeWidth"], "1.75")
+                self.assertEqual(icon["linecap"], "round")
+                self.assertEqual(icon["linejoin"], "round")
+                self.assertEqual(icon["ariaHidden"], "true")
+                self.assertGreaterEqual(icon["paths"], 1)
+
+    def test_needs_you_box_and_settings_footer(self) -> None:
+        result = self._build(3)
+        self.assertEqual(result["needsTitle"], "확인 필요 3건")
+        self.assertEqual(result["needsSub"], "승인·멈춤 작업이 기다리고 있습니다.")
+        self.assertEqual(result["needsLinks"], ["지금 점검", "규칙·미션"])
+        self.assertEqual(result["needsIcon"]["ns"], "http://www.w3.org/2000/svg")
+        self.assertEqual(result["needsIcon"]["strokeWidth"], "1.75")
+        self.assertEqual(result["footLabel"], "알림 및 도구 설정")
+        self.assertEqual(result["footChevron"], ">")
+        self.assertEqual(result["footAction"], "settings")
+        self.assertEqual(self._build(0)["needsTitle"], "확인 필요 0건")
+
+    def test_popover_build_has_zero_html_writers_and_no_emoji(self) -> None:
+        tree = self._build(2)["tree"]
+
+        def walk(node) -> list[str]:
+            texts = [node.get("text") or ""]
+            for child in node.get("children") or []:
+                texts.extend(walk(child))
+            return texts
+
+        self.assertIsNone(EMOJI_RE.search("".join(walk(tree))), "quick-tools labels must stay emoji-free")
+        for forbidden in FORBIDDEN_DOM_WRITERS:
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, _extract_cqt_block(self.html))
 
 
 if __name__ == "__main__":
