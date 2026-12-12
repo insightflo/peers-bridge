@@ -197,17 +197,34 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
   late final TextEditingController _systemPromptCtrl;
   late final TextEditingController _codeCtrl;
   late final TextEditingController _stallThresholdCtrl;
+  late final TextEditingController _decisionModelCtrl;
+  late final TextEditingController _decisionBaseUrlCtrl;
+  late final TextEditingController _decisionApiKeyCtrl;
 
   String _apiProvider = 'openai';
   bool _confirmBeforeAction = true;
   bool _autoWelcome = true;
   bool _proactiveWatchdog = true;
 
+  /// 3-stage decision model mode: `off` | `shadow` | `on`.
+  String _decisionMode = 'off';
+  String _decisionProvider = 'none';
+  double _decisionConfidenceThreshold = 0.70;
+  List<HubBotDecisionProviderInfo> _decisionProviders =
+      kFallbackHubBotDecisionProviders;
+  HubBotDecisionStats _decisionStats = const HubBotDecisionStats.empty();
+  HubBotLocalDecisionStatus _localStatus =
+      const HubBotLocalDecisionStatus.unavailable();
+
   bool _saving = false;
   bool _testing = false;
   bool _resetting = false;
   bool _startingAuth = false;
   bool _polling = false;
+  bool _testingDecision = false;
+  bool _loadingLocal = false;
+  bool _installingLocal = false;
+  String _installingModelId = '';
 
   /// Set when the user types into any text field so background config
   /// refreshes never overwrite their in-progress input.
@@ -240,10 +257,14 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
     _systemPromptCtrl = TextEditingController();
     _codeCtrl = TextEditingController();
     _stallThresholdCtrl = TextEditingController();
+    _decisionModelCtrl = TextEditingController();
+    _decisionBaseUrlCtrl = TextEditingController();
+    _decisionApiKeyCtrl = TextEditingController();
     _applyConfig(_controller.hubBotConfig);
     _flow = _controller.hubBotAuthFlow;
     unawaited(_refreshConfig());
     unawaited(_loadSkills());
+    if (_decisionProvider == 'local-ollama') unawaited(_loadLocalStatus());
   }
 
   @override
@@ -259,6 +280,9 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
     _systemPromptCtrl.dispose();
     _codeCtrl.dispose();
     _stallThresholdCtrl.dispose();
+    _decisionModelCtrl.dispose();
+    _decisionBaseUrlCtrl.dispose();
+    _decisionApiKeyCtrl.dispose();
     super.dispose();
   }
 
@@ -342,12 +366,230 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
     }
   }
 
+  /// Decision-provider catalog for the current render pass (never empty).
+  List<HubBotDecisionProviderInfo> get _decisionProviderOptions {
+    final out = <String, HubBotDecisionProviderInfo>{};
+    for (final spec in _decisionProviders) {
+      final id = spec.id.trim();
+      if (id.isEmpty || id == 'none') continue;
+      out[id] = spec;
+    }
+    if (out.isEmpty) {
+      for (final spec in kFallbackHubBotDecisionProviders) {
+        out[spec.id] = spec;
+      }
+    }
+    return List<HubBotDecisionProviderInfo>.unmodifiable(out.values);
+  }
+
+  /// Keeps the decision provider inside the exactly-rendered dropdown items so
+  /// [DropdownButtonFormField] never asserts on a missing value.
+  String _safeDecisionProvider(List<HubBotDecisionProviderInfo> options) {
+    if (options.isEmpty) return 'jev-openrouter';
+    if (options.any((spec) => spec.id == _decisionProvider)) {
+      return _decisionProvider;
+    }
+    return options.first.id;
+  }
+
+  HubBotDecisionProviderInfo _decisionProviderSpec(String id) {
+    for (final spec in _decisionProviderOptions) {
+      if (spec.id == id) return spec;
+    }
+    return HubBotDecisionProviderInfo(id: id);
+  }
+
+  /// Provider id persisted on save: `none` while the mode is off, otherwise the
+  /// currently rendered dropdown value.
+  String _effectiveDecisionProvider() {
+    if (_decisionMode == 'off') return _decisionProvider;
+    return _safeDecisionProvider(_decisionProviderOptions);
+  }
+
+  void _onDecisionProviderChanged(String value) {
+    if (!_decisionProviderOptions.any((spec) => spec.id == value)) return;
+    final spec = _decisionProviderSpec(value);
+    setState(() {
+      _decisionProvider = value;
+      _decisionModelCtrl.text = spec.defaultModel;
+      _decisionBaseUrlCtrl.text = spec.defaultBaseUrl;
+    });
+    if (value == 'local-ollama') unawaited(_loadLocalStatus());
+  }
+
+  /// Probes local Ollama availability; older hubs fail closed to `unavailable`.
+  Future<void> _loadLocalStatus() async {
+    if (_loadingLocal) return;
+    setState(() => _loadingLocal = true);
+    try {
+      final status = await _controller.fetchHubBotLocalDecisionStatus();
+      if (!mounted) return;
+      setState(() => _localStatus = status);
+    } catch (_) {
+      if (!mounted) return;
+      setState(
+        () => _localStatus = const HubBotLocalDecisionStatus.unavailable(),
+      );
+    } finally {
+      if (mounted) setState(() => _loadingLocal = false);
+    }
+  }
+
+  Map<String, dynamic> _buildDecisionTestOverride() {
+    final override = <String, dynamic>{
+      'decision_provider': _effectiveDecisionProvider(),
+      'decision_confidence_threshold': _decisionConfidenceThreshold,
+    };
+    final model = _decisionModelCtrl.text.trim();
+    if (model.isNotEmpty) override['decision_model'] = model;
+    final baseUrl = _decisionBaseUrlCtrl.text.trim();
+    if (baseUrl.isNotEmpty) override['decision_base_url'] = baseUrl;
+    final key = _decisionApiKeyCtrl.text.trim();
+    if (key.isNotEmpty) override['decision_api_key'] = key;
+    return override;
+  }
+
+  Future<void> _testDecision() async {
+    final s = AppStrings.of(context, _controller);
+    setState(() {
+      _testingDecision = true;
+      _feedback = null;
+    });
+    try {
+      final result = await _controller.testHubBotDecision(
+        override: _buildDecisionTestOverride(),
+      );
+      if (!mounted) return;
+      final parts = <String>[
+        if (result.provider.trim().isNotEmpty) result.provider.trim(),
+        if (result.intent.trim().isNotEmpty) result.intent.trim(),
+        if (result.verdict.trim().isNotEmpty) result.verdict.trim(),
+        if (result.latencyMs > 0) '${result.latencyMs}ms',
+      ];
+      final detail = parts.isEmpty ? '' : ' · ${parts.join(' · ')}';
+      _setFeedback(
+        result.ok
+            ? '${result.message.trim().isEmpty ? s.t('디시전 테스트 성공', 'Decision test passed') : result.message}$detail'
+            : (result.message.trim().isEmpty
+                  ? s.t('디시전 테스트에 실패했습니다.', 'Decision test failed.')
+                  : result.message),
+        isError: !result.ok,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _setFeedback(e.toString(), isError: true);
+    } finally {
+      if (mounted) setState(() => _testingDecision = false);
+    }
+  }
+
+  /// Mandatory explicit approval gate before any local Ollama model install.
+  Future<void> _confirmInstallLocalModel(HubBotLocalDecisionModel model) async {
+    if (!mounted) return;
+    final s = AppStrings.of(context, _controller);
+    final size = model.sizeHint.trim().isEmpty
+        ? s.t('약 1.4GB', 'about 1.4GB')
+        : model.sizeHint.trim();
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: const ValueKey('hubbot-decision-install-confirm-dialog'),
+        title: Text(s.t('로컬 모델 설치', 'Install local model')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${model.displayLabel} (${model.id})',
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              s.t('다운로드 용량: $size', 'Download size: $size'),
+              style: const TextStyle(fontSize: 12.5),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              s.t(
+                '허브 서버에 이 모델을 내려받아 설치합니다. 계속할까요?',
+                'This model will be downloaded and installed on the hub server. Continue?',
+              ),
+              style: const TextStyle(fontSize: 12, height: 1.35),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('hubbot-decision-install-cancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(s.t('취소', 'Cancel')),
+          ),
+          FilledButton(
+            key: const ValueKey('hubbot-decision-install-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(s.t('설치', 'Install')),
+          ),
+        ],
+      ),
+    );
+    if (approved != true) return;
+    await _installLocalModel(model);
+  }
+
+  Future<void> _installLocalModel(HubBotLocalDecisionModel model) async {
+    final s = AppStrings.of(context, _controller);
+    setState(() {
+      _installingLocal = true;
+      _installingModelId = model.id;
+    });
+    try {
+      final status = await _controller.installHubBotLocalDecisionModel(
+        model.id,
+        confirmed: true,
+      );
+      if (!mounted) return;
+      setState(() => _localStatus = status);
+      final message = status.activeInstallMessage.trim();
+      _setFeedback(
+        message.isNotEmpty
+            ? message
+            : s.t('${model.id} 설치를 시작했습니다.', 'Started installing ${model.id}.'),
+        isError:
+            status.activeInstallStatus.trim().toLowerCase() == 'error',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _setFeedback(e.toString(), isError: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _installingLocal = false;
+          _installingModelId = '';
+        });
+      }
+    }
+  }
+
   void _applyConfig(HubBotConfig cfg) {
     _providers = cfg.providers;
     _cliStatus = cfg.cliStatus;
     _confirmBeforeAction = cfg.confirmBeforeAction;
     _autoWelcome = cfg.autoWelcome;
     _proactiveWatchdog = cfg.proactiveWatchdog;
+    // Decision-model fields are always mirrored so telemetry and the mode
+    // selector stay live even while the user is typing elsewhere.
+    _decisionMode = cfg.decisionMode.trim().isEmpty ? 'off' : cfg.decisionMode;
+    _decisionProvider = cfg.decisionProvider.trim().isEmpty
+        ? 'none'
+        : cfg.decisionProvider.trim();
+    _decisionConfidenceThreshold = cfg.decisionConfidenceThreshold;
+    _decisionProviders = cfg.decisionProviders.isEmpty
+        ? kFallbackHubBotDecisionProviders
+        : cfg.decisionProviders;
+    _decisionStats = cfg.decisionStats;
     final providerId = _normalizeProviderId(cfg.provider);
     final apiOptions = _apiProviderOptions;
     _apiProvider = apiOptions.any((p) => p.id == providerId)
@@ -367,6 +609,9 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
     _oauthTokenCtrl.clear();
     _gatewayTokenCtrl.clear();
     _oauthRefreshUrlCtrl.text = cfg.oauthRefreshUrl;
+    _decisionModelCtrl.text = cfg.decisionModel;
+    _decisionBaseUrlCtrl.text = cfg.decisionBaseUrl;
+    _decisionApiKeyCtrl.clear();
   }
 
   Future<void> _refreshConfig() async {
@@ -647,7 +892,17 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
         'proactive_watchdog': _proactiveWatchdog,
         'stall_threshold_minutes': _stallThresholdMinutes(),
         'system_prompt_extra': _systemPromptCtrl.text.trim(),
+        // Optional 2-tier decision model (`off` | `shadow` | `on`). Older hubs
+        // ignore the additive fields and simply keep decision_mode `off`.
+        'decision_mode': _decisionMode,
+        'decision_enabled': _decisionMode != 'off',
+        'decision_provider': _effectiveDecisionProvider(),
+        'decision_model': _decisionModelCtrl.text.trim(),
+        'decision_base_url': _decisionBaseUrlCtrl.text.trim(),
+        'decision_confidence_threshold': _decisionConfidenceThreshold,
       };
+      final decisionKey = _decisionApiKeyCtrl.text.trim();
+      if (decisionKey.isNotEmpty) body['decision_api_key'] = decisionKey;
       if (_tab == 'api_key') {
         body.addAll({
           'mode': 'autonomous',
@@ -1651,6 +1906,8 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
             ),
           const Divider(height: 18),
         ],
+        _buildDecisionCard(s, cs, context),
+        const SizedBox(height: 12),
         SwitchListTile(
           key: const ValueKey('hubbot-confirm-before-action-switch'),
           contentPadding: EdgeInsets.zero,
@@ -1761,6 +2018,387 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
           ),
         ),
       ],
+    );
+  }
+
+  /// Compact "빠른 판단(디시전) 모델 (선택)" card inside the 운영 옵션 pane.
+  ///
+  /// Zero-chrome: the 3-stage mode selector always shows, the provider form only
+  /// reveals when the mode is `shadow`/`on`, and observed telemetry appears only
+  /// once the hub reports calls. Everything uses [Wrap]/`isExpanded` so the card
+  /// never overflows at `360x640` with `1.3x` text scaling.
+  Widget _buildDecisionCard(
+    AppStrings s,
+    ColorScheme cs,
+    BuildContext context,
+  ) {
+    final options = _decisionProviderOptions;
+    final providerId = _safeDecisionProvider(options);
+    final spec = _decisionProviderSpec(providerId);
+    final decisionKeyHint = _controller.hubBotConfig.decisionApiKeyHint.trim();
+    final modeHint = switch (_decisionMode) {
+      'shadow' => s.t(
+        '관찰: 응답 변경 없이 속도·절감만 측정',
+        'Shadow: measure latency and savings without changing replies',
+      ),
+      'on' => s.t(
+        '적용: 빠른 분류로 즉시 응답·토큰 절약',
+        'On: fast classification for instant replies and token savings',
+      ),
+      _ => s.t(
+        '끄기: 허브봇은 지금처럼 기본 응답만 사용합니다.',
+        'Off: HubBot keeps using the standard reply path only.',
+      ),
+    };
+    return Container(
+      key: const ValueKey('hubbot-decision-card'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: cs.onSurface.withValues(alpha: 0.10),
+          width: 0.8,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            s.t(
+              '빠른 판단(디시전) 모델 (선택)',
+              'Fast decision model (optional)',
+            ),
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              height: 1.25,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            modeHint,
+            style: TextStyle(
+              fontSize: 11,
+              height: 1.35,
+              color: cs.onSurface.withValues(alpha: 0.68),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            key: const ValueKey('hubbot-decision-mode-selector'),
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final mode in <({String id, String label})>[
+                (id: 'off', label: s.t('끄기', 'Off')),
+                (id: 'shadow', label: s.t('관찰', 'Shadow')),
+                (id: 'on', label: s.t('적용', 'On')),
+              ])
+                ChoiceChip(
+                  key: ValueKey('hubbot-decision-mode-${mode.id}'),
+                  label: Text(mode.label),
+                  selected: _decisionMode == mode.id,
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
+                  onSelected: _busy
+                      ? null
+                      : (_) => setState(() => _decisionMode = mode.id),
+                ),
+            ],
+          ),
+          if (!_decisionStats.isEmpty) ...[
+            const SizedBox(height: 8),
+            _buildDecisionStatsBanner(s, cs),
+          ],
+          if (_decisionMode != 'off') ...[
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              key: const ValueKey('hubbot-decision-provider-dropdown'),
+              initialValue: providerId,
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText: s.t('빠른 판단 모델', 'Decision model provider'),
+                isDense: true,
+              ),
+              items: [
+                for (final option in options)
+                  DropdownMenuItem<String>(
+                    value: option.id,
+                    child: Text(
+                      option.displayLabel,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: _busy
+                  ? null
+                  : (value) {
+                      if (value == null) return;
+                      _onDecisionProviderChanged(value);
+                    },
+            ),
+            const SizedBox(height: 4),
+            Text(
+              spec.capabilityNote,
+              key: const ValueKey('hubbot-decision-provider-note'),
+              style: TextStyle(
+                fontSize: 11,
+                color: cs.onSurface.withValues(alpha: 0.62),
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const ValueKey('hubbot-decision-model-field'),
+              controller: _decisionModelCtrl,
+              enabled: !_busy,
+              scrollPadding: const EdgeInsets.only(bottom: 72),
+              onChanged: (_) => _userEditedFields = true,
+              decoration: InputDecoration(
+                labelText: s.t('모델', 'Model'),
+                hintText: spec.defaultModel.trim().isEmpty
+                    ? 'typesafe/jev-1.14'
+                    : spec.defaultModel,
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const ValueKey('hubbot-decision-base-url-field'),
+              controller: _decisionBaseUrlCtrl,
+              enabled: !_busy,
+              keyboardType: TextInputType.url,
+              scrollPadding: const EdgeInsets.only(bottom: 72),
+              onChanged: (_) => _userEditedFields = true,
+              decoration: InputDecoration(
+                labelText: s.t('Base URL (선택)', 'Base URL (optional)'),
+                hintText: spec.defaultBaseUrl.trim().isEmpty
+                    ? 'https://api.openai.com/v1'
+                    : spec.defaultBaseUrl,
+                isDense: true,
+              ),
+            ),
+            if (spec.requiresApiKey) ...[
+              const SizedBox(height: 8),
+              TextField(
+                key: const ValueKey('hubbot-decision-api-key-field'),
+                controller: _decisionApiKeyCtrl,
+                enabled: !_busy,
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                scrollPadding: const EdgeInsets.only(bottom: 72),
+                onChanged: (_) => _userEditedFields = true,
+                decoration: InputDecoration(
+                  labelText: s.t('디시전 API 키', 'Decision API key'),
+                  hintText: decisionKeyHint.isNotEmpty
+                      ? s.t(
+                          '저장됨: $decisionKeyHint',
+                          'Saved: $decisionKeyHint',
+                        )
+                      : s.t('비우면 기존 키 유지', 'Leave empty to keep the key'),
+                  isDense: true,
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                OutlinedButton.icon(
+                  key: const ValueKey('hubbot-decision-test-btn'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                  ),
+                  onPressed: _busy || _testingDecision ? null : _testDecision,
+                  icon: const Icon(Icons.bolt_rounded, size: 17),
+                  label: Text(s.t('디시전 테스트', 'Test decision')),
+                ),
+              ],
+            ),
+            if (providerId == 'local-ollama') ...[
+              const SizedBox(height: 10),
+              _buildLocalDecisionCard(s, cs),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Compact observed-stats banner (`decision_stats`).
+  Widget _buildDecisionStatsBanner(AppStrings s, ColorScheme cs) {
+    final stats = _decisionStats;
+    return Container(
+      key: const ValueKey('hubbot-decision-stats-banner'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: cs.onSurface.withValues(alpha: 0.04),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: cs.onSurface.withValues(alpha: 0.10)),
+      ),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          _statusChip(
+            s.t('호출 ${stats.totalCalls}', 'Calls ${stats.totalCalls}'),
+            AppColors.violet,
+          ),
+          _statusChip(
+            s.t(
+              '즉시 응답 ${stats.fastPathHits}',
+              'Fast-path ${stats.fastPathHits}',
+            ),
+            AppColors.emerald,
+          ),
+          if (stats.avgLatencyMs > 0)
+            _statusChip(
+              s.t(
+                '평균 ${stats.avgLatencyMs}ms',
+                'Avg ${stats.avgLatencyMs}ms',
+              ),
+              AppColors.teal,
+            ),
+          if (stats.estimatedTokensSaved > 0)
+            _statusChip(
+              s.t(
+                '절감 토큰 ~${stats.estimatedTokensSaved}',
+                '~${stats.estimatedTokensSaved} tokens saved',
+              ),
+              AppColors.amber,
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Local Ollama model card with the mandatory approval-gated install flow.
+  Widget _buildLocalDecisionCard(AppStrings s, ColorScheme cs) {
+    final status = _localStatus;
+    final models = status.models;
+    final installed = status.installedModels;
+    final statusLabel = status.ollamaRunning
+        ? s.t('Ollama 실행 중', 'Ollama running')
+        : status.ollamaInstalled
+        ? s.t('Ollama 설치됨 · 실행 안 됨', 'Ollama installed · not running')
+        : s.t('Ollama 미설치 · 확인 필요', 'Ollama not detected');
+    return Container(
+      key: const ValueKey('hubbot-decision-local-card'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: cs.onSurface.withValues(alpha: 0.03),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: cs.onSurface.withValues(alpha: 0.10)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            s.t('로컬 Ollama 모델', 'Local Ollama models'),
+            style: const TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              height: 1.25,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            statusLabel,
+            key: const ValueKey('hubbot-decision-local-status'),
+            style: TextStyle(
+              fontSize: 11,
+              height: 1.3,
+              color: cs.onSurface.withValues(alpha: 0.64),
+            ),
+          ),
+          if (_loadingLocal) ...[
+            const SizedBox(height: 6),
+            const LinearProgressIndicator(minHeight: 2),
+          ],
+          const SizedBox(height: 4),
+          for (final model in models)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          model.displayLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          model.sizeHint.trim().isEmpty
+                              ? model.id
+                              : '${model.id} · ${model.sizeHint}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            height: 1.3,
+                            color: cs.onSurface.withValues(alpha: 0.6),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  if (model.installed || installed.contains(model.id))
+                    _statusChip(s.t('설치됨', 'Installed'), AppColors.emerald)
+                  else
+                    TextButton(
+                      key: ValueKey('hubbot-decision-install-${model.id}'),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                      ),
+                      onPressed: _busy || _installingLocal
+                          ? null
+                          : () => _confirmInstallLocalModel(model),
+                      child: _installingLocal && _installingModelId == model.id
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Text(s.t('설치', 'Install')),
+                    ),
+                ],
+              ),
+            ),
+          if (status.activeInstallMessage.trim().isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              status.activeInstallMessage.trim(),
+              key: const ValueKey('hubbot-decision-local-install-message'),
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10.5,
+                height: 1.3,
+                color: cs.onSurface.withValues(alpha: 0.64),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 

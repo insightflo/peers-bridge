@@ -93,6 +93,61 @@ Map<String, dynamic> _catalogConfigPayload({
   'providers': providers,
 };
 
+/// Config payload advertising the optional 2-tier decision model + telemetry.
+Map<String, dynamic> _decisionConfigPayload() => <String, dynamic>{
+  ..._configPayload(),
+  'decision_mode': 'shadow',
+  'decision_enabled': true,
+  'decision_provider': 'jev-openrouter',
+  'decision_model': 'typesafe/jev-1.14',
+  'decision_base_url': 'https://openrouter.ai/api/alpha',
+  'has_decision_api_key': true,
+  'decision_api_key_hint': '••••9f2a',
+  'decision_confidence_threshold': 0.72,
+  'decision_providers': [
+    {
+      'id': 'jev-openrouter',
+      'label': 'TypeSafe Jev',
+      'category': 'native_decision',
+      'api_style': 'decisions_openrouter',
+      'default_base_url': 'https://openrouter.ai/api/alpha',
+      'default_model': 'typesafe/jev-1.14',
+      'requires_api_key': true,
+      'zero_output_tokens': true,
+    },
+    {
+      'id': 'google-decision',
+      'label': 'Google Gemini Decision 1',
+      'category': 'native_decision',
+      'api_style': 'decisions_google',
+      'default_base_url': 'https://generativelanguage.googleapis.com/v1beta',
+      'default_model': 'gemini-decision-1',
+      'requires_api_key': true,
+      'zero_output_tokens': true,
+    },
+    {
+      'id': 'local-ollama',
+      'label': '로컬 Ollama (승인 후 설치)',
+      'category': 'local',
+      'api_style': 'openai_json',
+      'default_base_url': 'http://127.0.0.1:11434/v1',
+      'default_model': 'qwen3:1.7b',
+      'allow_private_http': true,
+    },
+  ],
+  'decision_stats': <String, dynamic>{
+    'total_calls': 42,
+    'fast_path_hits': 27,
+    'compressed_llm_hits': 9,
+    'shadow_calls': 4,
+    'local_skips': 6,
+    'abstains': 2,
+    'fallbacks': 1,
+    'avg_latency_ms': 118,
+    'estimated_tokens_saved': 18400,
+  },
+};
+
 /// Exact canonical broker `GET /api/hubbot/config` response shape.
 Map<String, dynamic> _canonicalBrokerConfigPayload() => <String, dynamic>{
   'ok': true,
@@ -267,6 +322,58 @@ class _FakeHub {
 
       if (p == '/hubbot/test' && req.method == 'POST') {
         return _json({'ok': true, 'message': '연결 테스트 성공', 'latency_ms': 12});
+      }
+
+      if (p == '/hubbot/decision/test' && req.method == 'POST') {
+        return _json({
+          'ok': true,
+          'provider': body['decision_provider'] ?? 'jev-openrouter',
+          'model': body['decision_model'] ?? 'typesafe/jev-1.14',
+          'api_style': 'decisions_openrouter',
+          'intent': 'find_status',
+          'local_prob': 0.91,
+          'confidence': 0.86,
+          'verdict': 'fast_path',
+          'latency_ms': 41,
+          'message': '디시전 테스트 성공',
+        });
+      }
+
+      if (p == '/hubbot/decision/local-status' && req.method == 'GET') {
+        return _json({
+          'ok': true,
+          'ollama_installed': true,
+          'ollama_running': true,
+          'installed_models': const <String>[],
+          'recommended_models': [
+            {
+              'id': 'qwen3:1.7b',
+              'label': 'Qwen3 1.7B',
+              'size_hint': '약 1.4GB',
+              'installed': false,
+            },
+            {
+              'id': 'qwen3:4b',
+              'label': 'Qwen3 4B',
+              'size_hint': '약 2.6GB',
+              'installed': false,
+            },
+          ],
+          'active_install': null,
+        });
+      }
+
+      if (p == '/hubbot/decision/local-install' && req.method == 'POST') {
+        return _json({
+          'ok': true,
+          'status': 'running',
+          'model': body['model'],
+          'active_install': {
+            'model': body['model'],
+            'status': 'running',
+            'message': '설치를 시작했습니다.',
+          },
+        }, 202);
       }
 
       if (p == '/hubbot/auth/start' && req.method == 'POST') {
@@ -473,6 +580,122 @@ void main() {
       final cfg = HubBotConfig.fromJson(payload);
       expect(cfg.authFlow, isNull);
       expect(cfg.cliStatus, hasLength(3));
+    });
+
+    test('HubBotConfig parses decision_mode, providers and stats', () {
+      final cfg = HubBotConfig.fromJson({
+        'config': _configPayload(),
+        'decision_providers': _decisionConfigPayload()['decision_providers'],
+        'decision_stats': _decisionConfigPayload()['decision_stats'],
+      });
+
+      // Decision config fields may arrive inside `config` or at the top level.
+      expect(cfg.decisionMode, 'off');
+      expect(cfg.decisionEnabled, isFalse);
+      expect(cfg.decisionProvider, 'none');
+      expect(cfg.decisionModel, '');
+      expect(cfg.decisionBaseUrl, '');
+      expect(cfg.hasDecisionApiKey, isFalse);
+      expect(cfg.decisionApiKeyHint, '');
+      expect(cfg.decisionConfidenceThreshold, 0.70);
+
+      // Envelope-level catalog + telemetry.
+      expect(
+        cfg.decisionProviders.map((p) => p.id),
+        ['jev-openrouter', 'google-decision', 'local-ollama'],
+      );
+      final jev = cfg.decisionProviders.first;
+      expect(jev.zeroOutputTokens, isTrue);
+      expect(jev.requiresApiKey, isTrue);
+      expect(jev.capabilityNote, contains('출력 토큰 0'));
+      expect(cfg.decisionStats.totalCalls, 42);
+      expect(cfg.decisionStats.fastPathHits, 27);
+      expect(cfg.decisionStats.avgLatencyMs, 118);
+      expect(cfg.decisionStats.estimatedTokensSaved, 18400);
+      expect(cfg.decisionStats.isEmpty, isFalse);
+    });
+
+    test('HubBotConfig parses the full decision config surface', () {
+      final cfg = HubBotConfig.fromJson(_decisionConfigPayload());
+      expect(cfg.decisionMode, 'shadow');
+      expect(cfg.decisionEnabled, isTrue);
+      expect(cfg.isDecisionActive, isTrue);
+      expect(cfg.decisionProvider, 'jev-openrouter');
+      expect(cfg.decisionModel, 'typesafe/jev-1.14');
+      expect(cfg.decisionBaseUrl, 'https://openrouter.ai/api/alpha');
+      expect(cfg.hasDecisionApiKey, isTrue);
+      expect(cfg.decisionApiKeyHint, '••••9f2a');
+      expect(cfg.decisionConfidenceThreshold, 0.72);
+    });
+
+    test('older hubs omitting decision fields fall back safely', () {
+      final cfg = HubBotConfig.fromJson({'config': _configPayload()});
+      expect(cfg.decisionMode, 'off');
+      expect(cfg.decisionEnabled, isFalse);
+      expect(cfg.decisionProvider, 'none');
+      expect(cfg.decisionConfidenceThreshold, 0.70);
+      expect(cfg.decisionStats.totalCalls, 0);
+      expect(cfg.decisionStats.isEmpty, isTrue);
+      // Built-in 9-provider catalog keeps the dropdown complete.
+      expect(cfg.decisionProviders, hasLength(9));
+      expect(cfg.decisionProviders.map((p) => p.id), [
+        'jev-openrouter',
+        'google-decision',
+        'google-flash-lite',
+        'openai-nano',
+        'anthropic-haiku',
+        'zai-flash',
+        'ocx-proxy',
+        'local-ollama',
+        'custom-openai',
+      ]);
+    });
+
+    test('legacy decision_enabled true maps to decision_mode on', () {
+      final payload = <String, dynamic>{
+        'config': {..._configPayload(), 'decision_enabled': true},
+      };
+      final cfg = HubBotConfig.fromJson(payload);
+      expect(cfg.decisionMode, 'on');
+      expect(cfg.decisionEnabled, isTrue);
+    });
+
+    test('local decision status parses and falls back to the allowlist', () {
+      const empty = HubBotLocalDecisionStatus.unavailable();
+      expect(empty.available, isFalse);
+      expect(empty.models.map((m) => m.id), [
+        'qwen3:1.7b',
+        'qwen3:4b',
+        'gemma3:4b',
+        'llama3.2:3b',
+      ]);
+
+      final parsed = HubBotLocalDecisionStatus.fromJson({
+        'ok': true,
+        'ollama_installed': true,
+        'ollama_running': true,
+        'installed_models': ['qwen3:1.7b'],
+        'recommended_models': [
+          {
+            'id': 'qwen3:1.7b',
+            'label': 'Qwen3 1.7B',
+            'size_hint': '약 1.4GB',
+            'installed': true,
+          },
+        ],
+        'active_install': {
+          'model': 'qwen3:4b',
+          'status': 'running',
+          'message': '설치 중',
+        },
+      });
+      expect(parsed.available, isTrue);
+      expect(parsed.ollamaRunning, isTrue);
+      expect(parsed.isInstalling, isTrue);
+      expect(parsed.activeInstallModel, 'qwen3:4b');
+      expect(parsed.activeInstallMessage, '설치 중');
+      expect(parsed.models.single.sizeHint, '약 1.4GB');
+      expect(parsed.models.single.installed, isTrue);
     });
   });
 
@@ -695,6 +918,153 @@ void main() {
       expect(body['base_url'], 'https://api.example.test/v1');
       expect(body['model'], 'gpt-5.2-override');
       expect(body['api_key'], 'sk-live-override');
+    });
+  });
+
+  group('HubApiClient decision endpoints', () {
+    test('testHubBotDecision always sends a JSON object body', () async {
+      final requests = <http.Request>[];
+      final mock = MockClient((req) async {
+        requests.add(req);
+        return http.Response(
+          jsonEncode({
+            'ok': true,
+            'provider': 'jev-openrouter',
+            'model': 'typesafe/jev-1.14',
+            'api_style': 'decisions_openrouter',
+            'intent': 'find_status',
+            'local_prob': 0.91,
+            'confidence': 0.86,
+            'verdict': 'fast_path',
+            'latency_ms': 41,
+            'message': '디시전 테스트 성공',
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final client = HubApiClient(
+        baseUrl: 'https://hub.example.test',
+        token: 'tok',
+        httpClient: mock,
+      );
+
+      final result = await client.testHubBotDecision();
+
+      expect(result.ok, isTrue);
+      expect(result.verdict, 'fast_path');
+      expect(result.latencyMs, 41);
+      expect(requests, hasLength(1));
+      final req = requests.single;
+      expect(req.method, 'POST');
+      expect(req.url.path, '/hubbot/decision/test');
+      // Never a bodyless POST: older hubs crash on empty chunked bodies.
+      expect(req.body, '{}');
+      expect(req.headers['content-type'], contains('application/json'));
+      expect(jsonDecode(req.body), isEmpty);
+    });
+
+    test('testHubBotDecision forwards the unsaved decision override', () async {
+      final requests = <http.Request>[];
+      final mock = MockClient((req) async {
+        requests.add(req);
+        return http.Response(
+          jsonEncode({'ok': true, 'verdict': 'compressed_llm'}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final client = HubApiClient(
+        baseUrl: 'https://hub.example.test',
+        token: 'tok',
+        httpClient: mock,
+      );
+
+      await client.testHubBotDecision(
+        override: {
+          'decision_provider': 'google-decision',
+          'decision_model': 'gemini-decision-1',
+          'decision_base_url': 'https://generativelanguage.googleapis.com/v1beta',
+          'decision_api_key': 'sk-decision-override',
+          'decision_confidence_threshold': 0.8,
+        },
+      );
+
+      final body = jsonDecode(requests.single.body) as Map<String, dynamic>;
+      expect(body['decision_provider'], 'google-decision');
+      expect(body['decision_model'], 'gemini-decision-1');
+      expect(body['decision_api_key'], 'sk-decision-override');
+      expect(body['decision_confidence_threshold'], 0.8);
+    });
+
+    test('local-status GET tolerates a 404 from older hubs', () async {
+      final calls = <String>[];
+      final mock = MockClient((req) async {
+        calls.add('${req.method} ${req.url.path}');
+        return http.Response(
+          jsonEncode({'error': 'not found'}),
+          404,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final client = HubApiClient(
+        baseUrl: 'https://hub.example.test',
+        token: 'tok',
+        httpClient: mock,
+      );
+
+      final status = await client.fetchHubBotLocalDecisionStatus();
+
+      expect(status.available, isFalse);
+      expect(status.ollamaInstalled, isFalse);
+      // Built-in allowlist still drives the install choices.
+      expect(status.models, hasLength(4));
+      expect(calls, [
+        'GET /hubbot/decision/local-status',
+        'GET /api/hubbot/decision/local-status',
+      ]);
+    });
+
+    test('local-install POST sends non-empty JSON with confirmed: true',
+        () async {
+      final requests = <http.Request>[];
+      final mock = MockClient((req) async {
+        requests.add(req);
+        return http.Response(
+          jsonEncode({
+            'ok': true,
+            'status': 'running',
+            'model': 'qwen3:1.7b',
+            'active_install': {
+              'model': 'qwen3:1.7b',
+              'status': 'running',
+              'message': '설치를 시작했습니다.',
+            },
+          }),
+          202,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final client = HubApiClient(
+        baseUrl: 'https://hub.example.test',
+        token: 'tok',
+        httpClient: mock,
+      );
+
+      final status = await client.installHubBotLocalDecisionModel(
+        ' qwen3:1.7b ',
+        confirmed: true,
+      );
+
+      expect(status.isInstalling, isTrue);
+      expect(status.activeInstallModel, 'qwen3:1.7b');
+      final req = requests.single;
+      expect(req.method, 'POST');
+      expect(req.url.path, '/hubbot/decision/local-install');
+      expect(req.body, isNotEmpty);
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      expect(body['model'], 'qwen3:1.7b');
+      expect(body['confirmed'], isTrue);
     });
   });
 
@@ -1302,6 +1672,351 @@ void main() {
         find.textContaining('기본 모드(무키)로 동작 중입니다'),
         findsOneWidget,
       );
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('HubBotSettingsSheet decision model card', () {
+    Future<void> pumpSheet(
+      WidgetTester tester,
+      HubController controller, {
+      Size size = const Size(360, 640),
+    }) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildLightTheme(),
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: size,
+              textScaler: const TextScaler.linear(1.3),
+            ),
+            child: Scaffold(body: HubBotSettingsSheet(controller: controller)),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.tap(find.text('운영 옵션').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+
+    testWidgets('3-stage selector + stats banner stay overflow-free at '
+        '360x640 @ 1.3x', (tester) async {
+      final fake = _FakeHub(configPayload: _decisionConfigPayload());
+      final controller = await _createController(fake);
+      addTearDown(() async {
+        controller.dispose();
+        await fake.dispose();
+      });
+
+      await pumpSheet(tester, controller);
+
+      expect(find.byKey(const ValueKey('hubbot-pane-options')), findsOneWidget);
+      expect(find.byKey(const ValueKey('hubbot-decision-card')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('hubbot-decision-mode-selector')),
+        findsOneWidget,
+      );
+      for (final mode in ['off', 'shadow', 'on']) {
+        expect(
+          find.byKey(ValueKey('hubbot-decision-mode-$mode')),
+          findsOneWidget,
+        );
+      }
+
+      // Observed telemetry banner (decision_stats.total_calls == 42).
+      final banner = find.byKey(
+        const ValueKey('hubbot-decision-stats-banner'),
+      );
+      expect(banner, findsOneWidget);
+      await tester.ensureVisible(banner);
+      await tester.pump();
+      expect(find.textContaining('호출 42'), findsOneWidget);
+      expect(find.textContaining('즉시 응답 27'), findsOneWidget);
+      expect(find.textContaining('평균 118ms'), findsOneWidget);
+      expect(find.textContaining('절감 토큰'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Provider form is revealed because decision_mode == shadow.
+      expect(
+        find.byKey(const ValueKey('hubbot-decision-provider-dropdown')),
+        findsOneWidget,
+      );
+      final decisionDropdown = find.byKey(
+        const ValueKey('hubbot-decision-provider-dropdown'),
+      );
+      expect(decisionDropdown, findsOneWidget);
+      // `isExpanded: true` is what prevents horizontal overflow of long provider
+      // labels at 360x640 @ 1.3x.
+      expect(
+        tester
+            .widget<DropdownButton<String>>(
+              find.descendant(
+                of: decisionDropdown,
+                matching: find.byType(DropdownButton<String>),
+              ),
+            )
+            .isExpanded,
+        isTrue,
+      );
+      expect(
+        find.byKey(const ValueKey('hubbot-decision-model-field')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('hubbot-decision-api-key-field')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('hubbot-decision-test-btn')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('off mode hides the provider form and omits the stats banner '
+        'on older hubs', (tester) async {
+      final fake = _FakeHub();
+      final controller = await _createController(fake);
+      addTearDown(() async {
+        controller.dispose();
+        await fake.dispose();
+      });
+
+      await pumpSheet(tester, controller);
+
+      expect(find.byKey(const ValueKey('hubbot-decision-card')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('hubbot-decision-stats-banner')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('hubbot-decision-provider-dropdown')),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('shadow/on mode + provider selection saves decision_mode, '
+        'decision_enabled and decision_provider', (tester) async {
+      final fake = _FakeHub();
+      final controller = await _createController(fake);
+      addTearDown(() async {
+        controller.dispose();
+        await fake.dispose();
+      });
+
+      await pumpSheet(tester, controller);
+
+      // 1) 관찰(shadow) + TypeSafe Jev.
+      final shadowChip = find.byKey(
+        const ValueKey('hubbot-decision-mode-shadow'),
+      );
+      await tester.ensureVisible(shadowChip);
+      await tester.pump();
+      await tester.tap(shadowChip);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+
+      final dropdown = find.byKey(
+        const ValueKey('hubbot-decision-provider-dropdown'),
+      );
+      expect(dropdown, findsOneWidget);
+      await tester.ensureVisible(dropdown);
+      await tester.pump();
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+      expect(find.text('TypeSafe Jev'), findsWidgets);
+      expect(find.text('Google Gemini Decision 1'), findsWidgets);
+
+      await tester.tap(find.text('TypeSafe Jev').last);
+      await tester.pumpAndSettle();
+
+      var saveBtn = find.byKey(const ValueKey('hubbot-save-btn'));
+      await tester.ensureVisible(saveBtn);
+      await tester.pump();
+      await tester.tap(saveBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+
+      expect(fake.configPuts, hasLength(1));
+      var put = fake.configPuts.last;
+      expect(put['decision_mode'], 'shadow');
+      expect(put['decision_enabled'], isTrue);
+      expect(put['decision_provider'], 'jev-openrouter');
+      expect(put['decision_model'], 'typesafe/jev-1.14');
+      expect(put['decision_confidence_threshold'], isA<num>());
+
+      // 2) 적용(on) + Google Gemini Decision 1.
+      final onChip = find.byKey(const ValueKey('hubbot-decision-mode-on'));
+      await tester.ensureVisible(onChip);
+      await tester.pump();
+      await tester.tap(onChip);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+
+      await tester.ensureVisible(dropdown);
+      await tester.pump();
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Google Gemini Decision 1').last);
+      await tester.pumpAndSettle();
+
+      saveBtn = find.byKey(const ValueKey('hubbot-save-btn'));
+      await tester.ensureVisible(saveBtn);
+      await tester.pump();
+      await tester.tap(saveBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+
+      expect(fake.configPuts, hasLength(2));
+      put = fake.configPuts.last;
+      expect(put['decision_mode'], 'on');
+      expect(put['decision_enabled'], isTrue);
+      expect(put['decision_provider'], 'google-decision');
+      expect(put['decision_model'], 'gemini-decision-1');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('디시전 테스트 sends the unsaved decision override', (
+      tester,
+    ) async {
+      final fake = _FakeHub();
+      final controller = await _createController(fake);
+      addTearDown(() async {
+        controller.dispose();
+        await fake.dispose();
+      });
+
+      await pumpSheet(tester, controller);
+
+      final shadowChip = find.byKey(
+        const ValueKey('hubbot-decision-mode-shadow'),
+      );
+      await tester.ensureVisible(shadowChip);
+      await tester.pump();
+      await tester.tap(shadowChip);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+
+      await tester.enterText(
+        find.byKey(const ValueKey('hubbot-decision-model-field')),
+        'typesafe/jev-1.14',
+      );
+      await tester.pump();
+
+      final testBtn = find.byKey(
+        const ValueKey('hubbot-decision-test-btn'),
+      );
+      await tester.ensureVisible(testBtn);
+      await tester.pump();
+      await tester.tap(testBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+
+      final decisionReqs = fake.requests
+          .where(
+            (r) =>
+                r.method == 'POST' && r.url.path == '/hubbot/decision/test',
+          )
+          .toList();
+      expect(decisionReqs, hasLength(1));
+      final body = jsonDecode(decisionReqs.single.body) as Map<String, dynamic>;
+      expect(body['decision_provider'], 'jev-openrouter');
+      expect(body['decision_model'], 'typesafe/jev-1.14');
+      expect(find.byKey(const ValueKey('hubbot-feedback')), findsOneWidget);
+      expect(find.textContaining('디시전 테스트 성공'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('local Ollama install requires explicit dialog approval', (
+      tester,
+    ) async {
+      final fake = _FakeHub();
+      final controller = await _createController(fake);
+      addTearDown(() async {
+        controller.dispose();
+        await fake.dispose();
+      });
+
+      await pumpSheet(tester, controller);
+
+      final onChip = find.byKey(const ValueKey('hubbot-decision-mode-on'));
+      await tester.ensureVisible(onChip);
+      await tester.pump();
+      await tester.tap(onChip);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+
+      final dropdown = find.byKey(
+        const ValueKey('hubbot-decision-provider-dropdown'),
+      );
+      await tester.ensureVisible(dropdown);
+      await tester.pump();
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('로컬 Ollama (승인 후 설치)').last);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('hubbot-decision-local-card')),
+        findsOneWidget,
+      );
+
+      Iterable<http.Request> installRequests() => fake.requests.where(
+        (r) =>
+            r.method == 'POST' &&
+            r.url.path == '/hubbot/decision/local-install',
+      );
+
+      final installBtn = find.byKey(
+        const ValueKey('hubbot-decision-install-qwen3:1.7b'),
+      );
+      await tester.ensureVisible(installBtn);
+      await tester.pump();
+      await tester.tap(installBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+
+      // Mandatory approval dialog; nothing installed yet.
+      final dialog = find.byKey(
+        const ValueKey('hubbot-decision-install-confirm-dialog'),
+      );
+      expect(dialog, findsOneWidget);
+      expect(find.textContaining('qwen3:1.7b'), findsWidgets);
+      expect(find.textContaining('다운로드 용량'), findsWidgets);
+      expect(installRequests(), isEmpty);
+
+      // Cancelling sends zero install requests.
+      await tester.tap(
+        find.byKey(const ValueKey('hubbot-decision-install-cancel')),
+      );
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      expect(installRequests(), isEmpty);
+
+      // Confirming sends exactly one POST with confirmed: true.
+      await tester.tap(installBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(dialog, findsOneWidget);
+      expect(installRequests(), isEmpty);
+
+      await tester.tap(
+        find.byKey(const ValueKey('hubbot-decision-install-confirm')),
+      );
+      await tester.pumpAndSettle();
+
+      final installs = installRequests().toList();
+      expect(installs, hasLength(1));
+      final body = jsonDecode(installs.single.body) as Map<String, dynamic>;
+      expect(body['model'], 'qwen3:1.7b');
+      expect(body['confirmed'], isTrue);
       expect(tester.takeException(), isNull);
     });
   });

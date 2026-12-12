@@ -2344,6 +2344,16 @@ class HubBotConfig {
     this.stallThresholdMinutes = 15,
     this.defaultGuidelines = const <HubBotDefaultGuideline>[],
     this.defaultSystemPrompt = '',
+    this.decisionMode = 'off',
+    this.decisionEnabled = false,
+    this.decisionProvider = 'none',
+    this.decisionModel = '',
+    this.decisionBaseUrl = '',
+    this.hasDecisionApiKey = false,
+    this.decisionApiKeyHint = '',
+    this.decisionConfidenceThreshold = 0.70,
+    this.decisionProviders = kFallbackHubBotDecisionProviders,
+    this.decisionStats = const HubBotDecisionStats.empty(),
   });
 
   const HubBotConfig.empty() : this();
@@ -2386,7 +2396,94 @@ class HubBotConfig {
   /// (`default_system_prompt`). Older hubs omit it and this stays empty.
   final String defaultSystemPrompt;
 
+  /// 3-stage decision-model mode (`decision_mode`): `off` | `shadow` | `on`.
+  ///
+  /// Older hubs omit it; [HubBotConfig.fromJson] then derives it from the
+  /// legacy boolean `decision_enabled` and finally defaults to `off`.
+  final String decisionMode;
+
+  /// Legacy boolean mirror of [decisionMode] (`decision_mode != 'off'`).
+  final bool decisionEnabled;
+
+  /// Configured decision provider id (`decision_provider`), `none` when unset.
+  final String decisionProvider;
+
+  /// Configured decision model id (`decision_model`).
+  final String decisionModel;
+
+  /// Optional OpenAI-compatible base URL (`decision_base_url`).
+  final String decisionBaseUrl;
+
+  /// `true` when the hub holds a stored decision API key; the key itself is
+  /// NEVER returned (`has_decision_api_key`).
+  final bool hasDecisionApiKey;
+
+  /// Masked decision API key hint (`decision_api_key_hint`).
+  final String decisionApiKeyHint;
+
+  /// Code-side verdict threshold (`decision_confidence_threshold`), clamped by
+  /// the hub to `0.40`..`0.95`; defaults to `0.70`.
+  final double decisionConfidenceThreshold;
+
+  /// Public decision-provider catalog. Falls back to the built-in 9-provider
+  /// list when an older hub omits `decision_providers`.
+  final List<HubBotDecisionProviderInfo> decisionProviders;
+
+  /// Privacy-safe observed decision telemetry (`decision_stats`).
+  final HubBotDecisionStats decisionStats;
+
   bool get isAutonomous => mode.trim().toLowerCase() == 'autonomous';
+
+  /// `true` when the 3-stage decision model is enabled (`shadow` or `on`).
+  bool get isDecisionActive => decisionMode != 'off';
+
+  /// Additive copy helper used by the offline demo client to advance local
+  /// decision telemetry without re-reading config from a hub.
+  HubBotConfig copyWithDecision({
+    HubBotDecisionStats? decisionStats,
+    String? decisionMode,
+    String? decisionProvider,
+    String? decisionModel,
+    String? decisionBaseUrl,
+    String? updatedAt,
+  }) {
+    final nextMode = decisionMode ?? this.decisionMode;
+    return HubBotConfig(
+      configured: configured,
+      mode: mode,
+      provider: provider,
+      authType: authType,
+      model: model,
+      baseUrl: baseUrl,
+      apiKeySet: apiKeySet,
+      apiKeyHint: apiKeyHint,
+      oauthTokenSet: oauthTokenSet,
+      oauthTokenHint: oauthTokenHint,
+      oauthRefreshUrl: oauthRefreshUrl,
+      confirmBeforeAction: confirmBeforeAction,
+      autoWelcome: autoWelcome,
+      systemPrompt: systemPrompt,
+      updateMode: updateMode,
+      providers: providers,
+      cliStatus: cliStatus,
+      authFlow: authFlow,
+      updatedAt: updatedAt ?? this.updatedAt,
+      proactiveWatchdog: proactiveWatchdog,
+      stallThresholdMinutes: stallThresholdMinutes,
+      defaultGuidelines: defaultGuidelines,
+      defaultSystemPrompt: defaultSystemPrompt,
+      decisionMode: nextMode,
+      decisionEnabled: nextMode != 'off',
+      decisionProvider: decisionProvider ?? this.decisionProvider,
+      decisionModel: decisionModel ?? this.decisionModel,
+      decisionBaseUrl: decisionBaseUrl ?? this.decisionBaseUrl,
+      hasDecisionApiKey: hasDecisionApiKey,
+      decisionApiKeyHint: decisionApiKeyHint,
+      decisionConfidenceThreshold: decisionConfidenceThreshold,
+      decisionProviders: decisionProviders,
+      decisionStats: decisionStats ?? this.decisionStats,
+    );
+  }
 
   String get modeLabel => isAutonomous ? 'AI 자율' : '기본 모드';
 
@@ -2440,6 +2537,16 @@ class HubBotConfig {
         _stringOrNull(raw['default_system_prompt']) ??
         _stringOrNull(json['default_system_prompt']) ??
         '';
+    final decisionMode = _normalizeDecisionMode(
+      raw['decision_mode'] ?? json['decision_mode'],
+      legacyEnabled: raw['decision_enabled'] ?? json['decision_enabled'],
+    );
+    final decisionThreshold =
+        _doubleOr(
+          raw['decision_confidence_threshold'] ??
+              json['decision_confidence_threshold'],
+          0.70,
+        ).clamp(0.40, 0.95).toDouble();
     return HubBotConfig(
       configured: raw['configured'] == true || mode == 'autonomous',
       mode: mode,
@@ -2481,8 +2588,48 @@ class HubBotConfig {
       ),
       defaultGuidelines: defaultGuidelines,
       defaultSystemPrompt: defaultSystemPrompt,
+      decisionMode: decisionMode,
+      decisionEnabled: decisionMode != 'off',
+      decisionProvider:
+          _stringOrNull(
+            raw['decision_provider'] ?? json['decision_provider'],
+          ) ??
+          'none',
+      decisionModel:
+          _stringOrNull(raw['decision_model'] ?? json['decision_model']) ?? '',
+      decisionBaseUrl:
+          _stringOrNull(
+            raw['decision_base_url'] ?? json['decision_base_url'],
+          ) ??
+          '',
+      hasDecisionApiKey: raw['has_decision_api_key'] == true ||
+          json['has_decision_api_key'] == true,
+      decisionApiKeyHint:
+          _stringOrNull(
+            raw['decision_api_key_hint'] ?? json['decision_api_key_hint'],
+          ) ??
+          '',
+      decisionConfidenceThreshold: decisionThreshold,
+      decisionProviders: HubBotDecisionProviderInfo.parseAll(
+        json['decision_providers'] ?? raw['decision_providers'],
+      ),
+      decisionStats: HubBotDecisionStats.parse(
+        json['decision_stats'] ?? raw['decision_stats'],
+      ),
     );
   }
+}
+
+/// Resolves the 3-stage decision mode defensively.
+///
+/// Accepts the canonical `decision_mode` string; when it is absent or garbage
+/// the legacy boolean `decision_enabled` is used (`true` -> `on`), and an
+/// unknown value finally falls back to `off` so older/newer hubs stay safe.
+String _normalizeDecisionMode(dynamic raw, {dynamic legacyEnabled}) {
+  final value = _stringOrNull(raw)?.toLowerCase();
+  if (value == 'off' || value == 'shadow' || value == 'on') return value!;
+  if (legacyEnabled == true) return 'on';
+  return 'off';
 }
 
 /// Result of `POST /hubbot/test`.
@@ -2517,6 +2664,407 @@ class HubBotTestResult {
           (raw['latency_ms'] as num?)?.toInt() ??
           (raw['latency'] as num?)?.toInt() ??
           0,
+    );
+  }
+}
+
+/// Built-in decision-model catalog used when an older hub does not advertise
+/// `decision_providers`.
+///
+/// Mirrors the broker's canonical order (native zero-output-token decision
+/// models first, then fast light cloud classifiers, the local OpenCodex gateway
+/// and finally the local/generic OpenAI-compatible options).
+const List<HubBotDecisionProviderInfo> kFallbackHubBotDecisionProviders =
+    <HubBotDecisionProviderInfo>[
+      HubBotDecisionProviderInfo(
+        id: 'jev-openrouter',
+        label: 'TypeSafe Jev',
+        category: 'native_decision',
+        apiStyle: 'decisions_openrouter',
+        defaultBaseUrl: 'https://openrouter.ai/api/alpha',
+        defaultModel: 'typesafe/jev-1.14',
+        requiresApiKey: true,
+        zeroOutputTokens: true,
+        description: '출력 토큰 0 · 네이티브 디시전',
+      ),
+      HubBotDecisionProviderInfo(
+        id: 'google-decision',
+        label: 'Google Gemini Decision 1',
+        category: 'native_decision',
+        apiStyle: 'decisions_google',
+        defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+        defaultModel: 'gemini-decision-1',
+        requiresApiKey: true,
+        zeroOutputTokens: true,
+        description: '출력 토큰 0 · 네이티브 디시전',
+      ),
+      HubBotDecisionProviderInfo(
+        id: 'google-flash-lite',
+        label: 'Google Flash-Lite',
+        category: 'fast_llm',
+        apiStyle: 'openai_json',
+        defaultBaseUrl:
+            'https://generativelanguage.googleapis.com/v1beta/openai',
+        defaultModel: 'gemini-2.5-flash-lite',
+        requiresApiKey: true,
+        description: '초경량 분류',
+      ),
+      HubBotDecisionProviderInfo(
+        id: 'openai-nano',
+        label: 'OpenAI GPT-5 nano',
+        category: 'fast_llm',
+        apiStyle: 'openai_json',
+        defaultBaseUrl: 'https://api.openai.com/v1',
+        defaultModel: 'gpt-5-nano',
+        requiresApiKey: true,
+        description: '초경량 분류',
+      ),
+      HubBotDecisionProviderInfo(
+        id: 'anthropic-haiku',
+        label: 'Anthropic Haiku',
+        category: 'fast_llm',
+        apiStyle: 'anthropic_json',
+        defaultBaseUrl: 'https://api.anthropic.com/v1',
+        defaultModel: 'claude-haiku-4-5',
+        requiresApiKey: true,
+        description: '초경량 분류',
+      ),
+      HubBotDecisionProviderInfo(
+        id: 'zai-flash',
+        label: 'Z.AI Flash',
+        category: 'fast_llm',
+        apiStyle: 'openai_json',
+        defaultBaseUrl: 'https://api.z.ai/api/paas/v4',
+        defaultModel: 'glm-5.3-flash',
+        requiresApiKey: true,
+        description: '초경량 분류',
+      ),
+      HubBotDecisionProviderInfo(
+        id: 'ocx-proxy',
+        label: 'OpenCodex 게이트웨이',
+        category: 'local_gateway',
+        apiStyle: 'openai_json',
+        defaultBaseUrl: 'http://127.0.0.1:8080/v1',
+        defaultModel: 'google/gemini-decision-1',
+        allowPrivateHttp: true,
+        description: '로컬 실행 · 키 불필요',
+      ),
+      HubBotDecisionProviderInfo(
+        id: 'local-ollama',
+        label: '로컬 Ollama (승인 후 설치)',
+        category: 'local',
+        apiStyle: 'openai_json',
+        defaultBaseUrl: 'http://127.0.0.1:11434/v1',
+        defaultModel: 'qwen3:1.7b',
+        allowPrivateHttp: true,
+        description: '로컬 실행 · 사용자 승인 후 설치',
+      ),
+      HubBotDecisionProviderInfo(
+        id: 'custom-openai',
+        label: '직접 입력 (OpenAI 호환)',
+        category: 'custom',
+        apiStyle: 'openai_json',
+        defaultBaseUrl: '',
+        defaultModel: '',
+        requiresApiKey: true,
+        allowPrivateHttp: true,
+        description: 'OpenAI 호환 엔드포인트 직접 지정',
+      ),
+    ];
+
+/// One decision-model provider advertised by the hub (`decision_providers`).
+class HubBotDecisionProviderInfo {
+  const HubBotDecisionProviderInfo({
+    this.id = '',
+    this.label = '',
+    this.category = '',
+    this.apiStyle = '',
+    this.defaultBaseUrl = '',
+    this.defaultModel = '',
+    this.requiresApiKey = false,
+    this.allowPrivateHttp = false,
+    this.zeroOutputTokens = false,
+    this.description = '',
+  });
+
+  final String id;
+  final String label;
+  final String category;
+  final String apiStyle;
+  final String defaultBaseUrl;
+  final String defaultModel;
+  final bool requiresApiKey;
+  final bool allowPrivateHttp;
+  final bool zeroOutputTokens;
+  final String description;
+
+  bool get isLocal => category.trim().toLowerCase() == 'local' ||
+      id == 'local-ollama';
+
+  String get displayLabel => label.trim().isNotEmpty ? label.trim() : id;
+
+  /// Short capability note rendered under the provider dropdown.
+  String get capabilityNote {
+    if (zeroOutputTokens) return '출력 토큰 0 · 네이티브 디시전';
+    if (isLocal || id == 'ocx-proxy') return '로컬 실행';
+    return '초경량 분류';
+  }
+
+  factory HubBotDecisionProviderInfo.fromJson(Map<String, dynamic> json) {
+    return HubBotDecisionProviderInfo(
+      id: _stringOrNull(json['id']) ?? '',
+      label: _stringOrNull(json['label']) ?? '',
+      category: _stringOrNull(json['category']) ?? '',
+      apiStyle: _stringOrNull(json['api_style']) ?? '',
+      defaultBaseUrl: _stringOrNull(json['default_base_url']) ?? '',
+      defaultModel: _stringOrNull(json['default_model']) ?? '',
+      requiresApiKey: json['requires_api_key'] == true,
+      allowPrivateHttp: json['allow_private_http'] == true,
+      zeroOutputTokens: json['zero_output_tokens'] == true,
+      description: _stringOrNull(json['description']) ?? '',
+    );
+  }
+
+  /// Parses the envelope `decision_providers` array, falling back to the
+  /// built-in catalog so newer mobile builds keep the full 9-provider list on
+  /// older hubs that omit the field.
+  static List<HubBotDecisionProviderInfo> parseAll(dynamic raw) {
+    final out = <HubBotDecisionProviderInfo>[];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          final parsed = HubBotDecisionProviderInfo.fromJson(
+            Map<String, dynamic>.from(item),
+          );
+          if (parsed.id.trim().isNotEmpty) out.add(parsed);
+        } else if (item is String && item.trim().isNotEmpty) {
+          out.add(HubBotDecisionProviderInfo(id: item.trim()));
+        }
+      }
+    }
+    if (out.isEmpty) return kFallbackHubBotDecisionProviders;
+    return List<HubBotDecisionProviderInfo>.unmodifiable(out);
+  }
+}
+
+/// Privacy-safe decision-model telemetry (`decision_stats`).
+///
+/// Older hubs omit the envelope field and every counter stays at zero, so the
+/// stats banner simply hides.
+class HubBotDecisionStats {
+  const HubBotDecisionStats({
+    this.totalCalls = 0,
+    this.fastPathHits = 0,
+    this.compressedLlmHits = 0,
+    this.shadowCalls = 0,
+    this.localSkips = 0,
+    this.abstains = 0,
+    this.fallbacks = 0,
+    this.avgLatencyMs = 0,
+    this.estimatedTokensSaved = 0,
+  });
+
+  const HubBotDecisionStats.empty() : this();
+
+  final int totalCalls;
+  final int fastPathHits;
+  final int compressedLlmHits;
+  final int shadowCalls;
+  final int localSkips;
+  final int abstains;
+  final int fallbacks;
+  final int avgLatencyMs;
+  final int estimatedTokensSaved;
+
+  bool get isEmpty => totalCalls <= 0;
+
+  factory HubBotDecisionStats.fromJson(Map<String, dynamic> json) {
+    final raw = json['stats'] is Map
+        ? Map<String, dynamic>.from(json['stats'] as Map)
+        : json;
+    return HubBotDecisionStats(
+      totalCalls: _intOr(raw['total_calls'], 0),
+      fastPathHits: _intOr(raw['fast_path_hits'], 0),
+      compressedLlmHits: _intOr(raw['compressed_llm_hits'], 0),
+      shadowCalls: _intOr(raw['shadow_calls'], 0),
+      localSkips: _intOr(raw['local_skips'], 0),
+      abstains: _intOr(raw['abstains'], 0),
+      fallbacks: _intOr(raw['fallbacks'], 0),
+      avgLatencyMs: _intOr(raw['avg_latency_ms'], 0),
+      estimatedTokensSaved: _intOr(raw['estimated_tokens_saved'], 0),
+    );
+  }
+
+  static HubBotDecisionStats parse(dynamic raw) {
+    if (raw is Map) {
+      return HubBotDecisionStats.fromJson(Map<String, dynamic>.from(raw));
+    }
+    return const HubBotDecisionStats.empty();
+  }
+}
+
+/// Result of `POST /hubbot/decision/test`.
+class HubBotDecisionTestResult {
+  const HubBotDecisionTestResult({
+    this.ok = false,
+    this.provider = '',
+    this.model = '',
+    this.intent = '',
+    this.localProb = 0,
+    this.confidence = 0,
+    this.verdict = '',
+    this.latencyMs = 0,
+    this.message = '',
+  });
+
+  final bool ok;
+  final String provider;
+  final String model;
+  final String intent;
+  final double localProb;
+  final double confidence;
+  final String verdict;
+  final int latencyMs;
+  final String message;
+
+  factory HubBotDecisionTestResult.fromJson(Map<String, dynamic> json) {
+    final raw = json['result'] is Map
+        ? Map<String, dynamic>.from(json['result'] as Map)
+        : json;
+    return HubBotDecisionTestResult(
+      ok: raw['ok'] == true,
+      provider: _stringOrNull(raw['provider']) ?? '',
+      model: _stringOrNull(raw['model']) ?? '',
+      intent: _stringOrNull(raw['intent']) ?? '',
+      localProb: _doubleOr(raw['local_prob'], 0),
+      confidence: _doubleOr(raw['confidence'], 0),
+      verdict: _stringOrNull(raw['verdict']) ?? '',
+      latencyMs: _intOr(raw['latency_ms'], 0),
+      message:
+          _stringOrNull(raw['message']) ?? _stringOrNull(raw['error']) ?? '',
+    );
+  }
+}
+
+/// One allowlisted local model that can be pulled into Ollama.
+class HubBotLocalDecisionModel {
+  const HubBotLocalDecisionModel({
+    this.id = '',
+    this.label = '',
+    this.sizeHint = '',
+    this.installed = false,
+  });
+
+  final String id;
+  final String label;
+  final String sizeHint;
+  final bool installed;
+
+  String get displayLabel => label.trim().isNotEmpty ? label.trim() : id;
+
+  factory HubBotLocalDecisionModel.fromJson(Map<String, dynamic> json) {
+    return HubBotLocalDecisionModel(
+      id: _stringOrNull(json['id']) ?? '',
+      label: _stringOrNull(json['label']) ?? '',
+      sizeHint: _stringOrNull(json['size_hint']) ?? '',
+      installed: json['installed'] == true,
+    );
+  }
+
+  static List<HubBotLocalDecisionModel> parseAll(dynamic raw) {
+    final out = <HubBotLocalDecisionModel>[];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          final parsed = HubBotLocalDecisionModel.fromJson(
+            Map<String, dynamic>.from(item),
+          );
+          if (parsed.id.trim().isNotEmpty) out.add(parsed);
+        }
+      }
+    }
+    return List<HubBotLocalDecisionModel>.unmodifiable(out);
+  }
+}
+
+/// Built-in allowlisted local decision models (mirrors the broker allowlist).
+const List<HubBotLocalDecisionModel> kFallbackHubBotLocalDecisionModels =
+    <HubBotLocalDecisionModel>[
+      HubBotLocalDecisionModel(
+        id: 'qwen3:1.7b',
+        label: 'Qwen3 1.7B',
+        sizeHint: '약 1.4GB',
+      ),
+      HubBotLocalDecisionModel(
+        id: 'qwen3:4b',
+        label: 'Qwen3 4B',
+        sizeHint: '약 2.6GB',
+      ),
+      HubBotLocalDecisionModel(
+        id: 'gemma3:4b',
+        label: 'Gemma3 4B',
+        sizeHint: '약 3.3GB',
+      ),
+      HubBotLocalDecisionModel(
+        id: 'llama3.2:3b',
+        label: 'Llama 3.2 3B',
+        sizeHint: '약 2.0GB',
+      ),
+    ];
+
+/// Local Ollama probe result (`GET /hubbot/decision/local-status`).
+class HubBotLocalDecisionStatus {
+  const HubBotLocalDecisionStatus({
+    this.available = false,
+    this.ollamaInstalled = false,
+    this.ollamaRunning = false,
+    this.installedModels = const <String>[],
+    this.recommendedModels = const <HubBotLocalDecisionModel>[],
+    this.activeInstallStatus = '',
+    this.activeInstallModel = '',
+    this.activeInstallMessage = '',
+  });
+
+  /// `false` when the hub does not implement the route (older hubs) or the
+  /// probe could not be performed.
+  const HubBotLocalDecisionStatus.unavailable() : this();
+
+  final bool available;
+  final bool ollamaInstalled;
+  final bool ollamaRunning;
+  final List<String> installedModels;
+  final List<HubBotLocalDecisionModel> recommendedModels;
+  final String activeInstallStatus;
+  final String activeInstallModel;
+  final String activeInstallMessage;
+
+  bool get isInstalling =>
+      activeInstallStatus.trim().toLowerCase() == 'running' ||
+      activeInstallStatus.trim().toLowerCase() == 'pending';
+
+  /// Recommended models, falling back to the built-in allowlist so the local
+  /// card always offers an install target even on older hubs.
+  List<HubBotLocalDecisionModel> get models {
+    if (recommendedModels.isNotEmpty) return recommendedModels;
+    return kFallbackHubBotLocalDecisionModels;
+  }
+
+  factory HubBotLocalDecisionStatus.fromJson(Map<String, dynamic> json) {
+    final rawActive = json['active_install'];
+    final active = rawActive is Map
+        ? Map<String, dynamic>.from(rawActive)
+        : const <String, dynamic>{};
+    return HubBotLocalDecisionStatus(
+      available: json['ok'] != false,
+      ollamaInstalled: json['ollama_installed'] == true,
+      ollamaRunning: json['ollama_running'] == true,
+      installedModels: _stringList(json['installed_models']),
+      recommendedModels: HubBotLocalDecisionModel.parseAll(
+        json['recommended_models'],
+      ),
+      activeInstallStatus: _stringOrNull(active['status']) ?? '',
+      activeInstallModel: _stringOrNull(active['model']) ?? '',
+      activeInstallMessage: _stringOrNull(active['message']) ?? '',
     );
   }
 }
@@ -3686,6 +4234,17 @@ int? _epochOrNull(dynamic value) {
     if (parsed != null) return parsed.millisecondsSinceEpoch;
   }
   return null;
+}
+
+/// Defensive double parsing that never throws on garbage hub payloads.
+double _doubleOr(dynamic value, double fallback) {
+  if (value is double) return value;
+  if (value is num) return value.toDouble();
+  if (value is String) {
+    final parsed = double.tryParse(value.trim());
+    if (parsed != null) return parsed;
+  }
+  return fallback;
 }
 
 /// Defensive int parsing that never throws on garbage hub payloads.
