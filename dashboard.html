@@ -2339,6 +2339,53 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  @keyframes ktmIcoMicPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
  @keyframes ktmIcoPlaneLaunch{0%,100%{transform:translate(0,0)}50%{transform:translate(1.5px,-1.5px)}}
  @keyframes ktmIcoPromptNudge{0%,100%{transform:translateX(0)}50%{transform:translateX(1.2px)}}
+ /* better-ui concentric radius & smooth surfaces */
+ /* Radii stay concentric: outerRadius = innerRadius + padding + borderWidth (better-ui/surfaces.md). */
+ dialog{border-radius:var(--r-dialog);overscroll-behavior:contain}
+ dialog::backdrop{overscroll-behavior:contain}
+ dialog.kt-messenger{border-radius:var(--r-dialog)}
+ .cmd-palette-dialog{border-radius:var(--r-dialog)}
+ .cmd-palette-list{overscroll-behavior:contain}
+ .cmd-palette-item{border-radius:var(--r-sm)}
+ .svc-box{border-radius:var(--r-md)}
+ .hubbot-card{border-radius:var(--r-card)}
+ .kub-pop-card,.ktm-tools-popover,.ktm-top-popover{overscroll-behavior:contain}
+ .ktm-tools-popover,.ktm-top-popover{border-radius:var(--r-md)}
+ .peer-card{border-radius:var(--r-dialog);box-shadow:var(--shadow-surface-ring);transition-property: transform, box-shadow;transition-duration: 150ms;transition-timing-function: ease-out}
+ .peer-card footer button{border-radius:var(--r-sm)}
+ .board-col{border-radius:var(--r-dialog)}
+ .task-card{border-radius:var(--r-md)}
+ .af-item{border-radius:var(--r-sm);box-shadow:var(--shadow-surface-ring)}
+ .af-item-badge{border-radius:var(--r-xs)}
+ .gs-tpl-card{border-radius:var(--r-card);box-shadow:var(--shadow-surface-ring);transition-property: transform, box-shadow;transition-duration: 150ms;transition-timing-function: ease-out}
+ .flow-item{border-radius:0 var(--r-lg) var(--r-lg) 0}
+ .inline-status,.send-hint,.toast-notice,.live-flows{border-radius:var(--r-md)}
+ .inline-status,.send-hint,.live-flows{box-shadow:var(--shadow-surface-ring)}
+ .pills{border-radius:var(--r-md)}
+ .pills button{border-radius:var(--r-sm)}
+ .tabs button{border-radius:var(--r-sm) var(--r-sm) 0 0}
+ input:not([type=checkbox]):not([type=radio]),select,textarea{border-radius:var(--r-md)}
+ button{border-radius:var(--r-sm)}
+ .theme-btn,.lang-btn,.camera-controls button,.inspector-close{border-radius:var(--r-sm)}
+ .kt-bubble{border-radius:var(--r-card)}
+ .kt-row.left.first .kt-bubble{border-top-left-radius:6px}
+ .kt-row.right.first .kt-bubble{border-top-right-radius:6px}
+ .ktm-compose-box{border-radius:var(--r-lg)}
+ .ktm-input-row textarea{border-radius:var(--r-sm)}
+ .ktm-util-btn,.ktm-attach-btn,.ktm-send-btn{border-radius:var(--r-pill)}
+ .kt-media-img,#mlbImg{border-radius:var(--r-md);outline:1px solid var(--image-outline);outline-offset:-1px}
+ .attachment img{border-radius:var(--r-sm);outline:1px solid var(--image-outline);outline-offset:-1px}
+ button,.af-item,.task-card,.cmd-palette-item,.ktm-room-item{-webkit-tap-highlight-color:transparent}
+ @media (hover: hover){
+  .peer-card:hover,.gs-tpl-card:hover,.live-flows:hover{box-shadow:var(--shadow-surface-hover)}
+ }
+ @media(max-width:760px){
+  .inspector{border-radius:var(--r-sheet) var(--r-sheet) 0 0}
+ }
+ @media (prefers-reduced-motion: no-preference){
+  .af-item{transition-property: background-color, border-color, transform, box-shadow;transition-duration: 150ms;transition-timing-function: ease-out}
+  .af-item:not(:disabled):active{transform:scale(0.96)}
+ }
  /* --- Onboarding R6 (#155-#164): Mobile Pairing QR, Unified 5-Step Checklist, Interactive Onboarding --- */
  .mobile-pair-block{margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:grid;gap:8px}
  .mobile-pair-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:12px}
@@ -2413,53 +2460,6 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
  :root[data-theme="light"] .gs-tpl-card.is-selected{border-color:#0d9488;box-shadow:0 0 0 1px #0d9488}
  .empty-state-cta:focus-visible{outline:2px solid #38bdf8;outline-offset:2px}
  :root[data-theme="light"] .empty-state-cta:focus-visible{outline-color:#0369a1}
- /* better-ui concentric radius & smooth surfaces */
- /* Radii stay concentric: outerRadius = innerRadius + padding + borderWidth (better-ui/surfaces.md). */
- dialog{border-radius:var(--r-dialog);overscroll-behavior:contain}
- dialog::backdrop{overscroll-behavior:contain}
- dialog.kt-messenger{border-radius:var(--r-dialog)}
- .cmd-palette-dialog{border-radius:var(--r-dialog)}
- .cmd-palette-list{overscroll-behavior:contain}
- .cmd-palette-item{border-radius:var(--r-sm)}
- .svc-box{border-radius:var(--r-md)}
- .hubbot-card{border-radius:var(--r-card)}
- .kub-pop-card,.ktm-tools-popover,.ktm-top-popover{overscroll-behavior:contain}
- .ktm-tools-popover,.ktm-top-popover{border-radius:var(--r-md)}
- .peer-card{border-radius:var(--r-dialog);box-shadow:var(--shadow-surface-ring);transition-property: transform, box-shadow;transition-duration: 150ms;transition-timing-function: ease-out}
- .peer-card footer button{border-radius:var(--r-sm)}
- .board-col{border-radius:var(--r-dialog)}
- .task-card{border-radius:var(--r-md)}
- .af-item{border-radius:var(--r-sm);box-shadow:var(--shadow-surface-ring)}
- .af-item-badge{border-radius:var(--r-xs)}
- .gs-tpl-card{border-radius:var(--r-card);box-shadow:var(--shadow-surface-ring);transition-property: transform, box-shadow;transition-duration: 150ms;transition-timing-function: ease-out}
- .flow-item{border-radius:0 var(--r-lg) var(--r-lg) 0}
- .inline-status,.send-hint,.toast-notice,.live-flows{border-radius:var(--r-md)}
- .inline-status,.send-hint,.live-flows{box-shadow:var(--shadow-surface-ring)}
- .pills{border-radius:var(--r-md)}
- .pills button{border-radius:var(--r-sm)}
- .tabs button{border-radius:var(--r-sm) var(--r-sm) 0 0}
- input:not([type=checkbox]):not([type=radio]),select,textarea{border-radius:var(--r-md)}
- button{border-radius:var(--r-sm)}
- .theme-btn,.lang-btn,.camera-controls button,.inspector-close{border-radius:var(--r-sm)}
- .kt-bubble{border-radius:var(--r-card)}
- .kt-row.left.first .kt-bubble{border-top-left-radius:6px}
- .kt-row.right.first .kt-bubble{border-top-right-radius:6px}
- .ktm-compose-box{border-radius:var(--r-lg)}
- .ktm-input-row textarea{border-radius:var(--r-sm)}
- .ktm-util-btn,.ktm-attach-btn,.ktm-send-btn{border-radius:var(--r-pill)}
- .kt-media-img,#mlbImg{border-radius:var(--r-md);outline:1px solid var(--image-outline);outline-offset:-1px}
- .attachment img{border-radius:var(--r-sm);outline:1px solid var(--image-outline);outline-offset:-1px}
- button,.af-item,.task-card,.cmd-palette-item,.ktm-room-item{-webkit-tap-highlight-color:transparent}
- @media (hover: hover){
-  .peer-card:hover,.gs-tpl-card:hover,.live-flows:hover{box-shadow:var(--shadow-surface-hover)}
- }
- @media(max-width:760px){
-  .inspector{border-radius:var(--r-sheet) var(--r-sheet) 0 0}
- }
- @media (prefers-reduced-motion: no-preference){
-  .af-item{transition-property: background-color, border-color, transform, box-shadow;transition-duration: 150ms;transition-timing-function: ease-out}
-  .af-item:not(:disabled):active{transform:scale(0.96)}
- }
  /* --- Global Kubai Duotone Icons & Unified Menus/Tabs --- */
  .kub-ico{width:15px;height:15px;display:inline-block;flex-shrink:0;vertical-align:-2px;pointer-events:none}
  .kub-ico--sm{width:13px;height:13px}
