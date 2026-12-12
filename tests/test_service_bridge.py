@@ -1087,7 +1087,8 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         self.assertFalse(page3["has_more"])
 
         # Task Board: auto-registration skips trivial chat, merges group fan-out into 1 card,
-        # auto-advances queued -> in_progress (delivery/activity) -> review (all replies) -> done (PATCH)
+        # auto-advances queued -> in_progress (delivery/activity/replies) and NEVER auto-flips to
+        # review/done: completion is human-owned through an explicit PATCH /api/tasks/:id.
         # Clear any earlier auto-tasks first for clean assertions
         t_init = json.loads(urllib.request.urlopen(
             urllib.request.Request(f"{self.base}/api/tasks", headers={"Authorization": f"Bearer {self.token}"}),
@@ -1138,15 +1139,17 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         self.assertEqual(t_mid["status"], "in_progress")
         self.assertEqual(t_mid["responded"], [b_a])
 
-        # Second bot replies -> all 2/2 replied -> transitions to review!
+        # Second bot replies -> all 2/2 replied, but the task STAYS in_progress (human-owned completion)
         self.hub.post_json("/send-message", {"from_id": b_b, "to_id": human["id"], "room_id": "grp:taskroom", "text": "2차 점검도 완료!"})
         t_rev = json.loads(urllib.request.urlopen(
             urllib.request.Request(f"{self.base}/api/tasks", headers={"Authorization": f"Bearer {self.token}"}),
             timeout=5,
         ).read().decode())["tasks"][0]
-        self.assertEqual(t_rev["status"], "review")
+        self.assertEqual(t_rev["status"], "in_progress")
         self.assertEqual(set(t_rev["responded"]), {b_a, b_b})
         self.assertIn("2차 점검도 완료", t_rev["latest_update"])
+        self.assertIsNone(t_rev["completed_at"])
+        self.assertEqual(t_rev["updates"][-1]["kind"], "reply")
 
         # Bot CLI /create-task and /update-task endpoints work directly
         cli_created = self.hub.post_json("/create-task", {
@@ -1166,14 +1169,36 @@ class TestServiceBridgeLiveBroker(unittest.TestCase):
         self.assertEqual(t_interim["status"], "in_progress")
         self.assertGreaterEqual(len(t_interim["updates"]), 2)
 
-        # Final completion reply transitions to review and accumulates timeline
+        # Final completion reply keeps the task in_progress and accumulates the timeline
         self.hub.post_json("/send-message", {"from_id": b_a, "to_id": human["id"], "room_id": f"direct:{b_a}", "text": "최종 게시 완료했습니다!"})
         t_review = next(t for t in json.loads(urllib.request.urlopen(
             urllib.request.Request(f"{self.base}/api/tasks", headers={"Authorization": f"Bearer {self.token}"}),
             timeout=5,
         ).read().decode())["tasks"] if t["id"] == cli_tid)
-        self.assertEqual(t_review["status"], "review")
+        self.assertEqual(t_review["status"], "in_progress")
+        self.assertIsNone(t_review["completed_at"])
+        self.assertIn("최종 게시 완료했습니다", t_review["latest_update"])
         self.assertGreaterEqual(len(t_review["updates"]), 3)
+
+        # Explicit human PATCH still owns review/done transitions
+        def patch_task(payload: dict[str, Any]) -> dict[str, Any]:
+            patch_req = urllib.request.Request(
+                f"{self.base}/api/tasks/{cli_tid}",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"},
+                method="PATCH",
+            )
+            return json.loads(urllib.request.urlopen(patch_req, timeout=5).read().decode())
+
+        p_review = patch_task({"status": "review", "by": human["id"]})
+        self.assertEqual(p_review["status"], "review")
+        p_done = patch_task({"status": "done", "by": human["id"]})
+        self.assertEqual(p_done["status"], "done")
+        self.assertIsNotNone(p_done["completed_at"])
+        # Explicitly reopen so the follow-up + explicit done assertions below stay meaningful
+        p_reopen = patch_task({"status": "in_progress", "by": human["id"]})
+        self.assertEqual(p_reopen["status"], "in_progress")
+        self.assertIsNone(p_reopen["completed_at"])
 
         # Follow-up from board flips back to in_progress and appends followup log
         fu_res = self.hub.post_json(f"/api/tasks/{cli_tid}/followup", {"from_id": human["id"], "text": "링크도 같이 정리해줘"})

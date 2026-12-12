@@ -393,7 +393,8 @@ class TaskTopicRoomsTests(unittest.TestCase):
         self.assertEqual(t_mid["responded"], [bot_a])
         self.assertIn("p99 120ms", t_mid["latest_update"])
 
-        # Second bot replies in task:<id> -> 2/2 responded -> advances to review!
+        # Second bot replies in task:<id> -> 2/2 responded, but the task STAYS in_progress:
+        # completion is human-owned, so no auto-flip to review/done.
         status, r2 = self._req(
             "POST",
             "/send-message",
@@ -408,11 +409,21 @@ class TaskTopicRoomsTests(unittest.TestCase):
         self.assertTrue(r2["ok"])
         t_rev = self._list_tasks()[0]
         self.assertEqual(t_rev["id"], tid)
-        self.assertEqual(t_rev["status"], "review")
+        self.assertEqual(t_rev["status"], "in_progress")
+        self.assertIsNone(t_rev["completed_at"])
         self.assertEqual(set(t_rev["responded"]), {bot_a, bot_b})
         self.assertIn("p99 115ms", t_rev["latest_update"])
         self.assertEqual(t_rev["updates"][-1]["kind"], "reply")
         self.assertEqual(len(self._list_tasks()), 1)
+
+        # Explicit human PATCH owns review/done
+        status, p_review = self._req("PATCH", f"/api/tasks/{tid}", {"status": "review"})
+        self.assertEqual(status, 200)
+        self.assertEqual(p_review["status"], "review")
+        status, p_done = self._req("PATCH", f"/api/tasks/{tid}", {"status": "done"})
+        self.assertEqual(status, 200)
+        self.assertEqual(p_done["status"], "done")
+        self.assertIsNotNone(p_done["completed_at"])
 
     def test_patch_and_delete_task_sync_and_soft_delete_topic_room(self) -> None:
         bot_a = self._register_bot("SyncBotA", pid=3107)

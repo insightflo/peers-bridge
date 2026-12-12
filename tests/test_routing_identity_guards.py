@@ -738,7 +738,14 @@ class RoutingAndIdentityGuardsTests(unittest.TestCase):
         _, listed2 = self._req("GET", "/api/tasks", expected=200)
         t_after = next(t for t in listed2["tasks"] if t["id"] == tid)
         self.assertEqual(t_after["latest_message_id"], topic_reply["id"])
-        self.assertEqual(t_after["status"], "review")
+        # A bot reply never completes a task on its own: it stays in_progress
+        self.assertEqual(t_after["status"], "in_progress")
+        self.assertIsNone(t_after["completed_at"])
+        # Explicit human PATCH still owns the review/done transition
+        _, p_review = self._req("PATCH", f"/api/tasks/{tid}", {"status": "review"}, expected=200)
+        self.assertEqual(p_review["status"], "review")
+        _, p_done = self._req("PATCH", f"/api/tasks/{tid}", {"status": "done"}, expected=200)
+        self.assertEqual(p_done["status"], "done")
 
     def test_topic_room_task_updates_when_reply_to_id_belongs_to_topic_room(self) -> None:
         _, created = self._req(
@@ -770,7 +777,10 @@ class RoutingAndIdentityGuardsTests(unittest.TestCase):
         _, listed = self._req("GET", "/api/tasks", expected=200)
         t_after = next(t for t in listed["tasks"] if t["id"] == tid)
         self.assertEqual(t_after["latest_message_id"], sent["id"])
-        self.assertEqual(t_after["status"], "review")
+        # Human-owned completion: the reply records the update but never flips status
+        self.assertEqual(t_after["status"], "in_progress")
+        self.assertIsNone(t_after["completed_at"])
+        self.assertIn("reply_to 경유 완료 보고", t_after["latest_update"])
 
     def test_legacy_non_topic_task_matching_preserved_alongside_topic_task(self) -> None:
         # Active dedicated topic task for bot_a
@@ -818,7 +828,7 @@ class RoutingAndIdentityGuardsTests(unittest.TestCase):
         _, listed = self._req("GET", "/api/tasks", expected=200)
         by_id = {t["id"]: t for t in listed["tasks"]}
         self.assertEqual(by_id[grp_tid]["latest_message_id"], grp_reply["id"])
-        self.assertEqual(by_id[grp_tid]["status"], "review")
+        self.assertEqual(by_id[grp_tid]["status"], "in_progress")
         self.assertEqual(by_id[topic_tid]["latest_message_id"], topic_latest)
         self.assertNotEqual(by_id[topic_tid]["status"], "review")
 

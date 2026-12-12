@@ -531,14 +531,14 @@ func (d *AsyncDispatcher) executeTurn(item asyncQueuedItem) {
 				d.logf("async_dispatch: update split task #%d on error failed: %v", tid, updErr)
 			}
 		} else {
-			// Finished background work goes to `review`, never straight to `done`:
-			// completion must be confirmed by a human before the task room is hidden.
-			note := "백그라운드 처리 완료 · 확인 대기"
+			// Background work finishing is NOT completion: the task stays
+			// `in_progress` and only its heartbeat note is refreshed. A human owns
+			// the `review`/`done` transition through an explicit status change.
+			note := "백그라운드 응답 도착"
 			if trid != "" {
-				note = fmt.Sprintf("백그라운드 처리 완료 · 확인 대기 (%s)", trid)
+				note = fmt.Sprintf("백그라운드 응답 도착 (%s)", trid)
 			}
 			_, updErr := d.cfg.Hub.UpdateTask(updCtx, tid, map[string]string{
-				"status":        "review",
 				"latest_update": note,
 			})
 			if updErr != nil {
