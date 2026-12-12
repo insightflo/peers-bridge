@@ -139,6 +139,12 @@ class TaskTopicSplitTests(unittest.TestCase):
         finally:
             conn.close()
 
+    @staticmethod
+    def _is_mirror_card(message: dict) -> bool:
+        """True for the settled "answer arrived in task:N" summary card."""
+        text = str(message.get("text") or "")
+        return text.startswith("💬 업무 #") and "(task:" in text and "답변이 도착했습니다." in text
+
     def _peer_by_id(self, peer_id: str) -> dict:
         status, data = self._req("GET", "/api/peers")
         self.assertEqual(status, 200, data)
@@ -828,9 +834,11 @@ class TaskTopicSplitTests(unittest.TestCase):
         anchor_row = self._sqlite_one("SELECT replied_at FROM messages WHERE id = ?", (anchor_id,))
         self.assertIsNotNone(anchor_row[0])
 
-        # direct:<bot> itself got no bot reply for this turn.
+        # direct:<bot> itself got no raw bot reply for this turn (it lives in task:N)
+        # but the settled mirror summary card announced the arrival.
         direct_after = self._room_messages(f"direct:{bot_id}")
         self.assertNotIn(reply["id"], [m["id"] for m in direct_after])
+        self.assertTrue(any(self._is_mirror_card(m) for m in direct_after), direct_after)
 
         # The CLI-bot path (/send-message) is rerouted the same way.
         status, cli_reply = self._req(
@@ -850,8 +858,222 @@ class TaskTopicSplitTests(unittest.TestCase):
             any("CLI 경로 최종 결과도 업무방에 남깁니다." in text for text in task_texts),
             task_texts,
         )
-        direct_texts = [m["text"] for m in self._room_messages(f"direct:{bot_id}")]
-        self.assertFalse(any("CLI 경로 최종 결과도 업무방에 남깁니다." in text for text in direct_texts), direct_texts)
+        direct_msgs_after = self._room_messages(f"direct:{bot_id}")
+        # The raw CLI reply never lands in direct:<bot>; only the settled summary
+        # mirror card carrying the (task:N) jump pill does.
+        self.assertFalse(
+            any(
+                "CLI 경로 최종 결과도 업무방에 남깁니다." in m["text"] and not self._is_mirror_card(m)
+                for m in direct_msgs_after
+            ),
+            direct_msgs_after,
+        )
+        cli_mirror = next(
+            (
+                m
+                for m in direct_msgs_after
+                if self._is_mirror_card(m) and "CLI 경로 최종 결과도 업무방에 남깁니다." in m["text"]
+            ),
+            None,
+        )
+        self.assertIsNotNone(cli_mirror, [m["text"] for m in direct_msgs_after])
+        self.assertIn(
+            f'💬 업무 #{task_id} "캐시 TTL 튜닝"(task:{task_id})에 답변이 도착했습니다.',
+            cli_mirror["text"],
+        )
+        self.assertEqual(cli_mirror["delivered"], 1)
+        self.assertIsNotNone(cli_mirror["replied_at"])
+        self.assertIsNotNone(cli_mirror["unanswered_cleared_at"])
+        # Mirrored replies never create false unanswered alerts for the bot.
+        self.assertEqual(self._peer_by_id(bot_id)["unanswered_count"], 0)
+
+    def _split_direct_room_into_task(self, human_id: str, bot_id: str, *, title: str = "캐시 TTL 튜닝") -> tuple[int, str, int]:
+        """Seed direct:<bot>, split it, and return (task_id, task_room, anchor_id)."""
+        status, anchor = self._req(
+            "POST",
+            "/api/messages",
+            {
+                "from_id": human_id,
+                "to_id": bot_id,
+                "room_id": f"direct:{bot_id}",
+                "text": f"{title}을 별도 업무로 진행해 주세요",
+                "auto_task": False,
+            },
+        )
+        self.assertEqual(status, 201, anchor)
+        anchor_id = int(anchor["id"])
+        self._poll_messages(bot_id)
+
+        status, res = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {
+                "source_room_id": f"direct:{bot_id}",
+                "title": title,
+                "context_mode": "from_message",
+                "anchor_message_id": anchor_id,
+                "notify_bots": True,
+                "post_source_notice": True,
+            },
+        )
+        self.assertEqual(status, 201, res)
+        task_id = int(res["task"]["id"])
+        self._poll_messages(bot_id)
+        return task_id, f"task:{task_id}", anchor_id
+
+    def test_rerouted_task_reply_mirrors_settled_summary_into_source_room(self) -> None:
+        human_id = self._create_human("MirrorBoss")
+        bot_id = self._register_bot("MirrorBot", pid=4160)
+        task_id, task_room, anchor_id = self._split_direct_room_into_task(human_id, bot_id)
+
+        # The in-flight handler still believes it lives in direct:<bot>; quoting the
+        # split anchor reroutes the reply into task:N.
+        reply_text = "캐시 TTL 튜닝 완료했습니다.\n\n결과: TTL 300초 적용\n추가 조치 없음."
+        status, reply = self._req(
+            "POST",
+            "/api/messages",
+            {
+                "from_id": bot_id,
+                "to_id": human_id,
+                "room_id": f"direct:{bot_id}",
+                "reply_to_id": anchor_id,
+                "text": reply_text,
+            },
+        )
+        self.assertEqual(status, 201, reply)
+        self.assertEqual(reply["room_id"], task_room)
+
+        # The full reply lives in task:N ...
+        task_msgs = self._room_messages(task_room)
+        self.assertIn(reply["id"], [m["id"] for m in task_msgs])
+        # ... and it is NOT inserted as a raw reply in direct:<bot>.
+        direct_msgs = self._room_messages(f"direct:{bot_id}")
+        self.assertNotIn(reply["id"], [m["id"] for m in direct_msgs])
+
+        mirrors = [m for m in direct_msgs if self._is_mirror_card(m)]
+        self.assertEqual(len(mirrors), 1, direct_msgs)
+        mirror = mirrors[0]
+        self.assertEqual(mirror["room_id"], f"direct:{bot_id}")
+        self.assertEqual(mirror["to_id"], human_id)
+        self.assertIn(f'💬 업무 #{task_id} "캐시 TTL 튜닝"(task:{task_id})에 답변이 도착했습니다.', mirror["text"])
+        self.assertIn("캐시 TTL 튜닝 완료했습니다.", mirror["text"])
+        self.assertIn("결과: TTL 300초 적용", mirror["text"])
+        # Compact single-line preview: no leftover blank lines from the raw reply.
+        self.assertNotIn("\n\n", mirror["text"])
+        # Settled mirror row: delivered + replied_at + unanswered_cleared_at, so it
+        # can never re-trigger a bot loop nor raise a false unanswered alert.
+        self.assertEqual(mirror["delivered"], 1)
+        self.assertIsNotNone(mirror["replied_at"])
+        self.assertIsNotNone(mirror["unanswered_cleared_at"])
+        self.assertNotEqual(mirror["id"], reply["id"])
+        self.assertEqual(self._peer_by_id(bot_id)["unanswered_count"], 0)
+        # The mirror never woke the bot back up.
+        self.assertEqual(self._poll_messages(bot_id), [])
+
+    def test_direct_task_room_reply_mirrors_before_human_enters_task_room(self) -> None:
+        human_id = self._create_human("GoCliBoss")
+        bot_id = self._register_bot("GoCliBot", pid=4161)
+        task_id, task_room, anchor_id = self._split_direct_room_into_task(human_id, bot_id)
+
+        # The updated Go CLI now addresses `task:N` directly (no source-room reroute)
+        # and quotes the split anchor while the human has not typed inside task:N yet.
+        status, reply = self._req(
+            "POST",
+            "/send-message",
+            {
+                "from_id": bot_id,
+                "to_id": human_id,
+                "room_id": task_room,
+                "reply_to_id": anchor_id,
+                "text": "최종 결과: 재시도 정책 3회로 확정했습니다.",
+            },
+        )
+        self.assertEqual(status, 200, reply)
+        self.assertTrue(
+            any("최종 결과: 재시도 정책 3회로 확정했습니다." in m["text"] for m in self._room_messages(task_room)),
+            self._room_messages(task_room),
+        )
+
+        direct_msgs = self._room_messages(f"direct:{bot_id}")
+        # Only the settled mirror card leaks into the source room, never a raw reply.
+        self.assertFalse(
+            any(
+                "최종 결과: 재시도 정책 3회로 확정했습니다." in m["text"] and not self._is_mirror_card(m)
+                for m in direct_msgs
+            ),
+            direct_msgs,
+        )
+        mirrors = [m for m in direct_msgs if self._is_mirror_card(m)]
+        self.assertEqual(len(mirrors), 1, direct_msgs)
+        mirror = mirrors[0]
+        self.assertIn(f"(task:{task_id})", mirror["text"])
+        self.assertIn("최종 결과: 재시도 정책 3회로 확정했습니다.", mirror["text"])
+        self.assertEqual(mirror["delivered"], 1)
+        self.assertIsNotNone(mirror["replied_at"])
+        self.assertIsNotNone(mirror["unanswered_cleared_at"])
+        self.assertEqual(self._peer_by_id(bot_id)["unanswered_count"], 0)
+
+    def test_mirror_stays_silent_for_bot_to_bot_chatter_and_after_human_enters_task_room(self) -> None:
+        human_id = self._create_human("QuietBoss")
+        bot_id = self._register_bot("QuietMirrorBot", pid=4162)
+        other_bot = self._register_bot("PartnerBot", pid=4163)
+        _task_id, task_room, _anchor_id = self._split_direct_room_into_task(human_id, bot_id)
+
+        # (a) Bot-to-bot collaboration chatter inside task:N must never leak into
+        # direct:<bot> as a mirror card (target is a bot, not a human).
+        status, b2b = self._req(
+            "POST",
+            "/send-message",
+            {
+                "from_id": bot_id,
+                "to_id": other_bot,
+                "room_id": task_room,
+                "text": "B2B_INTERNAL_SYNC: 캐시 무효화 방식 맞춰보죠",
+            },
+        )
+        self.assertEqual(status, 200, b2b)
+        self.assertTrue(
+            any("B2B_INTERNAL_SYNC" in m["text"] for m in self._room_messages(task_room))
+        )
+        direct_msgs = self._room_messages(f"direct:{bot_id}")
+        self.assertFalse(any("B2B_INTERNAL_SYNC" in m["text"] for m in direct_msgs), direct_msgs)
+        self.assertEqual([m for m in direct_msgs if self._is_mirror_card(m)], [], direct_msgs)
+
+        # (b) Once the human chats directly inside task:N, bot replies stay there.
+        status, followup = self._req(
+            "POST",
+            "/api/messages",
+            {
+                "from_id": human_id,
+                "to_id": bot_id,
+                "room_id": task_room,
+                "text": "업무방에서 직접 후속 지시합니다. 5회로 조정해 주세요.",
+                "auto_task": False,
+            },
+        )
+        self.assertEqual(status, 201, followup)
+        self.assertEqual(followup["room_id"], task_room)
+
+        status, reply = self._req(
+            "POST",
+            "/api/messages",
+            {
+                "from_id": bot_id,
+                "to_id": human_id,
+                "room_id": task_room,
+                "reply_to_id": int(followup["id"]),
+                "text": "후속 지시 확인했습니다. 5회로 조정해 업무방에서만 보고드립니다.",
+            },
+        )
+        self.assertEqual(status, 201, reply)
+        self.assertEqual(reply["room_id"], task_room)
+        self.assertIn(reply["id"], [m["id"] for m in self._room_messages(task_room)])
+
+        direct_msgs = self._room_messages(f"direct:{bot_id}")
+        self.assertFalse(
+            any("후속 지시 확인했습니다" in m["text"] for m in direct_msgs), direct_msgs
+        )
+        self.assertEqual([m for m in direct_msgs if self._is_mirror_card(m)], [], direct_msgs)
 
     def test_newer_human_message_in_source_room_is_never_hijacked(self) -> None:
         human_id = self._create_human("Operator")
