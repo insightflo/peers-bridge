@@ -847,8 +847,24 @@ class HubApiClient {
   }
 
   /// Runs a one-shot HubBot brain connectivity check (`POST /hubbot/test`).
-  Future<HubBotTestResult> testHubBotConnection() async {
-    final data = await _requestHubBot('POST', '/hubbot/test');
+  ///
+  /// [override] lets the settings sheet probe the *unsaved* form values
+  /// (`provider`, `base_url`, `model`, `api_key` / `oauth_token`) instead of the
+  /// persisted config, matching the broker's `overrideConfig` support.
+  ///
+  /// Always sends a JSON object body (`{}` when [override] is null) so older
+  /// hubs behind `cloudflared` never receive a bodyless/chunked POST that
+  /// crashes `req.json()`. The 25s timeout exceeds the broker's 20s LLM probe
+  /// so the structured error result always arrives before the client aborts.
+  Future<HubBotTestResult> testHubBotConnection({
+    Map<String, dynamic>? override,
+  }) async {
+    final data = await _requestHubBot(
+      'POST',
+      '/hubbot/test',
+      body: override ?? const <String, dynamic>{},
+      timeout: const Duration(seconds: 25),
+    );
     return HubBotTestResult.fromJson(data);
   }
 

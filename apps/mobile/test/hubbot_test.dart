@@ -619,6 +619,83 @@ void main() {
         isTrue,
       );
     });
+
+    test('testHubBotConnection always sends a JSON object body ({})', () async {
+      final requests = <http.Request>[];
+      final mock = MockClient((req) async {
+        requests.add(req);
+        return http.Response(
+          jsonEncode({'ok': true, 'message': 'ok', 'latency_ms': 5}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final client = HubApiClient(
+        baseUrl: 'https://hub.example.test',
+        token: 'tok',
+        httpClient: mock,
+      );
+
+      final result = await client.testHubBotConnection();
+
+      expect(result.ok, isTrue);
+      expect(result.latencyMs, 5);
+      expect(requests, hasLength(1));
+      final req = requests.single;
+      expect(req.method, 'POST');
+      expect(req.url.path, '/hubbot/test');
+      // Never a bodyless POST: older hubs behind cloudflared crash on empty
+      // chunked bodies reaching `req.json()`.
+      expect(req.body, '{}');
+      expect(req.headers['content-type'], contains('application/json'));
+      expect(jsonDecode(req.body), isEmpty);
+    });
+
+    test('testHubBotConnection forwards the unsaved override payload', () async {
+      final requests = <http.Request>[];
+      final mock = MockClient((req) async {
+        requests.add(req);
+        return http.Response(
+          jsonEncode({
+            'ok': true,
+            'message': '연결 테스트 성공',
+            'provider': 'openai',
+            'model': 'gpt-5.2-override',
+            'latency_ms': 11,
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final client = HubApiClient(
+        baseUrl: 'https://hub.example.test',
+        token: 'tok',
+        httpClient: mock,
+      );
+
+      final result = await client.testHubBotConnection(
+        override: {
+          'provider': 'openai',
+          'base_url': 'https://api.example.test/v1',
+          'model': 'gpt-5.2-override',
+          'api_key': 'sk-live-override',
+        },
+      );
+
+      expect(result.ok, isTrue);
+      expect(result.provider, 'openai');
+      expect(result.model, 'gpt-5.2-override');
+      expect(requests, hasLength(1));
+      final req = requests.single;
+      expect(req.method, 'POST');
+      expect(req.url.path, '/hubbot/test');
+      expect(req.headers['content-type'], contains('application/json'));
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      expect(body['provider'], 'openai');
+      expect(body['base_url'], 'https://api.example.test/v1');
+      expect(body['model'], 'gpt-5.2-override');
+      expect(body['api_key'], 'sk-live-override');
+    });
   });
 
   group('ChatsTab pinned HubBot row', () {
@@ -1128,6 +1205,103 @@ void main() {
       expect(put['base_url'], 'http://127.0.0.1:9090/v1');
       expect(put['model'], 'glm-zcode/glm-5.3');
       expect(put['oauth_token'], 'ocx-bearer-token');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('연결 테스트 sends unsaved API-key form values to '
+        'POST /hubbot/test', (tester) async {
+      final fake = _FakeHub();
+      final controller = await _createController(fake);
+      addTearDown(() async {
+        controller.dispose();
+        await fake.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildLightTheme(),
+          home: Scaffold(body: HubBotSettingsSheet(controller: controller)),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+
+      await tester.tap(find.text('API 키').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byKey(const ValueKey('hubbot-pane-api-key')), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('hubbot-base-url-field')),
+        'https://api.example.test/v1',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('hubbot-model-field')),
+        'gpt-5.2-unsaved',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('hubbot-api-key-field')),
+        '  sk-live-unsaved  ',
+      );
+      await tester.pump();
+
+      final testBtn = find.byKey(const ValueKey('hubbot-test-btn'));
+      await tester.ensureVisible(testBtn);
+      await tester.pump();
+      await tester.tap(testBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+
+      final testReqs = fake.requests
+          .where((r) => r.method == 'POST' && r.url.path == '/hubbot/test')
+          .toList();
+      expect(testReqs, hasLength(1));
+      final body = jsonDecode(testReqs.single.body) as Map<String, dynamic>;
+      expect(body['provider'], 'openai');
+      expect(body['base_url'], 'https://api.example.test/v1');
+      expect(body['model'], 'gpt-5.2-unsaved');
+      expect(body['api_key'], 'sk-live-unsaved');
+
+      expect(find.byKey(const ValueKey('hubbot-feedback')), findsOneWidget);
+      expect(find.textContaining('연결 테스트 성공'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('legacy configured:true + builtin_stage1 header shows the '
+        'builtin fallback copy', (tester) async {
+      final fake = _FakeHub(
+        configPayload: <String, dynamic>{
+          'configured': true,
+          'mode': 'builtin_stage1',
+          'provider': '',
+          'auth_type': 'none',
+          'model': '',
+          'base_url': '',
+          'providers': const <Map<String, dynamic>>[],
+        },
+      );
+      final controller = await _createController(fake);
+      addTearDown(() async {
+        controller.dispose();
+        await fake.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildLightTheme(),
+          home: Scaffold(body: HubBotSettingsSheet(controller: controller)),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+
+      expect(controller.hubBotConfig.configured, isTrue);
+      expect(controller.hubBotConfig.isAutonomous, isFalse);
+      expect(find.textContaining('현재 연결됨'), findsNothing);
+      expect(
+        find.textContaining('기본 모드(무키)로 동작 중입니다'),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
   });

@@ -2515,12 +2515,18 @@ class HubController extends ChangeNotifier {
     return cfg;
   }
 
-  Future<HubBotTestResult> testHubBotConnection() async {
+  /// Probes the HubBot brain.
+  ///
+  /// [override] forwards unsaved settings-sheet form values so the test covers
+  /// exactly what the user just typed (older hubs ignore it).
+  Future<HubBotTestResult> testHubBotConnection({
+    Map<String, dynamic>? override,
+  }) async {
     final c = _client;
     if (c == null) {
       throw HubApiException('연결된 허브가 없습니다.');
     }
-    return c.testHubBotConnection();
+    return c.testHubBotConnection(override: override);
   }
 
   /// Fetches the proactive watchdog briefing.

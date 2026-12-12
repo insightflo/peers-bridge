@@ -597,6 +597,43 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
     return parsed.clamp(1, 1440);
   }
 
+  /// Unsaved form values forwarded to `POST /hubbot/test`.
+  ///
+  /// The broker accepts `overrideConfig` (`provider`, `base_url`, `model`,
+  /// `api_key`, `oauth_token`), so 연결 테스트 probes exactly what the user just
+  /// typed instead of the persisted server config. Older hubs ignore the extra
+  /// payload and fall back to their saved config; an empty map keeps the body a
+  /// valid JSON object `{}` (never a bodyless POST).
+  Map<String, dynamic> _buildTestOverride() {
+    final baseUrl = _baseUrlCtrl.text.trim();
+    final model = _modelCtrl.text.trim();
+    if (_tab == 'api_key') {
+      final override = <String, dynamic>{'provider': _apiProvider};
+      if (baseUrl.isNotEmpty) override['base_url'] = baseUrl;
+      if (model.isNotEmpty) override['model'] = model;
+      final key = _apiKeyCtrl.text.trim();
+      if (key.isNotEmpty) override['api_key'] = key;
+      return override;
+    }
+    if (_tab == 'subscription' && _authProvider == 'oauth-bearer') {
+      final override = <String, dynamic>{'provider': 'oauth-bearer'};
+      if (baseUrl.isNotEmpty) override['base_url'] = baseUrl;
+      if (model.isNotEmpty) override['model'] = model;
+      final token = _oauthTokenCtrl.text.trim();
+      if (token.isNotEmpty) override['oauth_token'] = token;
+      return override;
+    }
+    if (_tab == 'subscription' && _authProvider == 'ocx-proxy') {
+      final override = <String, dynamic>{'provider': 'ocx-proxy'};
+      if (baseUrl.isNotEmpty) override['base_url'] = baseUrl;
+      if (model.isNotEmpty) override['model'] = model;
+      final token = _gatewayTokenCtrl.text.trim();
+      if (token.isNotEmpty) override['oauth_token'] = token;
+      return override;
+    }
+    return const <String, dynamic>{};
+  }
+
   Future<void> _save() async {
     final s = AppStrings.of(context, _controller);
     setState(() {
@@ -668,7 +705,9 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
       _feedback = null;
     });
     try {
-      final result = await _controller.testHubBotConnection();
+      final result = await _controller.testHubBotConnection(
+        override: _buildTestOverride(),
+      );
       if (!mounted) return;
       final latency = result.latencyMs > 0 ? ' (${result.latencyMs}ms)' : '';
       _setFeedback(
@@ -815,7 +854,7 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
               ),
               const SizedBox(height: 2),
               Text(
-                _controller.hubBotConfig.configured
+                _controller.hubBotConfig.isAutonomous
                     ? s.t('현재 연결됨 · 저장하면 즉시 반영됩니다', 'Connected · changes apply on save')
                     : s.t('기본 모드(무키)로 동작 중입니다', 'Running in built-in keyless mode'),
                 maxLines: 1,
