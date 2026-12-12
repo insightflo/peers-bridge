@@ -1220,6 +1220,193 @@ console.log(JSON.stringify({{
         self.assertEqual(result["idlePeer"], 1, result)
 
 
+class AnsweredOngoingTaskNotStalledTests(HubBotOpsTestCase):
+    """Ongoing `in_progress` tasks the bot ALREADY answered are not 멈춤 의심.
+
+    Humans own task completion, so an answered task stays `in_progress` until the
+    human closes it. That must never light the 확인 필요 banner forever.
+    """
+
+    def _briefing(self) -> dict[str, Any]:
+        status, payload = self.request("GET", "/api/hubbot/briefing")
+        self.assertEqual(status, 200, payload)
+        return payload["briefing"]
+
+    def _fixture(self) -> dict[str, Any]:
+        human = self.create_peer("Owner", "human")
+        bot = self.create_peer("GrokBot")
+        task = self.create_task("peers-bridge 홍보", [bot], status="in_progress", dispatch=False)
+        return {"human": human, "bot": bot, "task_id": int(task["id"])}
+
+    def _bot_reply(self, bot: str, human: str, task_id: int, text: str = "홍보 문구 초안 완료했습니다.") -> int:
+        status, payload = self.request(
+            "POST",
+            "/api/messages",
+            {"from_id": bot, "to_id": human, "room_id": f"task:{task_id}", "text": text},
+        )
+        self.assertEqual(status, 201, payload)
+        return int(payload["id"])
+
+    def _idle_bot(self, bot: str) -> None:
+        self.sqlite_exec(
+            "UPDATE peers SET status = 'online', activity = 'idle', activity_updated_at = NULL WHERE id = ?",
+            (bot,),
+        )
+
+    def _make_task_stale(self, task_id: int, minutes: int = 74) -> str:
+        stale = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat().replace("+00:00", "Z")
+        self.sqlite_exec("UPDATE tasks SET updated_at = ? WHERE id = ?", (stale, task_id))
+        return stale
+
+    def _last_update(self, task_id: int) -> dict[str, Any]:
+        raw = self.sqlite_one("SELECT updates_json, responded_json, status FROM tasks WHERE id = ?", (task_id,))
+        self.assertIsNotNone(raw)
+        updates = json.loads(raw[0] or "[]")
+        self.assertTrue(updates, raw)
+        return updates[-1]
+
+    def test_already_answered_ongoing_task_is_not_flagged_as_stalled(self) -> None:
+        ids = self._fixture()
+        self._bot_reply(ids["bot"], ids["human"], ids["task_id"])
+        self._idle_bot(ids["bot"])
+        self._make_task_stale(ids["task_id"])
+
+        last = self._last_update(ids["task_id"])
+        self.assertEqual(last["kind"], "reply")
+        self.assertEqual(last["by"], ids["bot"])
+        # The task intentionally stays open until the human closes it.
+        self.assertEqual(self.sqlite_one("SELECT status FROM tasks WHERE id = ?", (ids["task_id"],))[0], "in_progress")
+
+        briefing = self._briefing()
+        self.assertEqual(briefing["stalled_tasks"], [], briefing)
+        self.assertEqual(briefing["needs_you_count"], 0, briefing)
+        self.assertEqual(briefing["unanswered_rooms"], [], briefing)
+        scan = self.scan({"post_to_chat": False})
+        self.assertEqual(scan["new_alerts_count"], 0, scan)
+
+    def test_human_followup_without_reply_is_flagged_again(self) -> None:
+        ids = self._fixture()
+        self._bot_reply(ids["bot"], ids["human"], ids["task_id"])
+        self._idle_bot(ids["bot"])
+        self._make_task_stale(ids["task_id"])
+        self.assertEqual(self._briefing()["stalled_tasks"], [])
+
+        status, payload = self.request(
+            "POST",
+            f"/api/tasks/{ids['task_id']}/followup",
+            {"from_id": ids["human"], "text": "그 카피 좀 더 짧게 다시 써주세요"},
+        )
+        self.assertEqual(status, 201, payload)
+        # The follow-up is dispatched but the bot does not answer for >15m.
+        self.sqlite_exec(
+            "UPDATE messages SET delivered = 1, from_kind = 'peer', sent_at = '2020-01-01T00:00:00.000Z' "
+            "WHERE room_id = ? AND from_id = ?",
+            (f"task:{ids['task_id']}", ids["human"]),
+        )
+        self._make_task_stale(ids["task_id"])
+
+        last = self._last_update(ids["task_id"])
+        self.assertEqual(last["kind"], "followup")
+
+        briefing = self._briefing()
+        self.assertEqual(len(briefing["stalled_tasks"]), 1, briefing)
+        self.assertEqual(briefing["stalled_tasks"][0]["id"], ids["task_id"])
+        self.assertEqual(briefing["stalled_tasks"][0]["room_id"], f"task:{ids['task_id']}")
+        self.assertGreaterEqual(briefing["needs_you_count"], 1, briefing)
+
+    def test_replied_task_with_stale_working_bot_is_still_flagged(self) -> None:
+        # A genuinely hung mid-turn bot (`working` with a heartbeat older than the
+        # stall threshold) stays stalled even after an earlier reply. Proven at the
+        # ops-module boundary: the live broker's presence sweep rewrites stale
+        # `working` to `idle` before the next briefing.
+        script = f"""
+import {{ Database }} from "bun:sqlite";
+import {{ HubBotOps, ensureHubBotOpsSchema }} from "{OPS_PATH.resolve().as_uri()}";
+
+const now = Date.now();
+const stale = "2020-01-01T00:00:00.000Z";
+const fresh = new Date(now - 60_000).toISOString();
+const baseTask = {{
+  id: 3,
+  title: "peers-bridge 홍보",
+  status: "in_progress",
+  assignees: ["bot1"],
+  room_id: "task:3",
+  latest_update: "홍보 문구 초안 완료했습니다.",
+  updated_at: stale,
+}};
+const repliedTask = {{
+  ...baseTask,
+  last_update_kind: "reply",
+  last_update_by: "bot1",
+  responded: ["bot1"],
+  has_unanswered_human_message: false,
+}};
+const basePeer = {{
+  id: "bot1",
+  alias: "Grok Bot",
+  name: "Grok Bot",
+  kind: "peer",
+  role: "bot",
+  status: "online",
+  activity: "idle",
+  active_tasks: 0,
+  unanswered_count: 0,
+  is_host_container: false,
+}};
+function stalled(task, peer) {{
+  const host = {{
+    listPeers() {{ return [peer]; }},
+    listTasks() {{ return [task]; }},
+    listPendingApprovals() {{ return []; }},
+    listUnansweredRooms() {{ return []; }},
+    postToHubChat() {{ return {{ id: 1, from_id: "hubbot", text: "", created_at: "" }}; }},
+    broadcastSnapshot() {{}},
+    getWatchdogConfig() {{ return {{ proactive_watchdog: true, stall_threshold_minutes: 15, watchdog_cooldown_minutes: 30 }}; }},
+    createMissionTask() {{ return {{ task_id: 1, room_id: "task:1" }}; }},
+  }};
+  const db = new Database(":memory:");
+  ensureHubBotOpsSchema(db);
+  return new HubBotOps(db, host).computeBriefing(now).stalled_tasks.length;
+}}
+console.log(JSON.stringify({{
+  answeredReply: stalled(repliedTask, {{ ...basePeer }}),
+  answeredAdminNote: stalled(
+    {{ ...baseTask, last_update_kind: "note", last_update_by: "dashboard", responded: ["bot1"], has_unanswered_human_message: false }},
+    {{ ...basePeer }},
+  ),
+  humanFollowup: stalled(
+    {{ ...baseTask, last_update_kind: "followup", last_update_by: "human1", responded: [], has_unanswered_human_message: true }},
+    {{ ...basePeer }},
+  ),
+  answeredButUnansweredHumanMessage: stalled(
+    {{ ...repliedTask, has_unanswered_human_message: true }},
+    {{ ...basePeer }},
+  ),
+  answeredButStaleWorking: stalled(
+    repliedTask,
+    {{ ...basePeer, activity: "working", activity_updated_at: stale, last_seen: stale }},
+  ),
+  answeredButFreshWorking: stalled(
+    repliedTask,
+    {{ ...basePeer, activity: "working", activity_updated_at: fresh, last_seen: fresh }},
+  ),
+  noReplyYet: stalled(
+    {{ ...baseTask, last_update_kind: "created", last_update_by: "human1", responded: [] }},
+    {{ ...basePeer }},
+  ),
+}}));
+"""
+        result = _run_bun_script(script)
+        self.assertEqual(result["answeredReply"], 0, result)
+        self.assertEqual(result["answeredAdminNote"], 0, result)
+        self.assertEqual(result["humanFollowup"], 1, result)
+        self.assertEqual(result["answeredButUnansweredHumanMessage"], 1, result)
+        self.assertEqual(result["answeredButStaleWorking"], 1, result)
+        self.assertEqual(result["answeredButFreshWorking"], 0, result)
+        self.assertEqual(result["noReplyYet"], 1, result)
+
+
 class WatchdogGlobalQuietTests(HubBotOpsTestCase):
     """Global quiet window: a burst of *brand-new* signals still cannot page
     the CEO more often than HUBBOT_WATCHDOG_GLOBAL_COOLDOWN_MINUTES."""
