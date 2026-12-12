@@ -1943,7 +1943,9 @@ class DemoHubApiClient extends HubApiClient {
   }
 
   @override
-  Future<HubBotTestResult> testHubBotConnection() async => HubBotTestResult(
+  Future<HubBotTestResult> testHubBotConnection({
+    Map<String, dynamic>? override,
+  }) async => HubBotTestResult(
     ok: _hubBotConfig.configured || _hubBotInfo.configured,
     message: _hubBotConfig.configured
         ? _t('연결 테스트 성공', 'Connection test passed')
