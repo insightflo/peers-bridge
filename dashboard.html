@@ -1132,6 +1132,41 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 @media (max-width:340px){.hrc-cta-row{grid-template-columns:1fr}.hrc-btn{min-height:34px;padding:7px 12px;white-space:normal}}
 @media (prefers-reduced-motion:reduce){.ktm-work-bar .ktm-work-dot{animation:none!important}.hrc-btn{transition:none}}
 
+/* --- Chat quick tools: bell popover (needs-you + 4x2 grid), header online dot & report-card status dot/metric chips --- */
+.ktm-head-online{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto;padding:2px 8px;border-radius:var(--r-pill);border:1px solid var(--ok-border);background:var(--success-bg);color:var(--success-text);font-size:10.5px;font-weight:700;line-height:1.35;white-space:nowrap}
+.ktm-head-online[hidden]{display:none!important}
+.ktm-head-online-dot{width:6px;height:6px;flex:0 0 auto;border-radius:50%;background:#059669}
+.ktm-head .ktm-head-acts .cqt-bell-btn{position:relative}
+.ktm-head .ktm-head-acts .cqt-bell-dot{position:absolute;top:5px;right:6px;width:6px;height:6px;border-radius:50%;background:var(--hrc-primary-bg);box-shadow:0 0 0 1.5px var(--kt-head-bg);pointer-events:none}
+.ktm-head .ktm-head-acts .cqt-bell-dot[hidden]{display:none!important}
+.cqt-popover{position:absolute;top:52px;right:14px;z-index:32;width:min(328px,calc(100% - 24px));max-height:min(70vh,520px);padding:10px;display:grid;gap:9px;border-radius:var(--r-card);border:1px solid var(--dialog-border);background:var(--dialog-bg);color:var(--text);box-shadow:var(--dialog-shadow);overflow-y:auto;overscroll-behavior:contain;-webkit-tap-highlight-color:transparent}
+.cqt-popover[hidden]{display:none!important}
+.cqt-body{display:grid;gap:9px;min-width:0}
+.cqt-needs{display:grid;gap:6px;padding:9px 11px;border:1px solid var(--hrc-amber-border);border-left:3px solid var(--amber);border-radius:0 var(--r-sm) var(--r-sm) 0;background:var(--hrc-amber-bg);color:var(--hrc-amber-ink)}
+.cqt-needs-title{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;line-height:1.35;font-variant-numeric:tabular-nums}
+.cqt-needs-ico{width:14px;height:14px;flex:0 0 auto;color:var(--amber)}
+.cqt-needs-sub{margin:0;font-size:11.5px;line-height:1.45;overflow-wrap:anywhere}
+.cqt-needs-links{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.cqt-needs-link{display:inline-flex;align-items:center;gap:4px;min-height:26px;padding:3px 10px;border-radius:var(--r-pill);border:1px solid currentColor;background:transparent;color:inherit;font-size:11px;font-weight:700;white-space:nowrap;cursor:pointer}
+.cqt-sec-title{font-size:10px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--muted)}
+.cqt-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.cqt-tool{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:58px;padding:7px 4px;border-radius:var(--r-sm);border:1px solid var(--border-subtle);background:var(--btn-bg);color:var(--text);font-size:10.5px;font-weight:600;line-height:1.25;text-align:center;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.cqt-tool-ico{width:17px;height:17px;flex:0 0 auto;color:var(--cyan)}
+.cqt-tool-lbl{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cqt-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:32px;padding:6px 10px;border-radius:var(--r-sm);border:1px solid var(--border-subtle);background:var(--panel-card-head);color:var(--soft);font-size:11.5px;font-weight:700;cursor:pointer}
+.cqt-foot-chev{flex:0 0 auto;font-size:12px;line-height:1;color:var(--muted)}
+.hrc-meta-row{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;min-width:0}
+.hrc-metric-chip{display:inline-flex;align-items:center;padding:1px 7px;border-radius:var(--r-pill);border:1px solid var(--msg-doc-hairline);background:var(--msg-doc-card);color:var(--msg-doc-muted);font-size:10px;font-weight:700;line-height:1.4;white-space:nowrap;font-variant-numeric:tabular-nums}
+.hrc-status-dot{width:6px;height:6px;flex:0 0 auto;margin-right:5px;border-radius:50%;background:currentColor}
+.hrc-status-pill.is-info .hrc-status-dot{background:#0284C7}
+.hrc-status-pill.is-review .hrc-status-dot{background:#D97706}
+.hrc-status-pill.is-neutral .hrc-status-dot{background:#64748B}
+.hrc-status-pill.is-success .hrc-status-dot{background:#059669}
+.hrc-status-pill.is-danger .hrc-status-dot{background:#DC2626}
+.hrc-status-pill.is-warn .hrc-status-dot{background:#D97706}
+@media (hover: hover){.cqt-tool:hover,.cqt-foot:hover{border-color:var(--btn-active-border);background:var(--btn-active-bg);color:var(--text)}.cqt-needs-link:hover{border-color:var(--amber);background:color-mix(in srgb,var(--amber) 12%,transparent);color:inherit}}
+@media (max-width:520px){.cqt-popover{top:48px;right:8px;left:8px;width:auto}}
+
 /* --- R1 UX Polish: W1 Command Palette & Shortcuts, W2 Triage Sidebar, W3 Board Quick-Add, W4 Search/Divider/Code-Copy, W5 Optimistic/Empty/Toast --- */
 .unread-dot,.board-col-cnt,.ktm-room-cnt,.ktm-room-search-count,.ktm-room-sec-triage{font-variant-numeric:tabular-nums}
 .toast-notice{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center}
@@ -3843,6 +3878,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
      <button type="button" id="ktmRoomAvatarBtn" class="ktm-head-av-btn" hidden aria-label="봇 아바타 변경" aria-haspopup="dialog" aria-controls="botAvatarDialog" title="클릭해 봇 아바타 변경"></button>
      <h3 id="ktmRoomTitle" class="ktm-head-title">전체 대화방</h3>
      <span id="ktmBotRelayBadge" class="ktm-bot-relay-badge" hidden>봇 단톡</span>
+     <span id="ktmHeadOnlineBadge" class="ktm-head-online" aria-label="온라인"><span class="ktm-head-online-dot" aria-hidden="true"></span><span class="ktm-head-online-lbl">Online</span></span>
      <button type="button" id="ktmRenameBtn" class="ktm-rename-btn" hidden title="방 이름 변경" aria-label="Rename room"><span class="kub-ico-slot" data-kub-ico="edit" data-kub-size="sm" aria-hidden="true"></span></button>
      <form id="ktmRenameForm" class="ktm-rename-form" hidden>
       <input type="text" id="ktmRenameInput" maxlength="48" autocomplete="off" placeholder="새 방 이름 (비우면 멤버 이름)">
@@ -3873,10 +3909,12 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
     <button type="button" id="ktmDensityBtn" class="ktm-density-btn ktm-icon-tab" aria-pressed="false" aria-label="채팅 밀도 전환" title="채팅 밀도 전환 (여유/컴팩트)"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect class="ktm-ico-duo" x="3" y="5" width="18" height="14" rx="2" fill="currentColor" fill-opacity="0.14" stroke="none"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
     <button type="button" id="ktmSoundBtn" class="ktm-sound-btn ktm-icon-tab" aria-pressed="false" aria-label="알림음 켜기" title="새 메시지·승인 알림음 켜기/끄기"><svg class="ktm-ico ktm-ico-on" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" hidden><g class="ktm-ico-bell"><path class="ktm-ico-duo" d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" fill="currentColor" fill-opacity="0.14"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></g></svg><svg class="ktm-ico ktm-ico-off" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><g class="ktm-ico-bell"><path class="ktm-ico-duo" d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5" fill="currentColor" fill-opacity="0.14"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></g><path d="m2 2 20 20"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
     <button type="button" id="ktmRoomSearchToggle" class="ktm-search-btn ktm-icon-tab" aria-label="대화방 내 검색" aria-expanded="false" aria-controls="ktmRoomSearchBar" title="대화방 내 검색 (Ctrl+F / ⌘F)"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><g class="ktm-ico-search"><circle class="ktm-ico-duo" cx="11" cy="11" r="7" fill="currentColor" fill-opacity="0.14"/><path d="m21 21-4.3-4.3"/></g></svg><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
+    <button type="button" id="chatQuickToolsBellBtn" class="cqt-bell-btn ktm-icon-tab" aria-label="알림 및 빠른 도구" aria-haspopup="dialog" aria-expanded="false" aria-controls="chatQuickToolsPopover" title="알림 및 빠른 도구"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><g class="ktm-ico-bell"><path class="ktm-ico-duo" d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" fill="currentColor" fill-opacity="0.14"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></g></svg><span class="cqt-bell-dot" aria-hidden="true"></span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
     <button type="button" id="ktmHubBotSettingsBtn" class="ktm-hubbot-settings-btn" hidden aria-label="허브봇 AI 두뇌 설정" aria-haspopup="dialog" aria-controls="hubbotSettingsDialog" title="AI 두뇌 · 구독 인증 · API 키 설정"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect class="ktm-ico-duo" x="4.5" y="7.5" width="15" height="11.5" rx="3" fill="currentColor" fill-opacity="0.14"/><path d="M12 4v3.5M9.5 12.5v1.2M14.5 12.5v1.2M9.5 16h5"/></svg><span class="ktm-btn-lbl kub-lbl">AI 두뇌 설정</span><svg class="ktm-tab-fillet ktm-tab-fillet-l" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M10 0V10H0V9.5H.5A9 9 0 0 0 9.5.5V0Z"/><path class="ktm-fillet-stroke" d="M0 9.5H.5A9 9 0 0 0 9.5.5V0"/></svg><svg class="ktm-tab-fillet ktm-tab-fillet-r" aria-hidden="true" viewBox="0 0 10 10"><path class="ktm-fillet-fill" d="M0 0V10H10V9.5H9.5A9 9 0 0 1 .5.5V0Z"/><path class="ktm-fillet-stroke" d="M10 9.5H9.5A9 9 0 0 1 .5.5V0"/></svg></button>
     <button type="button" id="ktmClose" class="ktm-close-btn ktm-icon-tab" aria-label="Close" title="닫기"><svg class="ktm-ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle class="ktm-ico-duo" cx="12" cy="12" r="9" fill="currentColor" fill-opacity="0.14" stroke="none"/><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
    </div>
   </header>
+  <div id="chatQuickToolsPopover" class="cqt-popover" role="dialog" aria-label="알림 및 빠른 도구" hidden></div>
   <div id="ktmBookmarksPopover" class="ktm-top-popover" role="dialog" aria-label="저장된 메시지" hidden>
    <header class="ktm-top-popover-head"><span id="ktmBookmarksPopTitle"><span class="kub-ico-slot" data-kub-ico="star" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">저장된 메시지</span></span><button type="button" id="ktmBookmarksPopClose" aria-label="북마크 패널 닫기">×</button></header>
    <div id="ktmBookmarksPopList" class="ktm-top-popover-body"></div>
@@ -20057,8 +20095,9 @@ function normalizeHubBotCardSpec(value) {
  }).filter(action => action.label || action.prompt);
  const title = text(src.title).trim();
  const subtitle = text(src.subtitle).trim();
- if (!title && !subtitle && !items.length && !callout && !actions.length) return null;
- return { title, subtitle, items, callout, actions };
+ const metrics = (Array.isArray(src.metrics) ? src.metrics : []).map(value => text(value).trim()).filter(Boolean).slice(0, 4);
+ if (!title && !subtitle && !items.length && !callout && !actions.length && !metrics.length) return null;
+ return { title, subtitle, metrics, items, callout, actions };
 }
 function extractHubBotCardFencedSpec(source) {
  const m = /```[ \t]*hubbot-card[ \t]*\n([\s\S]*?)```/i.exec(text(source));
@@ -20140,10 +20179,16 @@ function renderHubBotReportCard(spec, handlers) {
   card.append(titleNode);
  }
  const subtitle = text(data.subtitle).trim();
- if (subtitle) {
-  const subtitleNode = el('div', 'hrc-subtitle');
-  subtitleNode.textContent = subtitle;
-  card.append(subtitleNode);
+ const metrics = (Array.isArray(data.metrics) ? data.metrics : []).map(value => text(value).trim()).filter(Boolean).slice(0, 4);
+ if (subtitle || metrics.length) {
+  const metaRow = el('div', 'hrc-meta-row');
+  if (subtitle) {
+   const subtitleNode = el('div', 'hrc-subtitle');
+   subtitleNode.textContent = subtitle;
+   metaRow.append(subtitleNode);
+  }
+  for (const metric of metrics) metaRow.append(el('span', 'hrc-metric-chip', metric));
+  card.append(metaRow);
  }
  const items = Array.isArray(data.items) ? data.items : [];
  if (items.length) {
@@ -20165,7 +20210,14 @@ function renderHubBotReportCard(spec, handlers) {
    row.append(main);
    const tone = normalizeHubBotCardTone(item && item.tone, 'neutral');
    const pill = el('span', 'hrc-status-pill is-' + tone);
-   pill.textContent = text(item && item.badge).trim() || HRC_TONE_LABELS[tone] || '';
+   const statusDot = document.createElement('span');
+   statusDot.className = 'hrc-status-dot';
+   statusDot.setAttribute('aria-hidden', 'true');
+   pill.appendChild(statusDot);
+   const pillLabel = document.createElement('span');
+   pillLabel.className = 'hrc-status-lbl';
+   pillLabel.textContent = text(item && item.badge).trim() || HRC_TONE_LABELS[tone] || '';
+   pill.appendChild(pillLabel);
    row.append(pill);
    list.append(row);
   }
@@ -31181,6 +31233,7 @@ function renderHubBotNeedsYouBar() {
   toggle.setAttribute('aria-label', lbl);
   toggle.title = lbl;
  }
+ syncChatQuickToolsBellDot();
 }
 async function loadHubBotBriefing(force = false) {
  if (!hubBotSnapshot()) return null;
@@ -31914,6 +31967,231 @@ if ($('hubbotStallMinutes')) $('hubbotStallMinutes').addEventListener('change', 
  const input = $('hubbotStallMinutes');
  if (input) input.value = String(hubBotClampStallMinutes(input.value));
 });
+
+// --- Chat quick tools popover (bell) + header online badge (start) ---
+const CQT_POPOVER_ID = 'chatQuickToolsPopover';
+const CQT_BELL_ID = 'chatQuickToolsBellBtn';
+function cqtIconShapes(name) {
+ const shapes = {
+  bell: [['path', { d: 'M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9' }], ['path', { d: 'M10.3 21a1.94 1.94 0 0 0 3.4 0' }]],
+  apps: [['rect', { x: '3.5', y: '3.5', width: '7', height: '7', rx: '1.6' }], ['rect', { x: '13.5', y: '3.5', width: '7', height: '7', rx: '1.6' }], ['rect', { x: '3.5', y: '13.5', width: '7', height: '7', rx: '1.6' }], ['rect', { x: '13.5', y: '13.5', width: '7', height: '7', rx: '1.6' }]],
+  control: [['circle', { cx: '12', cy: '12', r: '3.2' }], ['path', { d: 'M12 3.4v2.2M12 18.4v2.2M4.6 7.9l1.9 1.1M17.5 15l1.9 1.1M4.6 16.1l1.9-1.1M17.5 9l1.9-1.1' }]],
+  search: [['circle', { cx: '11', cy: '11', r: '6.5' }], ['path', { d: 'm20 20-4.2-4.2' }]],
+  people: [['path', { d: 'M15.5 20.5v-1.8a3.7 3.7 0 0 0-3.7-3.7H6.7A3.7 3.7 0 0 0 3 18.7v1.8' }], ['circle', { cx: '9.2', cy: '7.6', r: '3.4' }], ['path', { d: 'M20.8 20.5v-1.8a3.7 3.7 0 0 0-2.8-3.6M15.6 4.4a3.7 3.7 0 0 1 0 7.1' }]],
+  call: [['path', { d: 'M20.5 16.9v2.3a1.9 1.9 0 0 1-2.1 1.9 18.6 18.6 0 0 1-8.1-2.9 18.3 18.3 0 0 1-5.6-5.6A18.6 18.6 0 0 1 1.8 4.1 1.9 1.9 0 0 1 3.7 2h2.3a1.9 1.9 0 0 1 1.9 1.6c.1.9.3 1.7.6 2.5a1.9 1.9 0 0 1-.4 2L7 9.3a15 15 0 0 0 5.6 5.6l1.2-1.1a1.9 1.9 0 0 1 2-.4c.8.3 1.6.5 2.5.6a1.9 1.9 0 0 1 1.6 1.9z' }]],
+  speaker: [['path', { d: 'M11 5 6.5 9H3v6h3.5L11 19V5z' }], ['path', { d: 'M15.5 8.5a5 5 0 0 1 0 7' }], ['path', { d: 'M18.8 5.2a10 10 0 0 1 0 13.6' }]],
+  refresh: [['path', { d: 'M20.5 11.5a8.5 8.5 0 1 1-2.6-6' }], ['path', { d: 'M20.5 4v4.5H16' }]],
+  more: [['circle', { cx: '6', cy: '12', r: '1.4' }], ['circle', { cx: '12', cy: '12', r: '1.4' }], ['circle', { cx: '18', cy: '12', r: '1.4' }]],
+ };
+ return shapes[name] || shapes.more;
+}
+function createCqtIcon(name, className) {
+ const ns = 'http://www.w3.org/2000/svg';
+ const svg = document.createElementNS(ns, 'svg');
+ svg.setAttribute('class', className || 'cqt-tool-ico');
+ svg.setAttribute('viewBox', '0 0 24 24');
+ svg.setAttribute('fill', 'none');
+ svg.setAttribute('stroke', 'currentColor');
+ svg.setAttribute('stroke-width', '1.75');
+ svg.setAttribute('stroke-linecap', 'round');
+ svg.setAttribute('stroke-linejoin', 'round');
+ svg.setAttribute('aria-hidden', 'true');
+ svg.setAttribute('focusable', 'false');
+ for (const shape of cqtIconShapes(name)) {
+  const node = document.createElementNS(ns, shape[0]);
+  for (const key of Object.keys(shape[1])) node.setAttribute(key, shape[1][key]);
+  svg.appendChild(node);
+ }
+ return svg;
+}
+function cqtOpenHubBotTab(tabId) {
+ if (typeof openHubBotSettingsDialog !== 'function') return;
+ void openHubBotSettingsDialog($(CQT_BELL_ID), tabId);
+}
+function cqtClickIfPresent(id) {
+ const node = $(id);
+ if (!node || typeof node.click !== 'function') return false;
+ node.click();
+ return true;
+}
+function cqtOpenPeersPanel() {
+ if (!($('panel-peers'))) return;
+ if (typeof setInspectorCollapsed === 'function') setInspectorCollapsed(false);
+ if (typeof setTab === 'function') setTab('peers');
+ $('panel-peers').scrollTop = 0;
+}
+function cqtRefreshSnapshot() {
+ if (typeof refresh !== 'function') return;
+ void refresh();
+}
+function cqtOpenRoomMenu() {
+ if (cqtClickIfPresent('ktmRoomMenuBtn')) return;
+ cqtClickIfPresent('moreToolsBtn');
+}
+function chatQuickToolDefs() {
+ return [
+  { id: 'apps', ko: '앱·모듈', en: 'Apps', icon: 'apps', run: () => cqtOpenHubBotTab('hubbotTabOps') },
+  { id: 'control', ko: '설정·제어', en: 'Controls', icon: 'control', run: () => cqtOpenHubBotTab('hubbotTabSub') },
+  { id: 'search', ko: '검색', en: 'Search', icon: 'search', run: () => { if (typeof openKtmRoomSearch === 'function') openKtmRoomSearch(); } },
+  { id: 'people', ko: '담당자', en: 'People', icon: 'people', run: () => cqtOpenPeersPanel() },
+  { id: 'call', ko: '음성 통화', en: 'Voice call', icon: 'call', run: () => cqtClickIfPresent('ktmCallBtn') },
+  { id: 'speaker', ko: '소리·스피커', en: 'Sound', icon: 'speaker', run: () => cqtClickIfPresent('ktmAutoReadBtn') },
+  { id: 'refresh', ko: '새로고침', en: 'Refresh', icon: 'refresh', run: () => cqtRefreshSnapshot() },
+  { id: 'more', ko: '더보기', en: 'More', icon: 'more', run: () => cqtOpenRoomMenu() },
+ ];
+}
+function cqtNeedsCount() {
+ try {
+  if (typeof hubBotSnapshotNumber === 'function') return Math.max(0, Number(hubBotSnapshotNumber('needs_you_count')) || 0);
+ } catch {}
+ return 0;
+}
+function buildChatQuickToolsPopover(needsCount) {
+ const count = Math.max(0, Number(needsCount) || 0);
+ const body = el('div', 'cqt-body');
+ const needs = el('div', 'cqt-needs');
+ const needsTitle = el('div', 'cqt-needs-title');
+ needsTitle.appendChild(createCqtIcon('bell', 'cqt-needs-ico'));
+ needsTitle.appendChild(el('span', 'cqt-needs-title-lbl', count > 0 ? t('확인 필요 ' + count + '건', count + ' need you') : t('확인 필요 0건', 'Nothing needs you')));
+ needs.appendChild(needsTitle);
+ needs.appendChild(el('p', 'cqt-needs-sub', t('승인·멈춤 작업이 기다리고 있습니다.', 'Approvals and stalled tasks are waiting.')));
+ const needsLinks = el('div', 'cqt-needs-links');
+ const scanBtn = el('button', 'cqt-needs-link', t('지금 점검', 'Scan now'));
+ scanBtn.type = 'button';
+ scanBtn.addEventListener('click', () => { closeChatQuickToolsPopover(); void scanHubBotWatchdog(); });
+ const rulesBtn = el('button', 'cqt-needs-link', t('규칙·미션', 'Rules · Missions'));
+ rulesBtn.type = 'button';
+ rulesBtn.addEventListener('click', () => { closeChatQuickToolsPopover(); cqtOpenHubBotTab('hubbotTabMemories'); });
+ needsLinks.append(scanBtn, rulesBtn);
+ needs.appendChild(needsLinks);
+ body.appendChild(needs);
+ body.appendChild(el('div', 'cqt-sec-title', t('빠른 도구', 'Quick tools')));
+ const grid = el('div', 'cqt-grid');
+ for (const def of chatQuickToolDefs()) {
+  const tool = el('button', 'cqt-tool');
+  tool.type = 'button';
+  tool.dataset.cqtTool = def.id;
+  tool.setAttribute('aria-label', t(def.ko, def.en));
+  tool.appendChild(createCqtIcon(def.icon, 'cqt-tool-ico'));
+  tool.appendChild(el('span', 'cqt-tool-lbl', t(def.ko, def.en)));
+  tool.addEventListener('click', () => {
+   closeChatQuickToolsPopover();
+   if (typeof def.run === 'function') def.run();
+  });
+  grid.appendChild(tool);
+ }
+ body.appendChild(grid);
+ const foot = el('button', 'cqt-foot');
+ foot.type = 'button';
+ foot.dataset.cqtAction = 'settings';
+ foot.appendChild(el('span', 'cqt-foot-lbl', t('알림 및 도구 설정', 'Notification & tool settings')));
+ foot.appendChild(el('span', 'cqt-foot-chev', '>'));
+ foot.addEventListener('click', () => { closeChatQuickToolsPopover(); cqtOpenHubBotTab('hubbotTabSub'); });
+ body.appendChild(foot);
+ return body;
+}
+function positionChatQuickToolsPopover() {
+ const pop = $(CQT_POPOVER_ID), bell = $(CQT_BELL_ID);
+ const host = pop ? pop.parentElement : null;
+ if (!pop || !bell || !host) return;
+ if (typeof bell.getBoundingClientRect !== 'function' || typeof host.getBoundingClientRect !== 'function') return;
+ const bellRect = bell.getBoundingClientRect();
+ const hostRect = host.getBoundingClientRect();
+ if (!bellRect || !hostRect) return;
+ const top = Math.round(bellRect.bottom - hostRect.top + 6);
+ pop.style.top = (top > 0 ? top : 52) + 'px';
+ if (hostRect.width > 0 && hostRect.width <= 520) {
+  pop.style.left = '';
+  pop.style.right = '';
+  return;
+ }
+ const width = pop.offsetWidth || 0;
+ if (width > 0 && hostRect.width > 0) {
+  const maxLeft = Math.max(8, hostRect.width - width - 8);
+  const left = Math.round(Math.min(Math.max(8, bellRect.right - hostRect.left - width), maxLeft));
+  pop.style.left = left + 'px';
+  pop.style.right = 'auto';
+ }
+}
+function cqtBellDotShouldShow() {
+ if (cqtNeedsCount() > 0) return true;
+ try {
+  if (typeof firstUnreadRoomId === 'function' && firstUnreadRoomId()) return true;
+ } catch {}
+ return false;
+}
+function syncChatQuickToolsBellDot() {
+ const dot = document.querySelector('#' + CQT_BELL_ID + ' .cqt-bell-dot');
+ if (!dot) return;
+ dot.hidden = !cqtBellDotShouldShow();
+}
+function openChatQuickToolsPopover() {
+ const pop = $(CQT_POPOVER_ID), bell = $(CQT_BELL_ID);
+ if (!pop) return;
+ pop.replaceChildren(buildChatQuickToolsPopover(cqtNeedsCount()));
+ pop.hidden = false;
+ if (bell) bell.setAttribute('aria-expanded', 'true');
+ positionChatQuickToolsPopover();
+ syncChatQuickToolsBellDot();
+ const firstLink = pop.querySelector('.cqt-needs-link');
+ if (firstLink && typeof firstLink.focus === 'function') firstLink.focus({ preventScroll: true });
+}
+function closeChatQuickToolsPopover(restoreFocus = false) {
+ const pop = $(CQT_POPOVER_ID), bell = $(CQT_BELL_ID);
+ if (!pop || pop.hidden) return;
+ pop.hidden = true;
+ if (bell) {
+  bell.setAttribute('aria-expanded', 'false');
+  if (restoreFocus && typeof bell.focus === 'function') bell.focus({ preventScroll: true });
+ }
+}
+function toggleChatQuickToolsPopover() {
+ const pop = $(CQT_POPOVER_ID);
+ if (!pop) return;
+ if (pop.hidden) openChatQuickToolsPopover();
+ else closeChatQuickToolsPopover(true);
+}
+function wireChatQuickToolsBell() {
+ const badge = $('ktmHeadOnlineBadge');
+ if (badge) {
+  const onlineLabel = t('온라인', 'Online');
+  badge.setAttribute('aria-label', onlineLabel);
+  badge.title = onlineLabel;
+ }
+ const bell = $(CQT_BELL_ID);
+ if (bell) {
+  bell.setAttribute('aria-label', t('알림 및 빠른 도구', 'Notifications & quick tools'));
+  bell.title = t('알림 및 빠른 도구', 'Notifications & quick tools');
+  bell.addEventListener('click', event => {
+   event.stopPropagation();
+   toggleChatQuickToolsPopover();
+  });
+ }
+ const pop = $(CQT_POPOVER_ID);
+ if (pop) pop.addEventListener('click', event => event.stopPropagation());
+ document.addEventListener('click', event => {
+  const panel = $(CQT_POPOVER_ID);
+  if (!panel || panel.hidden) return;
+  const target = event.target;
+  if (!target || typeof target.closest !== 'function') return;
+  if (target.closest('#' + CQT_POPOVER_ID) || target.closest('#' + CQT_BELL_ID)) return;
+  closeChatQuickToolsPopover();
+ });
+ document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' && event.key !== 'Esc') return;
+  const panel = $(CQT_POPOVER_ID);
+  if (!panel || panel.hidden) return;
+  event.preventDefault();
+  closeChatQuickToolsPopover(true);
+ });
+ window.addEventListener('resize', () => {
+  const panel = $(CQT_POPOVER_ID);
+  if (panel && !panel.hidden) positionChatQuickToolsPopover();
+ });
+ syncChatQuickToolsBellDot();
+}
+// --- Chat quick tools popover (bell) + header online badge (end) ---
+wireChatQuickToolsBell();
 
 hydrateKubaiIconSlots(document);
 setBoardMode(boardOpen, false);
