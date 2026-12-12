@@ -1068,6 +1068,18 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 .hubbot-ops-empty{margin:0;padding:10px;border:1px dashed var(--border);border-radius:10px;background:var(--input-bg);color:var(--soft);font-size:11.5px;line-height:1.5}
 .hubbot-stall-input{width:88px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--input-bg);color:var(--text);font-size:12px;font-variant-numeric:tabular-nums}
 .hubbot-stall-input:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+.hubbot-routine-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px;line-height:1.45;color:var(--soft);font-variant-numeric:tabular-nums}
+.hubbot-routine-next{padding:1px 8px;border:1px solid var(--border);border-radius:999px;background:var(--panel-card-head);color:var(--text);font-size:10px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.hubbot-routine-last{margin:0;font-size:11px;line-height:1.5;color:var(--soft);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.hubbot-routine-days{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.hubbot-routine-day{display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:4px 10px;border:1px solid var(--border);border-radius:999px;background:var(--input-bg);color:var(--text);font-size:11.5px;font-weight:700;cursor:pointer}
+.hubbot-routine-day input{width:14px;height:14px;margin:0;accent-color:var(--teal)}
+.hubbot-routine-day:focus-within{outline:2px solid var(--cyan);outline-offset:2px}
+.hubbot-ops-badge.st-active{border-color:var(--ok-border);color:var(--success-text)}
+.hubbot-ops-badge.st-paused{border-color:var(--border-subtle);color:var(--soft)}
+.hubbot-ops-badge.st-error{border-color:var(--danger-border);color:var(--error-text)}
+.hubbot-routine-empty-title{margin:0 0 4px;font-size:12px;font-weight:700;color:var(--text)}
+.hubbot-routine-empty-body{margin:0 0 8px}
 @media(prefers-reduced-motion:reduce){.hubbot-needs-bar{transition:none}}
 
 /* --- Chat document cards: full-width bot documents, structured HubBot report cards, 1-line alert strip & clean working bar --- */
@@ -3602,6 +3614,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
   <button type="button" id="hubbotTabOps" class="hubbot-tab" role="tab" aria-selected="false" tabindex="-1" aria-controls="hubbotPanelOps">운영 동작</button>
   <button type="button" id="hubbotTabMemories" class="hubbot-tab hubbot-tab-extra" role="tab" aria-selected="false" tabindex="-1" aria-controls="hubbotPanelMemories">공유 규칙</button>
   <button type="button" id="hubbotTabMissions" class="hubbot-tab hubbot-tab-extra" role="tab" aria-selected="false" tabindex="-1" aria-controls="hubbotPanelMissions">미션</button>
+  <button type="button" id="hubbotTabRoutines" class="hubbot-tab hubbot-tab-extra" role="tab" aria-selected="false" tabindex="-1" aria-controls="hubbotPanelRoutines">루틴</button>
  </div>
  <form id="hubbotSettingsForm" class="form" novalidate>
   <div id="hubbotPanelSub" class="hubbot-panel" role="tabpanel" aria-labelledby="hubbotTabSub" tabindex="0">
@@ -3799,6 +3812,64 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    </div>
    <div id="hubbotMissionList" class="hubbot-ops-list" role="list" aria-live="polite"></div>
   </div>
+  <div id="hubbotPanelRoutines" class="hubbot-panel" role="tabpanel" aria-labelledby="hubbotTabRoutines" tabindex="0" hidden>
+   <p class="hubbot-card-note" id="hubbotRoutineIntro">정해진 주기마다 허브봇이 스스로 점검하고, 바뀐 점과 막힌 일만 알려 주는 루틴을 만들 수 있습니다.</p>
+   <div class="hubbot-ops-form">
+    <label for="hubbotRoutineTitle"><span id="hubbotRoutineTitleLabel">제목</span></label>
+    <input id="hubbotRoutineTitle" name="routine_title" type="text" maxlength="120" autocomplete="off" placeholder="예: 해커톤 진행 감시·완주 루틴" aria-describedby="hubbotRoutineTitleHint">
+    <span id="hubbotRoutineTitleHint" class="hubbot-key-hint">루틴을 한눈에 구분할 짧은 제목입니다. 비워두면 요청 내용 앞부분을 제목으로 씁니다.</span>
+    <label for="hubbotRoutinePrompt"><span id="hubbotRoutinePromptLabel">요청 내용</span></label>
+    <textarea id="hubbotRoutinePrompt" name="routine_prompt" rows="3" placeholder="예: 해커톤 담당 봇과 진행 중인 업무 현황을 확인하고 막힘·결정 필요 사항만 요약 보고" aria-describedby="hubbotRoutinePromptHint"></textarea>
+    <span id="hubbotRoutinePromptHint" class="hubbot-key-hint">허브봇이 실행할 때마다 이 요청을 기준으로 확인합니다.</span>
+    <label for="hubbotRoutineKind"><span id="hubbotRoutineKindLabel">실행 주기</span></label>
+    <select id="hubbotRoutineKind" name="schedule_kind" aria-describedby="hubbotRoutineKindHint">
+     <option value="interval">매 N분/시간</option>
+     <option value="daily">매일 정해진 시각</option>
+     <option value="weekly">매주 지정 요일</option>
+    </select>
+    <span id="hubbotRoutineKindHint" class="hubbot-key-hint">간격·매일·매주 중 하나를 고르면 아래 입력칸이 바뀝니다.</span>
+    <div id="hubbotRoutineIntervalRow" class="hubbot-field-grid">
+     <label for="hubbotRoutineInterval"><span id="hubbotRoutineIntervalLabel">간격 (분)</span></label>
+     <input id="hubbotRoutineInterval" name="interval_minutes" type="number" min="5" max="10080" step="5" value="120" inputmode="numeric">
+    </div>
+    <div id="hubbotRoutineTimeRow" class="hubbot-field-grid" hidden>
+     <label for="hubbotRoutineTime"><span id="hubbotRoutineTimeLabel">실행 시각</span></label>
+     <input id="hubbotRoutineTime" name="time_of_day" type="time" value="09:00">
+    </div>
+    <div id="hubbotRoutineDaysRow" class="hubbot-field-grid" hidden>
+     <span id="hubbotRoutineDaysLabel" class="hubbot-field-label">실행 요일</span>
+     <div id="hubbotRoutineDays" class="hubbot-routine-days" role="group" aria-labelledby="hubbotRoutineDaysLabel">
+      <label class="hubbot-routine-day"><input type="checkbox" value="1" data-routine-day="1"><span id="hubbotRoutineDayMon">월</span></label>
+      <label class="hubbot-routine-day"><input type="checkbox" value="2" data-routine-day="2"><span id="hubbotRoutineDayTue">화</span></label>
+      <label class="hubbot-routine-day"><input type="checkbox" value="3" data-routine-day="3"><span id="hubbotRoutineDayWed">수</span></label>
+      <label class="hubbot-routine-day"><input type="checkbox" value="4" data-routine-day="4"><span id="hubbotRoutineDayThu">목</span></label>
+      <label class="hubbot-routine-day"><input type="checkbox" value="5" data-routine-day="5"><span id="hubbotRoutineDayFri">금</span></label>
+      <label class="hubbot-routine-day"><input type="checkbox" value="6" data-routine-day="6"><span id="hubbotRoutineDaySat">토</span></label>
+      <label class="hubbot-routine-day"><input type="checkbox" value="0" data-routine-day="0"><span id="hubbotRoutineDaySun">일</span></label>
+     </div>
+    </div>
+    <label for="hubbotRoutineNotify"><span id="hubbotRoutineNotifyLabel">알림 정책</span></label>
+    <select id="hubbotRoutineNotify" name="notify_policy" aria-describedby="hubbotRoutineNotifyHint">
+     <option value="changes_only">변경·막힘 시만</option>
+     <option value="always">항상 보고</option>
+     <option value="on_blocker">막힘 시만</option>
+    </select>
+    <span id="hubbotRoutineNotifyHint" class="hubbot-key-hint">보고 빈도를 정합니다. 변경·막힘 시만이 가장 조용합니다.</span>
+    <label class="hubbot-toggle-row" for="hubbotRoutineOutreach"><span><strong id="hubbotRoutineOutreachLabel">봇에 자동 확인 요청 허용</strong><br><span class="hubbot-key-hint" id="hubbotRoutineOutreachHint">켜 두면 루틴이 실행될 때 담당 봇에게 진행 상황을 직접 확인합니다.</span></span><input id="hubbotRoutineOutreach" name="allow_bot_outreach" type="checkbox" checked></label>
+    <div class="hubbot-field-grid">
+     <label for="hubbotRoutineQuietStart"><span id="hubbotRoutineQuietStartLabel">조용한 시간 시작 (선택)</span></label>
+     <input id="hubbotRoutineQuietStart" name="quiet_hours_start" type="time" value="00:00" aria-describedby="hubbotRoutineQuietHint">
+     <label for="hubbotRoutineQuietEnd"><span id="hubbotRoutineQuietEndLabel">조용한 시간 종료 (선택)</span></label>
+     <input id="hubbotRoutineQuietEnd" name="quiet_hours_end" type="time" value="07:00" aria-describedby="hubbotRoutineQuietHint">
+     <span id="hubbotRoutineQuietHint" class="hubbot-key-hint">이 시간대에는 알림을 보내지 않습니다. 비워 두면 조용한 시간 없이 동작합니다.</span>
+    </div>
+    <div class="hubbot-ops-actions">
+     <button type="button" id="hubbotRoutineCreateBtn" class="primary"><span class="kub-ico-slot" data-kub-ico="plus" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">루틴 추가</span></button>
+     <span id="hubbotRoutineStatus" class="inline-status" role="status" aria-live="polite" hidden></span>
+    </div>
+   </div>
+   <div id="hubbotRoutineList" class="hubbot-ops-list" role="list" aria-live="polite"></div>
+  </div>
   <div id="hubbotSettingsStatus" class="inline-status" role="status" aria-live="polite" hidden></div>
   <div class="svc-guide-foot">
    <button type="button" id="hubbotTestBtn"><span class="kub-ico-slot" data-kub-ico="plug" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">연결 테스트</span></button>
@@ -3987,6 +4058,7 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
     <button type="button" id="hubbotNeedsYouScanBtn" class="hubbot-needs-pill"><span class="kub-ico-slot" data-kub-ico="refresh" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">지금 점검</span></button>
     <button type="button" id="hubbotNeedsYouMemBtn" class="hubbot-needs-pill"><span class="kub-ico-slot" data-kub-ico="board" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">공유 규칙 (0)</span></button>
     <button type="button" id="hubbotNeedsYouMissionBtn" class="hubbot-needs-pill"><span class="kub-ico-slot" data-kub-ico="rocket" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">미션 (0)</span></button>
+    <button type="button" id="hubbotNeedsYouRoutineBtn" class="hubbot-needs-pill"><span class="kub-ico-slot" data-kub-ico="clock" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">루틴 (0)</span></button>
    </div>
   </div>
   <div class="ktm-log-wrap">
@@ -14724,9 +14796,11 @@ function applyStaticLang() {
  setTxt('#hubbotTabOps', '운영 동작', 'Operations');
  setTxt('#hubbotTabMemories', '공유 규칙', 'Shared Rules');
  setTxt('#hubbotTabMissions', '미션', 'Missions');
+ setTxt('#hubbotTabRoutines', '루틴', 'Routines');
  setTxt('#hubbotNeedsYouScanBtn .kub-lbl', '지금 점검', 'Scan now');
  setTxt('#hubbotNeedsYouMemBtn .kub-lbl', '공유 규칙 (0)', 'Rules (0)');
  setTxt('#hubbotNeedsYouMissionBtn .kub-lbl', '미션 (0)', 'Missions (0)');
+ setTxt('#hubbotNeedsYouRoutineBtn .kub-lbl', '루틴 (0)', 'Routines (0)');
  setTxt('#hubbotNeedsYouBadge', '확인 필요 0건', '0 need you');
  setTxt('#hubbotNeedsYouSummary', '모든 봇 정상', 'All bots healthy');
  setTxt('#hubbotProactiveWatchdogLabel', '능동 멈춤·장애 감지', 'Proactive stall & failure watchdog');
@@ -14747,6 +14821,39 @@ function applyStaticLang() {
  setTxt('#hubbotMissionIntro', '목표를 입력하면 허브봇이 실행 단계와 담당 봇을 포함한 미션 계획을 만듭니다.', 'Enter a goal and HubBot builds a mission plan with steps and assigned bots.');
  setTxt('#hubbotMissionGoalLabel', '목표', 'Goal');
  setTxt('#hubbotMissionPlanBtn .kub-lbl', '미션 계획 만들기', 'Plan mission');
+ setTxt('#hubbotRoutineIntro', '정해진 주기마다 허브봇이 스스로 점검하고, 바뀐 점과 막힌 일만 알려 주는 루틴을 만들 수 있습니다.', 'Create routines so HubBot checks on its own on a schedule and reports only what changed or is blocked.');
+ setTxt('#hubbotRoutineTitleLabel', '제목', 'Title');
+ setPh('hubbotRoutineTitle', '예: 해커톤 진행 감시·완주 루틴', 'e.g. Hackathon progress watchdog');
+ setTxt('#hubbotRoutineTitleHint', '루틴을 한눈에 구분할 짧은 제목입니다. 비워두면 요청 내용 앞부분을 제목으로 씁니다.', 'A short title so the routine is easy to recognize. Leave it empty to use the start of the request.');
+ setTxt('#hubbotRoutinePromptLabel', '요청 내용', 'Request');
+ setPh('hubbotRoutinePrompt', '예: 해커톤 담당 봇과 진행 중인 업무 현황을 확인하고 막힘·결정 필요 사항만 요약 보고', 'e.g. Check the hackathon bots progress and report only blockers or decisions needed');
+ setTxt('#hubbotRoutinePromptHint', '허브봇이 실행할 때마다 이 요청을 기준으로 확인합니다.', 'HubBot follows this request every time the routine runs.');
+ setTxt('#hubbotRoutineKindLabel', '실행 주기', 'Cadence');
+ setTxt('#hubbotRoutineKindHint', '간격·매일·매주 중 하나를 고르면 아래 입력칸이 바뀝니다.', 'Pick interval, daily, or weekly and the fields below follow.');
+ setTxt('#hubbotRoutineIntervalLabel', '간격 (분)', 'Interval (minutes)');
+ setTxt('#hubbotRoutineTimeLabel', '실행 시각', 'Run time');
+ setTxt('#hubbotRoutineDaysLabel', '실행 요일', 'Weekdays');
+ setTxt('#hubbotRoutineDayMon', '월', 'Mon');
+ setTxt('#hubbotRoutineDayTue', '화', 'Tue');
+ setTxt('#hubbotRoutineDayWed', '수', 'Wed');
+ setTxt('#hubbotRoutineDayThu', '목', 'Thu');
+ setTxt('#hubbotRoutineDayFri', '금', 'Fri');
+ setTxt('#hubbotRoutineDaySat', '토', 'Sat');
+ setTxt('#hubbotRoutineDaySun', '일', 'Sun');
+ setTxt('#hubbotRoutineNotifyLabel', '알림 정책', 'Notification policy');
+ setTxt('#hubbotRoutineNotifyHint', '보고 빈도를 정합니다. 변경·막힘 시만이 가장 조용합니다.', 'Choose how chatty the routine is. Changes and blockers only is the quietest.');
+ setTxt('#hubbotRoutineOutreachLabel', '봇에 자동 확인 요청 허용', 'Let HubBot check in with bots');
+ setTxt('#hubbotRoutineOutreachHint', '켜 두면 루틴이 실행될 때 담당 봇에게 진행 상황을 직접 확인합니다.', 'When on, the routine asks the owning bots for progress directly.');
+ setTxt('#hubbotRoutineQuietStartLabel', '조용한 시간 시작 (선택)', 'Quiet hours start (optional)');
+ setTxt('#hubbotRoutineQuietEndLabel', '조용한 시간 종료 (선택)', 'Quiet hours end (optional)');
+ setTxt('#hubbotRoutineQuietHint', '이 시간대에는 알림을 보내지 않습니다. 비워 두면 조용한 시간 없이 동작합니다.', 'No notifications inside this window. Clear both to run without quiet hours.');
+ setTxt('#hubbotRoutineCreateBtn .kub-lbl', '루틴 추가', 'Add routine');
+ setTxt('#hubbotRoutineKind option[value="interval"]', '매 N분/시간', 'Every N minutes/hours');
+ setTxt('#hubbotRoutineKind option[value="daily"]', '매일 정해진 시각', 'Every day at a set time');
+ setTxt('#hubbotRoutineKind option[value="weekly"]', '매주 지정 요일', 'Chosen weekdays each week');
+ setTxt('#hubbotRoutineNotify option[value="changes_only"]', '변경·막힘 시만', 'Changes & blockers only');
+ setTxt('#hubbotRoutineNotify option[value="always"]', '항상 보고', 'Always report');
+ setTxt('#hubbotRoutineNotify option[value="on_blocker"]', '막힘 시만', 'Blockers only');
  setTxt('#hubbotEvolutionsTitle', 'RRSI 자기진화 제안', 'RRSI self-evolution proposals');
  setTxt('#hubbotEvolutionsHint', '제안을 승인하면 기억에 반영되고, 거절하거나 정리하면 목록에서 상태가 바뀝니다.', 'Approving writes the proposal into memory; rejecting or pruning updates its status.');
  if ($('hubbotNeedsYouBar')) $('hubbotNeedsYouBar').setAttribute('aria-label', t('허브봇 확인 필요 요약', 'HubBot needs-you summary'));
@@ -15041,6 +15148,8 @@ function applyStaticLang() {
  if (typeof syncR4StaticLang === 'function') syncR4StaticLang();
  if (typeof syncR5StaticLang === 'function') syncR5StaticLang();
  if (typeof renderKtmOutboxBar === 'function') renderKtmOutboxBar();
+ if (typeof renderHubBotRoutines === 'function') renderHubBotRoutines();
+ if (typeof syncHubBotRoutineKindUi === 'function') syncHubBotRoutineKindUi();
  if (typeof renderKtmUnansweredJumpBar === 'function') renderKtmUnansweredJumpBar();
  if (typeof syncDensityBtnUi === 'function') syncDensityBtnUi();
  if (typeof syncSoundBtnUi === 'function') syncSoundBtnUi();
@@ -30536,7 +30645,9 @@ let hubBotAuthTimer = null;
 let hubBotSettingsReturnFocus = null;
 let hubBotWelcomeAttempted = false;
 const HUBBOT_TAB_IDS = ['hubbotTabSub', 'hubbotTabKey', 'hubbotTabOps', 'hubbotTabMemories', 'hubbotTabMissions'];
+HUBBOT_TAB_IDS.push('hubbotTabRoutines');
 const HUBBOT_PANEL_IDS = ['hubbotPanelSub', 'hubbotPanelKey', 'hubbotPanelOps', 'hubbotPanelMemories', 'hubbotPanelMissions'];
+HUBBOT_PANEL_IDS.push('hubbotPanelRoutines');
 
 function hubBotSnapshot() {
  const fromDisplayed = displayed && displayed.hubbot ? displayed.hubbot : null;
@@ -30710,6 +30821,7 @@ function activateHubBotTab(tabId, moveFocus = false) {
  }
  if (target === 'hubbotTabOps') void loadHubBotSkills();
  if (target === 'hubbotTabMemories') { void loadHubBotDreamHistory(); void loadHubBotEvolutions(); }
+ if (target === 'hubbotTabRoutines') void loadHubBotRoutines();
 }
 async function loadHubBotConfig(force = false) {
  if (hubBotConfigCache && !force) return hubBotConfigCache;
@@ -30754,6 +30866,7 @@ function syncHubBotDialog() {
  renderHubBotDefaultGuidelines();
  renderHubBotMemories();
  renderHubBotMissions();
+ renderHubBotRoutines();
 }
 function renderHubBotSubCards() {
  const host = $('hubbotSubCards');
@@ -30841,6 +30954,7 @@ async function openHubBotSettingsDialog(trigger = null, tabId = 'hubbotTabSub') 
  renderHubBotAuthCard();
  renderHubBotMemories();
  renderHubBotMissions();
+ renderHubBotRoutines();
  try {
   await loadHubBotConfig(true);
   syncHubBotDialog();
@@ -31346,6 +31460,7 @@ function renderHubBotNeedsYouBar() {
  setKubBtnLabel('hubbotNeedsYouScanBtn', t('지금 점검', 'Scan now'));
  setKubBtnLabel('hubbotNeedsYouMemBtn', t('공유 규칙 (' + memCount + ')', 'Rules (' + memCount + ')'));
  setKubBtnLabel('hubbotNeedsYouMissionBtn', t('미션 (' + missionCount + ')', 'Missions (' + missionCount + ')'));
+ setKubBtnLabel('hubbotNeedsYouRoutineBtn', t('루틴 (' + hubBotRoutinesCache.length + ')', 'Routines (' + hubBotRoutinesCache.length + ')'));
  const toggle = $('hubbotNeedsYouToggle');
  if (toggle) {
   const expanded = !bar.classList.contains('is-collapsed');
@@ -31968,6 +32083,411 @@ function renderHubBotMissions() {
   host.append(item);
  }
 }
+// --- HubBot routines: scheduled self-check routines (start) ---
+const HUBBOT_ROUTINE_KINDS = ['interval', 'daily', 'weekly'];
+const HUBBOT_ROUTINE_NOTIFY_POLICIES = ['changes_only', 'always', 'on_blocker'];
+const HUBBOT_ROUTINE_DAY_KO = ['일', '월', '화', '수', '목', '금', '토'];
+const HUBBOT_ROUTINE_DAY_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const HUBBOT_ROUTINE_DEFAULT_INTERVAL = 120;
+let hubBotRoutinesCache = [];
+let hubBotRoutinesAvailable = true;
+let hubBotRoutinesLoading = false;
+function hubBotRoutineTimeValue(value) {
+ const raw = text(value).trim();
+ return /^([01]\d|2[0-3]):[0-5]\d$/.test(raw) ? raw : '09:00';
+}
+function hubBotClampRoutineInterval(value) {
+ const n = Number(value);
+ if (!Number.isFinite(n) || n <= 0) return HUBBOT_ROUTINE_DEFAULT_INTERVAL;
+ return Math.min(10080, Math.max(5, Math.round(n)));
+}
+function hubBotRoutineTimezoneValue() {
+ try {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (zone) return text(zone).trim();
+ } catch {}
+ return 'Asia/Seoul';
+}
+function normalizeHubBotRoutine(raw, fallbackId = '') {
+ const src = hubBotPlainObject(raw) || {};
+ const kindRaw = text(src.schedule_kind || src.kind || src.schedule).trim().toLowerCase();
+ const kind = HUBBOT_ROUTINE_KINDS.indexOf(kindRaw) >= 0 ? kindRaw : 'interval';
+ const notifyRaw = text(src.notify_policy || src.notify).trim().toLowerCase();
+ const notify = HUBBOT_ROUTINE_NOTIFY_POLICIES.indexOf(notifyRaw) >= 0 ? notifyRaw : 'changes_only';
+ const rawDays = Array.isArray(src.days_of_week) ? src.days_of_week : (Array.isArray(src.days) ? src.days : []);
+ const days = [];
+ for (const day of rawDays) {
+  const n = Number(day);
+  if (!Number.isFinite(n) || n < 0 || n > 6) continue;
+  const value = Math.floor(n);
+  if (days.indexOf(value) < 0) days.push(value);
+ }
+ const statusRaw = text(src.status || src.state).trim().toLowerCase();
+ return {
+  id: text(src.id || src.routine_id || fallbackId).trim(),
+  title: text(src.title || src.name).trim(),
+  prompt: text(src.prompt || src.request || src.instruction).trim(),
+  schedule_kind: kind,
+  interval_minutes: hubBotCount(src.interval_minutes) || HUBBOT_ROUTINE_DEFAULT_INTERVAL,
+  time_of_day: hubBotRoutineTimeValue(src.time_of_day || src.at),
+  days_of_week: days,
+  timezone: text(src.timezone || src.tz).trim() || 'Asia/Seoul',
+  notify_policy: notify,
+  allow_bot_outreach: src.allow_bot_outreach !== false && src.allowBotOutreach !== false,
+  quiet_hours_start: text(src.quiet_hours_start).trim(),
+  quiet_hours_end: text(src.quiet_hours_end).trim(),
+  enabled: src.enabled !== false && src.paused !== true,
+  status: statusRaw,
+  running: src.running === true || statusRaw === 'running',
+  error: text(src.error || src.last_error).trim(),
+  next_run_at: text(src.next_run_at || src.nextRunAt).trim(),
+  last_run_at: text(src.last_run_at || src.lastRunAt).trim(),
+  last_status: text(src.last_status || src.last_run_status).trim().toLowerCase(),
+  last_summary: text(src.last_summary || src.last_result || src.last_output).trim(),
+ };
+}
+function hubBotRoutineList(res) {
+ const src = hubBotPlainObject(res);
+ const list = Array.isArray(res) ? res : (src ? (Array.isArray(src.routines) ? src.routines : (Array.isArray(src.items) ? src.items : (Array.isArray(src.data) ? src.data : []))) : []);
+ const routines = [];
+ for (let i = 0; i < list.length; i += 1) {
+  const routine = normalizeHubBotRoutine(list[i], 'routine-' + i);
+  if (!routine.title && !routine.prompt) continue;
+  routines.push(routine);
+ }
+ return routines;
+}
+function hubBotRoutineFromResponse(res) {
+ const src = hubBotPlainObject(res) || {};
+ const nested = hubBotPlainObject(src.routine);
+ return nested ? normalizeHubBotRoutine(nested) : null;
+}
+function hubBotRoutineRunFromResponse(res) {
+ const src = hubBotPlainObject(res) || {};
+ return hubBotPlainObject(src.run);
+}
+function hubBotRoutineTimezoneLabel(value) {
+ const zone = text(value).trim();
+ if (!zone) return 'KST';
+ if (/seoul|kst/i.test(zone)) return 'KST';
+ return zone;
+}
+function hubBotRoutineIntervalText(minutes) {
+ const mins = hubBotClampRoutineInterval(minutes);
+ if (mins % 60 === 0) {
+  const hours = Math.round(mins / 60);
+  return t(hours + '시간마다', 'every ' + hours + (hours === 1 ? ' hour' : ' hours'));
+ }
+ return t(mins + '분마다', 'every ' + mins + ' minutes');
+}
+function hubBotRoutineWeekdayText(days) {
+ const list = Array.isArray(days) ? days : [];
+ const ko = list.map(d => HUBBOT_ROUTINE_DAY_KO[d]).filter(Boolean).join('·');
+ const en = list.map(d => HUBBOT_ROUTINE_DAY_EN[d]).filter(Boolean).join('·');
+ if (!ko) return '';
+ return t(ko, en);
+}
+function hubBotRoutineScheduleText(routine) {
+ const r = routine || {};
+ const zone = hubBotRoutineTimezoneLabel(r.timezone);
+ const time = hubBotRoutineTimeValue(r.time_of_day);
+ if (r.schedule_kind === 'daily') return t('매일 ' + time + ' · ' + zone, 'Daily at ' + time + ' · ' + zone);
+ if (r.schedule_kind === 'weekly') {
+  const weekdays = hubBotRoutineWeekdayText(r.days_of_week) || hubBotRoutineWeekdayText([1]);
+  return t('매주 ' + weekdays + ' ' + time + ' · ' + zone, 'Weekly on ' + weekdays + ' at ' + time + ' · ' + zone);
+ }
+ return hubBotRoutineIntervalText(r.interval_minutes) + ' · ' + zone;
+}
+function hubBotRoutineNotifyLabel(policy) {
+ if (policy === 'always') return t('항상 보고', 'Always report');
+ if (policy === 'on_blocker') return t('막힘 시만', 'Blockers only');
+ return t('변경·막힘 시만', 'Changes & blockers');
+}
+function hubBotRoutineStatusKey(routine) {
+ const r = routine || {};
+ if (r.running) return 'running';
+ if (r.error || r.status === 'error' || r.status === 'failed') return 'error';
+ if (r.enabled === false) return 'paused';
+ return 'active';
+}
+function hubBotRoutineStatusLabel(key) {
+ if (key === 'running') return t('실행 중', 'Running');
+ if (key === 'error') return t('오류', 'Error');
+ if (key === 'paused') return t('일시정지', 'Paused');
+ return t('활성', 'Active');
+}
+function hubBotRoutineDateTimeText(value) {
+ const ms = Date.parse(text(value).trim());
+ if (!Number.isFinite(ms)) return '';
+ const at = new Date(ms);
+ const pad = n => String(n).padStart(2, '0');
+ return (at.getMonth() + 1) + '/' + at.getDate() + ' ' + pad(at.getHours()) + ':' + pad(at.getMinutes());
+}
+function hubBotRoutineNextRunText(routine) {
+ const r = routine || {};
+ const stamp = hubBotRoutineDateTimeText(r.next_run_at);
+ if (!stamp) return t('다음 실행: 아직 없음', 'Next run: not scheduled');
+ return t('다음 실행: ' + stamp, 'Next run: ' + stamp);
+}
+function hubBotRoutineLastStatusLabel(value) {
+ const key = text(value).trim().toLowerCase();
+ if (key === 'ok' || key === 'success' || key === 'succeeded' || key === 'done' || key === 'completed') return t('성공', 'Succeeded');
+ if (key === 'error' || key === 'failed' || key === 'failure') return t('오류', 'Failed');
+ if (key === 'skipped' || key === 'quiet' || key === 'suppressed') return t('건너뜀', 'Skipped');
+ if (key === 'running') return t('진행 중', 'Running');
+ return t('기록 없음', 'No record');
+}
+function hubBotRoutineLastRunText(routine) {
+ const r = routine || {};
+ if (!r.last_run_at && !r.last_status && !r.last_summary) return '';
+ const state = r.last_status ? hubBotRoutineLastStatusLabel(r.last_status) : t('기록 없음', 'No record');
+ const stamp = hubBotRoutineDateTimeText(r.last_run_at);
+ const summary = clipText(r.last_summary, 120);
+ const head = t('최근 실행: ', 'Last run: ') + state + (stamp ? ' · ' + stamp : '');
+ return summary ? head + ' · ' + summary : head;
+}
+function syncHubBotRoutineKindUi() {
+ const kindEl = $('hubbotRoutineKind');
+ const kind = kindEl ? text(kindEl.value).trim() : 'interval';
+ const intervalRow = $('hubbotRoutineIntervalRow');
+ const timeRow = $('hubbotRoutineTimeRow');
+ const daysRow = $('hubbotRoutineDaysRow');
+ if (intervalRow) intervalRow.hidden = kind !== 'interval';
+ if (timeRow) timeRow.hidden = kind === 'interval';
+ if (daysRow) daysRow.hidden = kind !== 'weekly';
+}
+function hubBotRoutineSelectedDays() {
+ const host = $('hubbotRoutineDays');
+ if (!host || typeof host.querySelectorAll !== 'function') return [];
+ const picked = [];
+ for (const input of host.querySelectorAll('input[type="checkbox"]')) {
+  if (!input.checked) continue;
+  const day = Number(input.value);
+  if (Number.isFinite(day) && day >= 0 && day <= 6) picked.push(Math.floor(day));
+ }
+ return picked;
+}
+function focusHubBotRoutineTitle() {
+ const input = $('hubbotRoutineTitle');
+ if (input && typeof input.focus === 'function') input.focus();
+}
+async function loadHubBotRoutines(force = false) {
+ if (!hubBotSnapshot()) return;
+ if (hubBotRoutinesLoading) return;
+ if (!force && hubBotRoutinesCache.length) { renderHubBotRoutines(); return; }
+ hubBotRoutinesLoading = true;
+ try {
+  const res = await hubBotOptionalGet('/api/hubbot/routines');
+  hubBotRoutinesAvailable = res != null;
+  if (res != null) hubBotRoutinesCache = hubBotRoutineList(res);
+ } catch {} finally {
+  hubBotRoutinesLoading = false;
+ }
+ renderHubBotRoutines();
+ renderHubBotNeedsYouBar();
+}
+async function createHubBotRoutine() {
+ const titleEl = $('hubbotRoutineTitle');
+ const promptEl = $('hubbotRoutinePrompt');
+ const kindEl = $('hubbotRoutineKind');
+ const intervalEl = $('hubbotRoutineInterval');
+ const timeEl = $('hubbotRoutineTime');
+ const notifyEl = $('hubbotRoutineNotify');
+ const outreachEl = $('hubbotRoutineOutreach');
+ const quietStartEl = $('hubbotRoutineQuietStart');
+ const quietEndEl = $('hubbotRoutineQuietEnd');
+ const title = titleEl ? titleEl.value.trim() : '';
+ const prompt = promptEl ? promptEl.value.trim() : '';
+ const kindRaw = kindEl ? text(kindEl.value).trim().toLowerCase() : 'interval';
+ const kind = HUBBOT_ROUTINE_KINDS.indexOf(kindRaw) >= 0 ? kindRaw : 'interval';
+ if (!prompt) {
+  status('hubbotRoutineStatus', t('요청 내용을 입력해 주세요.', 'Enter the routine request.'), 'error');
+  if (promptEl && typeof promptEl.focus === 'function') promptEl.focus();
+  return;
+ }
+ const days = hubBotRoutineSelectedDays();
+ if (kind === 'weekly' && !days.length) {
+  status('hubbotRoutineStatus', t('실행할 요일을 하나 이상 선택해 주세요.', 'Select at least one weekday.'), 'error');
+  return;
+ }
+ const notifyRaw = notifyEl ? text(notifyEl.value).trim().toLowerCase() : 'changes_only';
+ const payload = {
+  title: title || clipText(prompt, 40),
+  prompt,
+  schedule_kind: kind,
+  interval_minutes: hubBotClampRoutineInterval(intervalEl ? intervalEl.value : HUBBOT_ROUTINE_DEFAULT_INTERVAL),
+  time_of_day: hubBotRoutineTimeValue(timeEl ? timeEl.value : ''),
+  days_of_week: kind === 'weekly' ? days : [],
+  timezone: hubBotRoutineTimezoneValue(),
+  notify_policy: HUBBOT_ROUTINE_NOTIFY_POLICIES.indexOf(notifyRaw) >= 0 ? notifyRaw : 'changes_only',
+  allow_bot_outreach: outreachEl ? outreachEl.checked !== false : true,
+  quiet_hours_start: quietStartEl ? text(quietStartEl.value).trim() : '',
+  quiet_hours_end: quietEndEl ? text(quietEndEl.value).trim() : '',
+  enabled: true,
+ };
+ const btn = $('hubbotRoutineCreateBtn');
+ if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
+ status('hubbotRoutineStatus', t('루틴을 만드는 중…', 'Creating the routine…'), 'success');
+ try {
+  const res = await api('/api/hubbot/routines', { method: 'POST', body: JSON.stringify(payload) });
+  const created = hubBotRoutineFromResponse(res);
+  if (created) hubBotRoutinesCache = [created].concat(hubBotRoutinesCache.filter(r => r.id !== created.id));
+  if (titleEl) titleEl.value = '';
+  if (promptEl) promptEl.value = '';
+  hubBotRoutinesAvailable = true;
+  renderHubBotRoutines();
+  renderHubBotNeedsYouBar();
+  status('hubbotRoutineStatus', t('루틴을 추가했습니다.', 'Routine added.'), 'success');
+  focusHubBotRoutineTitle();
+ } catch (error) {
+  if (isHubBotEndpointMissing(error)) {
+   hubBotRoutinesAvailable = false;
+   renderHubBotRoutines();
+   status('hubbotRoutineStatus', t('이 허브는 루틴을 지원하지 않습니다.', 'This hub does not support routines.'), 'error');
+  } else {
+   status('hubbotRoutineStatus', error && error.message ? error.message : t('루틴을 추가하지 못했습니다.', 'Could not add the routine.'), 'error');
+  }
+ } finally {
+  if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+ }
+}
+async function runHubBotRoutine(routine, btn) {
+ if (!routine || !routine.id) return;
+ status('hubbotRoutineStatus', t('루틴을 실행하는 중…', 'Running the routine…'), 'success');
+ try {
+  const res = await api('/api/hubbot/routines/' + encodeURIComponent(routine.id) + '/run', { method: 'POST', body: JSON.stringify({}) });
+  const updated = hubBotRoutineFromResponse(res);
+  const run = hubBotRoutineRunFromResponse(res);
+  const idx = hubBotRoutinesCache.findIndex(r => r.id === routine.id);
+  if (idx >= 0 && updated) hubBotRoutinesCache[idx] = { ...hubBotRoutinesCache[idx], ...updated };
+  if (idx >= 0 && run) {
+   const target = hubBotRoutinesCache[idx];
+   target.last_status = text(run.status || run.last_status || target.last_status).trim().toLowerCase();
+   target.last_summary = text(run.summary || run.last_summary || run.output || target.last_summary).trim();
+   target.last_run_at = text(run.created_at || run.ran_at || run.started_at || new Date().toISOString()).trim();
+  }
+  renderHubBotRoutines();
+  status('hubbotRoutineStatus', t('루틴을 실행했습니다.', 'Routine ran.'), 'success');
+ } catch (error) {
+  if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+  if (isHubBotEndpointMissing(error)) {
+   hubBotRoutinesAvailable = false;
+   renderHubBotRoutines();
+   status('hubbotRoutineStatus', t('이 허브는 루틴 실행을 지원하지 않습니다.', 'This hub does not support running routines.'), 'error');
+  } else {
+   status('hubbotRoutineStatus', error && error.message ? error.message : t('루틴을 실행하지 못했습니다.', 'Could not run the routine.'), 'error');
+  }
+ }
+}
+async function toggleHubBotRoutine(routine, btn) {
+ if (!routine || !routine.id) return;
+ const next = !routine.enabled;
+ if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
+ try {
+  const res = await api('/api/hubbot/routines/' + encodeURIComponent(routine.id), { method: 'PATCH', body: JSON.stringify({ enabled: next }) });
+  const updated = hubBotRoutineFromResponse(res);
+  const idx = hubBotRoutinesCache.findIndex(r => r.id === routine.id);
+  if (idx >= 0) {
+   if (updated) hubBotRoutinesCache[idx] = { ...hubBotRoutinesCache[idx], ...updated };
+   else hubBotRoutinesCache[idx].enabled = next;
+  }
+  renderHubBotRoutines();
+  status('hubbotRoutineStatus', next ? t('루틴을 다시 켰습니다.', 'Routine resumed.') : t('루틴을 일시정지했습니다.', 'Routine paused.'), 'success');
+ } catch (error) {
+  if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+  if (isHubBotEndpointMissing(error)) {
+   hubBotRoutinesAvailable = false;
+   renderHubBotRoutines();
+   status('hubbotRoutineStatus', t('이 허브는 루틴을 지원하지 않습니다.', 'This hub does not support routines.'), 'error');
+  } else {
+   status('hubbotRoutineStatus', error && error.message ? error.message : t('루틴 상태를 바꾸지 못했습니다.', 'Could not update the routine.'), 'error');
+  }
+ }
+}
+async function deleteHubBotRoutine(routine) {
+ if (!routine || !routine.id) return;
+ const label = routine.title || routine.id;
+ const confirmed = window.confirm(t('"' + label + '" 루틴을 삭제할까요? 예약된 점검도 함께 사라집니다.', 'Delete the "' + label + '" routine? Its scheduled checks are removed too.'));
+ if (!confirmed) return;
+ try {
+  await api('/api/hubbot/routines/' + encodeURIComponent(routine.id), { method: 'DELETE' });
+  hubBotRoutinesCache = hubBotRoutinesCache.filter(r => r.id !== routine.id);
+  renderHubBotRoutines();
+  renderHubBotNeedsYouBar();
+  status('hubbotRoutineStatus', t('루틴을 삭제했습니다.', 'Routine deleted.'), 'success');
+ } catch (error) {
+  status('hubbotRoutineStatus', error && error.message ? error.message : t('루틴을 삭제하지 못했습니다.', 'Could not delete the routine.'), 'error');
+ }
+}
+function renderHubBotRoutines() {
+ const host = $('hubbotRoutineList');
+ if (!host) return;
+ host.replaceChildren();
+ if (!hubBotRoutinesAvailable) {
+  host.append(el('p', 'hubbot-ops-empty', t('이 허브는 루틴을 지원하지 않습니다. 연결된 허브를 업데이트하면 사용할 수 있습니다.', 'This hub does not support routines. Update the connected hub to use them.')));
+  return;
+ }
+ if (!hubBotRoutinesCache.length) {
+  const empty = el('div', 'hubbot-ops-empty');
+  empty.append(el('p', 'hubbot-routine-empty-title', t('아직 루틴이 없습니다.', 'No routines yet.')));
+  empty.append(el('p', 'hubbot-routine-empty-body', t('위 양식에 제목과 요청 내용을 적고 주기를 고르면, 허브봇이 정해진 시각에 스스로 확인하고 바뀐 점만 알려 줍니다.', 'Add a title, a request, and a cadence above and HubBot checks on its own and reports only what changed.')));
+  const cta = el('button', 'primary');
+  cta.type = 'button';
+  cta.setAttribute('aria-label', t('첫 루틴 만들기 · 제목 입력칸으로 이동', 'Create the first routine · focus the title field'));
+  cta.append(createKubaiIcon('plus', { size: 'sm' }), el('span', 'kub-lbl', t('첫 루틴 만들기', 'Create the first routine')));
+  cta.addEventListener('click', focusHubBotRoutineTitle);
+  empty.append(cta);
+  host.append(empty);
+  return;
+ }
+ for (const routine of hubBotRoutinesCache) {
+  const statusKey = hubBotRoutineStatusKey(routine);
+  const item = el('div', 'hubbot-ops-item' + (routine.enabled ? '' : ' is-inactive'));
+  item.setAttribute('role', 'listitem');
+  const head = el('div', 'hubbot-ops-head');
+  head.append(el('span', 'hubbot-ops-name', routine.title || clipText(routine.prompt, 40) || routine.id));
+  const badges = el('div', 'hubbot-ops-badges');
+  badges.append(el('span', 'hubbot-ops-badge st-' + statusKey, hubBotRoutineStatusLabel(statusKey)));
+  badges.append(el('span', 'hubbot-ops-badge', hubBotRoutineNotifyLabel(routine.notify_policy)));
+  if (routine.allow_bot_outreach) badges.append(el('span', 'hubbot-ops-badge is-muted', t('봇 확인 요청', 'Bot check-in')));
+  head.append(badges);
+  item.append(head);
+  if (routine.prompt) item.append(el('p', 'hubbot-ops-rule', routine.prompt));
+  const meta = el('div', 'hubbot-routine-meta');
+  meta.append(el('span', 'hubbot-routine-schedule', hubBotRoutineScheduleText(routine)));
+  meta.append(el('span', 'hubbot-routine-next', hubBotRoutineNextRunText(routine)));
+  if (routine.quiet_hours_start && routine.quiet_hours_end) {
+   meta.append(el('span', 'hubbot-routine-quiet', t('조용한 시간 ' + routine.quiet_hours_start + '–' + routine.quiet_hours_end, 'Quiet hours ' + routine.quiet_hours_start + '–' + routine.quiet_hours_end)));
+  }
+  item.append(meta);
+  const lastRun = hubBotRoutineLastRunText(routine);
+  if (lastRun) item.append(el('p', 'hubbot-routine-last', lastRun));
+  const acts = el('div', 'hubbot-ops-acts');
+  const runBtn = el('button', 'primary');
+  runBtn.type = 'button';
+  runBtn.disabled = statusKey === 'running';
+  runBtn.setAttribute('aria-label', t((routine.title || '루틴') + ' 지금 실행', 'Run ' + (routine.title || 'routine') + ' now'));
+  runBtn.append(createKubaiIcon('play', { size: 'sm' }), el('span', 'kub-lbl', t('지금 실행', 'Run now')));
+  runBtn.addEventListener('click', () => { runBtn.disabled = true; runBtn.setAttribute('aria-busy', 'true'); void runHubBotRoutine(routine, runBtn); });
+  acts.append(runBtn);
+  const toggleBtn = el('button', routine.enabled ? '' : 'primary');
+  toggleBtn.type = 'button';
+  toggleBtn.setAttribute('aria-pressed', String(!routine.enabled));
+  toggleBtn.setAttribute('aria-label', routine.enabled ? t((routine.title || '루틴') + ' 일시정지', 'Pause ' + (routine.title || 'routine')) : t((routine.title || '루틴') + ' 재개', 'Resume ' + (routine.title || 'routine')));
+  toggleBtn.append(createKubaiIcon(routine.enabled ? 'pause' : 'play', { size: 'sm' }), el('span', 'kub-lbl', routine.enabled ? t('일시정지', 'Pause') : t('재개', 'Resume')));
+  toggleBtn.addEventListener('click', () => { toggleBtn.disabled = true; toggleBtn.setAttribute('aria-busy', 'true'); void toggleHubBotRoutine(routine, toggleBtn); });
+  acts.append(toggleBtn);
+  const delBtn = el('button', 'danger');
+  delBtn.type = 'button';
+  delBtn.setAttribute('aria-label', t((routine.title || '루틴') + ' 삭제', 'Delete ' + (routine.title || 'routine')));
+  delBtn.append(createKubaiIcon('trash', { size: 'sm' }), el('span', 'kub-lbl', t('삭제', 'Delete')));
+  delBtn.addEventListener('click', () => { void deleteHubBotRoutine(routine); });
+  acts.append(delBtn);
+  item.append(acts);
+  host.append(item);
+ }
+}
+// --- HubBot routines (end) ---
 function renderHubBotApiProviderOptions() {
  const sel = $('hubbotApiProvider');
  if (!sel) return;
@@ -32086,6 +32606,15 @@ if ($('hubbotMissionGoal')) $('hubbotMissionGoal').addEventListener('keydown', e
  event.preventDefault();
  void planHubBotMission();
 });
+if ($('hubbotRoutineKind')) $('hubbotRoutineKind').addEventListener('change', syncHubBotRoutineKindUi);
+if ($('hubbotRoutineCreateBtn')) $('hubbotRoutineCreateBtn').addEventListener('click', () => { void createHubBotRoutine(); });
+if ($('hubbotRoutineTitle')) $('hubbotRoutineTitle').addEventListener('keydown', event => {
+ if (event.key !== 'Enter') return;
+ event.preventDefault();
+ void createHubBotRoutine();
+});
+if ($('hubbotNeedsYouRoutineBtn')) $('hubbotNeedsYouRoutineBtn').addEventListener('click', () => { if (typeof cqtOpenHubBotTab === 'function') cqtOpenHubBotTab('hubbotTabRoutines'); });
+syncHubBotRoutineKindUi();
 if ($('hubbotStallMinutes')) $('hubbotStallMinutes').addEventListener('change', () => {
  const input = $('hubbotStallMinutes');
  if (input) input.value = String(hubBotClampStallMinutes(input.value));
