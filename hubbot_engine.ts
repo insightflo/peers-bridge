@@ -12,8 +12,10 @@
 
 import {
   callHubBotLLM,
+  deriveHubBotMode,
   type HubBotConfig,
   type HubBotLLMMessage,
+  type HubBotMode,
   type HubBotToolCall,
   type HubBotToolSpec,
   redactSecrets,
@@ -496,6 +498,12 @@ export interface HubBotHost {
   /** Bulk-hides every completed (`status === "done"`) task room (idempotent). */
   hideDoneTaskRooms?(): { hidden_room_ids: string[]; added_count: number };
   loadHistory?(limit: number): HubBotHistoryMessage[];
+  /**
+   * Shares a proactive, already-triaged note with the operator's `direct:hubbot`
+   * room. Background watchdog triage uses it instead of ever posting a raw
+   * mechanical template. Absent host => the background tick simply stays quiet.
+   */
+  postProactiveToHubChat?(text: string): unknown;
 }
 
 export type HubBotTaskStatusFilter =
@@ -1371,6 +1379,79 @@ export function parseHubBotCardBlock(text: string): { card: HubBotCardSpec | nul
   return { card, remainingText };
 }
 
+export interface HubBotWatchdogBackgroundVerdict {
+  silent: boolean;
+  text: string;
+}
+
+/** Markers a background triage turn may answer with to mean "stay quiet". */
+const HUBBOT_WATCHDOG_SILENT_MARKERS = ["[SILENT]", "SILENT", "[NO_ALERT]", "NO_ALERT"] as const;
+
+/**
+ * Interprets a background watchdog triage reply.
+ *
+ * Empty output and any `[SILENT]` / `SILENT` / `NO_ALERT` / `[NO_ALERT]` marker
+ * (case-insensitive, leading/trailing whitespace ignored) mean "say nothing".
+ * Everything else is a real contextual note HubBot decided to send.
+ */
+export function parseWatchdogBackgroundVerdict(rawText: string): HubBotWatchdogBackgroundVerdict {
+  const text = typeof rawText === "string" ? rawText.trim() : "";
+  if (!text) return { silent: true, text: "" };
+  const upper = text.toUpperCase();
+  for (const marker of HUBBOT_WATCHDOG_SILENT_MARKERS) {
+    // Equals or merely starts with the marker (e.g. "[SILENT] — 이미 논의됨"):
+    // any trailing explanation is reasoning, never something to send to chat.
+    if (upper === marker || upper.startsWith(marker)) return { silent: true, text: "" };
+  }
+  return { silent: false, text };
+}
+
+export interface HubBotBackgroundWatchdogInput {
+  config: HubBotConfig;
+  signals: Array<{ key: string; line: string }>;
+  briefingSummary?: string;
+}
+
+export interface HubBotBackgroundWatchdogResult {
+  silent: boolean;
+  posted: boolean;
+  text: string;
+}
+
+/**
+ * `HubBotConfig` carries no explicit mode, but some callers pass the public
+ * config through; an explicit valid mode always wins over the derived one.
+ */
+function resolveHubBotWatchdogMode(config: HubBotConfig): HubBotMode {
+  const explicit = (config as (HubBotConfig & { mode?: unknown }) | null | undefined)?.mode;
+  if (explicit === "autonomous" || explicit === "builtin_stage1") return explicit;
+  return deriveHubBotMode(config);
+}
+
+/**
+ * The triage instruction handed to the LLM on a background tick. Deliberately
+ * blunt about the `[SILENT]` default and about never echoing mechanical text:
+ * silence is the expected answer for anything the operator already knows.
+ */
+function buildHubBotBackgroundWatchdogPrompt(
+  signals: Array<{ key: string; line: string }>,
+  briefingSummary?: string,
+): string {
+  const summary = (briefingSummary ?? "").trim();
+  return [
+    "[백그라운드 허브 모니터링 신호]",
+    ...signals.map((signal) => signal.line),
+    ...(summary ? ["", `브리핑 요약: ${summary}`] : []),
+    "",
+    "지금은 운영자의 채팅 메시지가 아니라 백그라운드 점검입니다.",
+    "위 신호를 최근 대화 기록과 운영 규칙·기억에 비추어 판단하세요.",
+    "• 운영자가 이미 알고 있거나, 최근에 논의했거나, 우선순위가 낮거나, 맥락에서 벗어난 잡음이면 `[SILENT]` 한 줄만 답하세요.",
+    "• 정말로 새롭고 급하며 지금 바로 행동이 필요할 때만, 자연스러운 한국어 1~2문장으로 짧게 알리세요.",
+    "• 기계적 템플릿(예: \"🐝 확인이 필요한 항목 N건이에요.\"), 항목 나열, [선택지] 목록은 절대 쓰지 마세요.",
+    "• 도구를 호출하지 말고 텍스트로만 답하세요.",
+  ].join("\n");
+}
+
 export interface HubBotSnapshotInput {
   config: {
     provider: string;
@@ -1565,6 +1646,46 @@ export class HubBotEngine {
     const now = Date.now();
     for (const [senderId, pending] of this.pending) {
       if (pending.expires_at <= now) this.pending.delete(senderId);
+    }
+  }
+
+  /**
+   * Background watchdog triage: HubBot — never a mechanical template — decides
+   * whether fresh hub monitoring signals are worth an operator message.
+   *
+   * Fail-quiet by design: a non-autonomous mode, an empty signal list, an LLM
+   * error/timeout, or any unexpected failure means "say nothing". The chat room
+   * must never receive a `🐝 확인이 필요한 항목 N건이에요.` template from a
+   * background tick.
+   */
+  async evaluateBackgroundWatchdog(input: HubBotBackgroundWatchdogInput): Promise<HubBotBackgroundWatchdogResult> {
+    const quiet: HubBotBackgroundWatchdogResult = { silent: true, posted: false, text: "" };
+    try {
+      if (resolveHubBotWatchdogMode(input.config) !== "autonomous") return quiet;
+      const signals = (input.signals ?? [])
+        .map((signal) => ({ key: (signal?.key ?? "").trim(), line: (signal?.line ?? "").trim() }))
+        .filter((signal) => signal.line.length > 0);
+      if (!signals.length) return quiet;
+
+      const messages: HubBotLLMMessage[] = [
+        { role: "system", content: this.systemPrompt(input.config) },
+        ...this.historyMessages(12),
+        { role: "user", content: buildHubBotBackgroundWatchdogPrompt(signals, input.briefingSummary) },
+      ];
+      // Triage needs no tools: it only reads the signals + recent context.
+      const result = await callHubBotLLM(input.config, messages, []);
+      if (!result.ok) return quiet;
+
+      const verdict = parseWatchdogBackgroundVerdict(result.content);
+      if (verdict.silent) return quiet;
+      const text = verdict.text.trim();
+      if (!text) return quiet;
+      if (!this.host.postProactiveToHubChat) return quiet;
+      this.host.postProactiveToHubChat(text);
+      return { silent: false, posted: true, text };
+    } catch {
+      // Background ticks are best-effort: never spam, never throw into the broker.
+      return quiet;
     }
   }
 

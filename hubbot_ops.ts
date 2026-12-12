@@ -74,6 +74,28 @@ export interface HubBotOpsHost {
   broadcastSnapshot(): void;
   getWatchdogConfig(): HubBotWatchdogSettings;
   createMissionTask(input: { title: string; description: string; assignee_id: string }): { task_id: number; room_id: string };
+  /**
+   * Optional durable watchdog state (broker wires it to `hub_settings`), so the
+   * 4-hour per-alert / 30-minute global cooldowns survive broker restarts and a
+   * restart never re-spams already-seen alerts into the chat room.
+   */
+  getWatchdogState?(): HubBotWatchdogState | null;
+  saveWatchdogState?(state: HubBotWatchdogState): void;
+}
+
+export interface HubBotWatchdogState {
+  /** `alert key -> epoch ms of the last post/handled stamp`. */
+  cooldowns: Record<string, number>;
+  /** Epoch ms of the last proactive watchdog chat post (0 = never). */
+  last_post_at: number;
+}
+
+/** Persisted cooldown entries older than this are pruned on every save. */
+export const HUBBOT_WATCHDOG_COOLDOWN_RETENTION_MS = 24 * 60 * 60_000;
+
+export interface HubBotWatchdogAlert {
+  key: string;
+  line: string;
 }
 
 export class HubBotOpsError extends Error {
@@ -140,12 +162,30 @@ export interface HubBotBriefing {
   idle_bots: HubBotBriefingIdleBot[];
 }
 
+export interface HubBotWatchdogScanInput {
+  post_to_chat?: boolean;
+  force?: boolean;
+  /**
+   * Stamp the fresh alerts' cooldowns even though no chat post happened.
+   * Defaults to `true` exactly when the scan would have posted (post_to_chat is
+   * not false, nothing is held by the global quiet window and the watchdog is
+   * enabled); a held/disabled alert is therefore never silently consumed.
+   */
+  record_cooldowns?: boolean;
+}
+
 export interface HubBotWatchdogScanResult {
   ok: true;
   posted: boolean;
   new_alerts_count: number;
   briefing: HubBotBriefing;
   message: HubBotOpsMessage | null;
+  /**
+   * Additive: the fresh (never-posted, not-cooling-down) signals of this scan.
+   * Autonomous mode hands these to the LLM in the background instead of ever
+   * posting the mechanical `🐝 확인이 필요한 항목 N건이에요.` template.
+   */
+  fresh_alerts: HubBotWatchdogAlert[];
 }
 
 // ---------------------------------------------------------------------------
@@ -564,8 +604,74 @@ export class HubBotOps {
   // quiet window so a stream of *brand-new* signals still cannot page the CEO
   // more often than `watchdog_global_cooldown_minutes`.
   private lastWatchdogPostAt = 0;
+  // Persisted state is hydrated at most once per instance; missing/broken state
+  // must never break a watchdog scan.
+  private watchdogStateHydrated = false;
 
   constructor(private readonly db: Database, private readonly host: HubBotOpsHost) {}
+
+  // -- persisted watchdog cooldowns --------------------------------------
+
+  private hydrateWatchdogState(): void {
+    if (this.watchdogStateHydrated) return;
+    this.watchdogStateHydrated = true;
+    let state: HubBotWatchdogState | null = null;
+    try {
+      state = this.host.getWatchdogState?.() ?? null;
+    } catch {
+      state = null;
+    }
+    if (!state || typeof state !== "object") return;
+    const cooldowns = state.cooldowns && typeof state.cooldowns === "object" ? state.cooldowns : {};
+    for (const [key, value] of Object.entries(cooldowns)) {
+      const stamp = Number(value);
+      if (!key || !Number.isFinite(stamp) || stamp <= 0) continue;
+      this.alertCooldowns.set(key, stamp);
+    }
+    const lastPostAt = Number(state.last_post_at ?? 0);
+    if (Number.isFinite(lastPostAt) && lastPostAt > 0) this.lastWatchdogPostAt = lastPostAt;
+  }
+
+  /**
+   * Writes the cooldown map back to the host store, pruning entries older than
+   * 24h so the persisted JSON stays tiny. Host/serialization failures are
+   * swallowed: a watchdog tick must never crash the broker.
+   */
+  private persistWatchdogState(now = Date.now()): void {
+    const cutoff = now - HUBBOT_WATCHDOG_COOLDOWN_RETENTION_MS;
+    const cooldowns: Record<string, number> = {};
+    for (const [key, stamp] of this.alertCooldowns) {
+      if (!Number.isFinite(stamp) || stamp < cutoff) {
+        this.alertCooldowns.delete(key);
+        continue;
+      }
+      cooldowns[key] = stamp;
+    }
+    try {
+      this.host.saveWatchdogState?.({ cooldowns, last_post_at: this.lastWatchdogPostAt });
+    } catch {
+      /* Persistence is best-effort; in-memory cooldowns still hold this process. */
+    }
+  }
+
+  /**
+   * Stamps `keys` as handled WITHOUT posting anything to chat. Autonomous mode
+   * uses it after handing the fresh signals to the LLM so the same signal is not
+   * re-triaged (or re-posted) on every background tick, even after a restart.
+   */
+  markWatchdogAlertsHandled(keys: string[], now = Date.now()): number {
+    this.hydrateWatchdogState();
+    const stamp = Number.isFinite(now) ? now : Date.now();
+    let updated = 0;
+    for (const raw of keys ?? []) {
+      const key = (raw ?? "").trim();
+      if (!key) continue;
+      this.alertCooldowns.set(key, stamp);
+      updated += 1;
+    }
+    if (updated > 0) this.persistWatchdogState(stamp);
+    return updated;
+  }
 
   // -- peers -------------------------------------------------------------
 
@@ -710,8 +816,8 @@ export class HubBotOps {
 
   // -- watchdog ----------------------------------------------------------
 
-  private collectAlertKeys(briefing: HubBotBriefing): Array<{ key: string; line: string }> {
-    const alerts: Array<{ key: string; line: string }> = [];
+  private collectAlertKeys(briefing: HubBotBriefing): HubBotWatchdogAlert[] {
+    const alerts: HubBotWatchdogAlert[] = [];
     for (const approval of briefing.pending_approvals) {
       alerts.push({
         key: `approval:${approval.id}`,
@@ -739,7 +845,8 @@ export class HubBotOps {
     return alerts;
   }
 
-  runWatchdogScan(input: { post_to_chat?: boolean; force?: boolean } = {}): HubBotWatchdogScanResult {
+  runWatchdogScan(input: HubBotWatchdogScanInput = {}): HubBotWatchdogScanResult {
+    this.hydrateWatchdogState();
     const now = Date.now();
     const settings = this.host.getWatchdogConfig();
     const briefing = this.computeBriefing(now);
@@ -769,6 +876,13 @@ export class HubBotOps {
       && !inGlobalQuiet
       && (settings.proactive_watchdog || force);
 
+    // Default mirrors "what a post would have stamped": a *suppressed* alert is
+    // never consumed. An explicit `record_cooldowns: true` stamps even when the
+    // caller deliberately does not post (e.g. autonomous background triage).
+    const recordCooldowns = input.record_cooldowns === undefined
+      ? (input.post_to_chat !== false && shouldPost)
+      : input.record_cooldowns === true;
+
     let message: HubBotOpsMessage | null = null;
     if (shouldPost) {
       // Header count must ALWAYS match the bullets below it: cooled-down or
@@ -786,7 +900,12 @@ export class HubBotOps {
       const stamp = Date.now();
       for (const alert of fresh) this.alertCooldowns.set(alert.key, stamp);
       this.lastWatchdogPostAt = stamp;
+      this.persistWatchdogState(stamp);
       this.host.broadcastSnapshot();
+    } else if (recordCooldowns && fresh.length > 0) {
+      const stamp = Date.now();
+      for (const alert of fresh) this.alertCooldowns.set(alert.key, stamp);
+      this.persistWatchdogState(stamp);
     }
 
     return {
@@ -795,6 +914,7 @@ export class HubBotOps {
       new_alerts_count: fresh.length,
       briefing,
       message,
+      fresh_alerts: fresh.map((alert) => ({ key: alert.key, line: alert.line })),
     };
   }
 
