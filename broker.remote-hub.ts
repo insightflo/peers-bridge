@@ -2832,7 +2832,10 @@ const hubBotOpsHost: HubBotOpsHost = {
        WHERE m.delivered = 1 AND m.replied_at IS NULL AND m.unanswered_cleared_at IS NULL
          AND COALESCE(m.from_kind, '') != 'system'
          AND m.to_id != ?
-         AND COALESCE(m.room_id, '') NOT LIKE 'peer:%'
+         AND (
+           m.from_id = 'dashboard'
+           OR m.from_id IN (SELECT id FROM peers WHERE LOWER(COALESCE(role, '')) = 'human')
+         )
          AND NOT (
            LOWER(COALESCE(p.status, '')) != 'offline'
            AND LOWER(COALESCE(p.activity, 'idle')) = 'working'
@@ -10123,10 +10126,9 @@ function unansweredStatsByPeer(): Map<string, { count: number; oldest: string | 
      FROM messages
      WHERE delivered = 1 AND replied_at IS NULL AND unanswered_cleared_at IS NULL
        AND COALESCE(from_kind, '') != 'system'
-       AND NOT (
-         COALESCE(room_id, '') GLOB 'peer:*'
-         AND from_id != 'dashboard'
-         AND from_id NOT IN (SELECT id FROM peers WHERE LOWER(COALESCE(role, '')) = 'human')
+       AND (
+         from_id = 'dashboard'
+         OR from_id IN (SELECT id FROM peers WHERE LOWER(COALESCE(role, '')) = 'human')
        )
        AND sent_at <= ?
      GROUP BY to_id`,
