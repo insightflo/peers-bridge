@@ -381,23 +381,228 @@ def _parse_job_metadata(raw: str | None) -> dict[str, Any]:
     return meta
 
 
+# Short, unambiguous phrases that always mean "stop talking" for the human speaker.
+# These are NEVER treated as self-echo, so real interruptions keep working while the
+# false-interruption pause guard is armed.
+EXPLICIT_INTERRUPT_KEYWORDS: tuple[str, ...] = (
+    "잠깐",
+    "잠깐만",
+    "멈춰",
+    "그만",
+    "스톱",
+    "아니",
+    "아니요",
+    "stop",
+    "wait",
+    "hold on",
+    "cancel",
+)
+# Self-echo is only plausible this soon after HubBot's own voice left the speaker.
+SELF_ECHO_WINDOW_SEC = 4.0
+
+
+def _normalize_echo_text(text: str) -> str:
+    """Lowercase and drop punctuation/whitespace so echo comparison is deterministic."""
+    return re.sub(r"[^0-9a-z가-힣]+", "", str(text or "").lower())
+
+
+def _interrupt_tokens(text: str) -> list[str]:
+    cleaned = re.sub(r"[^0-9a-z가-힣 ]+", " ", str(text or "").lower())
+    return [tok for tok in re.split(r"\s+", cleaned) if tok]
+
+
+def _is_explicit_interrupt(text: str) -> bool:
+    """True when the transcript is an explicit "stop talking" phrase (never self-echo)."""
+    raw = str(text or "").strip().lower()
+    if not raw:
+        return False
+    tokens = _interrupt_tokens(raw)
+    joined = " ".join(tokens)
+    for keyword in EXPLICIT_INTERRUPT_KEYWORDS:
+        if " " in keyword:
+            if keyword in joined:
+                return True
+            continue
+        if any(tok == keyword or tok.startswith(keyword) for tok in tokens):
+            return True
+    return False
+
+
+def _echo_overlap_ratio(heard: str, spoken: str) -> float:
+    """Share of contiguous character pairs in ``heard`` that also occur in ``spoken``."""
+    if len(heard) < 2 or not spoken:
+        return 0.0
+    bigrams = [heard[i : i + 2] for i in range(len(heard) - 1)]
+    if not bigrams:
+        return 0.0
+    hits = sum(1 for gram in bigrams if gram in spoken)
+    return hits / len(bigrams)
+
+
+def is_probable_self_echo(
+    heard_text: str,
+    spoken_text: str,
+    *,
+    elapsed_since_speech_sec: float = 0.0,
+) -> bool:
+    """Detect speakerphone echo of HubBot's own voice inside an STT transcript.
+
+    Without local Silero VAD on A1, ElevenLabs Scribe happily transcribes HubBot's
+    own speaker output. Echo must never cancel speech or become a bogus user turn.
+    Explicit interrupt keywords are always honoured, never classified as echo.
+    """
+    heard_raw = str(heard_text or "").strip()
+    spoken_raw = str(spoken_text or "").strip()
+    if not heard_raw or not spoken_raw:
+        return False
+    try:
+        elapsed = float(elapsed_since_speech_sec)
+    except (TypeError, ValueError):
+        elapsed = 0.0
+    if not math.isfinite(elapsed):
+        elapsed = 0.0
+    if elapsed > SELF_ECHO_WINDOW_SEC:
+        return False
+    if _is_explicit_interrupt(heard_raw):
+        return False
+    heard = _normalize_echo_text(heard_raw)
+    spoken = _normalize_echo_text(spoken_raw)
+    if len(heard) < 2 or not spoken:
+        return False
+    if heard in spoken:
+        return True
+    if len(heard) >= 4 and _echo_overlap_ratio(heard, spoken) >= 0.65:
+        return True
+    return False
+
+
+def should_barge_in_on_interim(
+    text: str,
+    *,
+    spoken_text: str = "",
+    elapsed_since_speech_sec: float = 0.0,
+    false_interruption_active: bool = False,
+) -> bool:
+    """Gate interim barge-in so 2-5 char noise/echo cannot kill a healthy reply.
+
+    While the false-interruption pause guard is armed (or right after speech starts)
+    only a clearly substantive transcript may confirm barge-in, which protects the
+    1.20 s resume window. Explicit interrupt keywords always confirm immediately.
+    """
+    raw = str(text or "").strip()
+    if not raw:
+        return False
+    try:
+        elapsed = float(elapsed_since_speech_sec)
+    except (TypeError, ValueError):
+        elapsed = 0.0
+    if not math.isfinite(elapsed):
+        elapsed = 0.0
+    if is_probable_self_echo(raw, spoken_text, elapsed_since_speech_sec=elapsed):
+        return False
+    if _is_explicit_interrupt(raw):
+        return True
+    letters = _normalize_echo_text(raw)
+    words = _interrupt_tokens(raw)
+    if false_interruption_active or elapsed < 0.6:
+        if len(letters) >= 8:
+            return True
+        return len(words) >= 2 and len(letters) >= 6
+    return len(letters) >= 6
+
+
 def clean_text_for_speech(text: str, max_chars: int = 1200) -> str:
-    """Strip markdown/code/URLs so spoken bot replies sound natural on a phone call."""
+    """Strip cards/markdown/code/URLs so spoken bot replies sound natural on a phone call."""
     s = str(text or "")
-    # Replace fenced code blocks with a brief spoken cue.
+
+    def _card_spoken_summary(block: str) -> str:
+        """Extract a crisp 1-2 sentence spoken summary from a hubbot-card JSON body."""
+        body = str(block or "").strip()
+        body = re.sub(r"^```[a-zA-Z]*", "", body).strip()
+        body = re.sub(r"```$", "", body).strip()
+        data: object = None
+        try:
+            import json as _json
+
+            data = _json.loads(body)
+        except Exception:
+            data = None
+        if isinstance(data, dict):
+            parts: list[str] = []
+            for key in ("title", "headline", "callout", "summary", "text", "body", "message"):
+                val = data.get(key)
+                if not isinstance(val, str):
+                    continue
+                spoken_val = re.sub(r"\s+", " ", re.sub(r"[`*_~#>|]+", " ", val)).strip(" -—•·")
+                if spoken_val and spoken_val not in parts:
+                    parts.append(spoken_val)
+            if parts:
+                spoken = ". ".join(parts[:2])
+                if not spoken.endswith((".", "!", "?", "요", "다")):
+                    spoken = spoken + "."
+                return spoken
+            return ""
+        if body.startswith(("{", "[")):
+            # Unparseable JSON must never be read aloud as braces/keys.
+            return ""
+        return re.sub(r"\s+", " ", body).strip()
+
+    card_summaries: list[str] = []
+
+    def _record_card(match: re.Match[str]) -> str:
+        summary = _card_spoken_summary(match.group(1))
+        if summary:
+            card_summaries.append(summary)
+        return " "
+
+    # 1) Nested card fence: ```\n```hubbot-card {...} ```\n```
+    s = re.sub(
+        r"```[ \t]*[a-zA-Z0-9_-]*[ \t]*\r?\n[ \t]*```[ \t]*hubbot-card\b(.*?)```[ \t]*\r?\n[ \t]*```",
+        _record_card,
+        s,
+        flags=re.S,
+    )
+    # 2) Standard card fence: ```hubbot-card {...} ```
+    s = re.sub(
+        r"```[ \t]*(?:json[ \t]*)?hubbot-card\b(.*?)```",
+        _record_card,
+        s,
+        flags=re.S,
+    )
+    # 3) Remove trailing [선택지] / [Choices] quick-reply menus (header line to end).
+    s = re.split(r"(?m)^[ \t]*\[\s*(?:선택지|Choices)\s*\][^\n]*$", s, maxsplit=1)[0]
+    s = re.split(r"\n\s*\[\s*(?:선택지|Choices)\s*\][^\n]*", s, maxsplit=1)[0]
+    # Replace any remaining fenced code blocks with a brief spoken cue.
     s = re.sub(r"```[\s\S]*?```", " 코드는 대화창을 확인해 주세요. ", s)
-    # Remove trailing [선택지] / [Choices] quick-reply menus.
-    s = re.split(r"\n\s*\[(?:선택지|Choices)\]\s*\n", s, maxsplit=1)[0]
     # Convert markdown links [label](url) -> label.
     s = re.sub(r"\[([^\]]+)\]\((?:https?|file)://[^)]+\)", r"\1", s)
     # Drop raw URLs.
     s = re.sub(r"https?://\S+", "", s)
-    # Strip markdown formatting tokens.
+    # If the message was card-only, speak the card summary instead of raw JSON.
+    if card_summaries and not re.sub(r"[\s\W_]+", "", s):
+        s = " ".join(card_summaries[:1])
+    # Strip markdown formatting tokens and decorative emoji.
     s = re.sub(r"[`*_~#>|]+", " ", s)
+    s = re.sub(r"(?m)^[ \t]*[-•·]\s+", " ", s)
+    s = re.sub(
+        "[\U0001F000-\U0001FAFF\u2190-\u21FF\u2300-\u27BF\u2B00-\u2BFF\uFE0F\u2022\u00B7]+",
+        " ",
+        s,
+    )
     s = re.sub(r"\s+", " ", s).strip()
     if len(s) > max_chars:
         s = s[:max_chars].rsplit(" ", 1)[0].strip() + "… 자세한 내용은 대화창을 확인해 주세요."
     return s
+
+
+def _normalize_tts_text(text: str, max_chars: int = 1200) -> str:
+    """Canonical TTS sanitizer name used by the call pipeline helpers."""
+    return clean_text_for_speech(text, max_chars=max_chars)
+
+
+def _clean_text_for_tts(text: str, max_chars: int = 1200) -> str:
+    """Alias kept for callers that speak bot replies (cards/choices/markdown safe)."""
+    return clean_text_for_speech(text, max_chars=max_chars)
 
 
 async def _publish_json(room: rtc.Room, topic: str, payload: dict[str, Any]) -> bool:
@@ -459,6 +664,9 @@ def _hub_send_user_utterance_sync(human_id: str, peer_id: str, chat_room_id: str
             "to_id": peer_id,
             "room_id": chat_room_id,
             "text": text,
+            # Tag every hub message that originated from a live voice call so the
+            # broker never has to rely on a stale global 30-minute timer.
+            "voice_call": True,
         },
         timeout=8.0,
     )
@@ -1217,6 +1425,9 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
         "started_at": 0.0,
         "raw_text": "",
         "message_id": None,
+        # Echo guard bookkeeping: what HubBot just said and when it said it.
+        "last_bot_spoken_text": "",
+        "last_bot_speech_ts": 0.0,
     }
     prefetch_state: dict[str, Any] = {"task": None, "index": None}
 
@@ -1303,6 +1514,26 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
         if current and elapsed < min(1.25, estimated * 0.5):
             return [current, *rest]
         return rest
+
+    def _bot_spoken_snapshot() -> tuple[str, float]:
+        """Return (recent bot speech, seconds elapsed since it was last audible)."""
+        segments = [str(seg).strip() for seg in playback_state.get("segments") or [] if str(seg).strip()]
+        if is_speaking and segments:
+            try:
+                index = int(playback_state.get("index") or 0)
+            except (TypeError, ValueError):
+                index = 0
+            index = max(0, min(index, len(segments) - 1))
+            return " ".join(segments[index:]), 0.0
+        last_text = str(playback_state.get("last_bot_spoken_text") or "").strip()
+        if not last_text:
+            return "", 999.0
+        try:
+            last_ts = float(playback_state.get("last_bot_speech_ts") or 0.0)
+        except (TypeError, ValueError):
+            last_ts = 0.0
+        elapsed = max(0.0, time.monotonic() - last_ts) if last_ts else 999.0
+        return last_text, elapsed
 
     async def _trigger_barge_in(reason: str = "speech") -> None:
         nonlocal is_speaking
@@ -1401,6 +1632,17 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
         if not clean_u:
             return
         tracker.add_turn("user", clean_u)
+        # Drain replies that arrived late for an earlier turn: speaking them now would
+        # read a stale answer AFTER the user already moved on to a new question.
+        stale = 0
+        while True:
+            try:
+                reply_queue.get_nowait()
+            except asyncio.QueueEmpty:
+                break
+            stale += 1
+        if stale:
+            logger.info("Dropped %d stale queued bot replies before new user turn", stale)
         await _trigger_barge_in("user_turn")
         turn_seq += 1
         cur_turn = turn_seq
@@ -1455,6 +1697,8 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
                     "started_at": time.monotonic(),
                     "raw_text": raw_text,
                     "message_id": msg_id,
+                    "last_bot_spoken_text": spoken,
+                    "last_bot_speech_ts": time.monotonic(),
                 }
             )
             await _publish_json(
@@ -1475,6 +1719,8 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
                         break
                     playback_state["index"] = seg_index
                     playback_state["started_at"] = time.monotonic()
+                    playback_state["last_bot_spoken_text"] = " ".join(segments[seg_index:])
+                    playback_state["last_bot_speech_ts"] = time.monotonic()
 
                     pcm_data: tuple[bytes, int] | None = None
                     pending_prefetch = prefetch_state.get("task")
@@ -1544,6 +1790,8 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
                         "started_at": 0.0,
                         "raw_text": "",
                         "message_id": None,
+                        "last_bot_spoken_text": spoken,
+                        "last_bot_speech_ts": time.monotonic(),
                     }
                 )
                 is_speaking = False
@@ -1644,9 +1892,26 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
                     continue
                 if event.type == stt.SpeechEventType.INTERIM_TRANSCRIPT:
                     user_actively_speaking = True
+                    spoken_snapshot, spoken_elapsed = _bot_spoken_snapshot()
+                    if is_probable_self_echo(
+                        text,
+                        spoken_snapshot,
+                        elapsed_since_speech_sec=spoken_elapsed,
+                    ) and (is_speaking or is_playing_filler or spoken_elapsed <= 1.5):
+                        # Speakerphone echo of HubBot's own voice: never cancel speech and
+                        # never let the echo overwrite the genuine interim text.
+                        logger.debug("Ignoring probable self-echo interim: %s", text)
+                        continue
                     last_interim_text = text
                     _cancel_flush()
-                    if (is_speaking or is_playing_filler or false_interruption_guard.active) and len(text) >= 2:
+                    if (
+                        is_speaking or is_playing_filler or false_interruption_guard.active
+                    ) and should_barge_in_on_interim(
+                        text,
+                        spoken_text=spoken_snapshot,
+                        elapsed_since_speech_sec=spoken_elapsed,
+                        false_interruption_active=bool(false_interruption_guard.active),
+                    ):
                         await _trigger_barge_in("interim_speech")
                     preview = " ".join([*pending_parts, text]).strip()
                     await _publish_json(
@@ -1655,6 +1920,15 @@ async def _run_voice_call(ctx: JobContext, meta: dict[str, Any]) -> None:
                         {"type": "interim", "text": preview, "ptt": ptt_mode},
                     )
                 elif event.type == stt.SpeechEventType.FINAL_TRANSCRIPT:
+                    spoken_snapshot, spoken_elapsed = _bot_spoken_snapshot()
+                    if is_probable_self_echo(
+                        text,
+                        spoken_snapshot,
+                        elapsed_since_speech_sec=spoken_elapsed,
+                    ) and (is_speaking or is_playing_filler or spoken_elapsed <= 1.5):
+                        # Echo must not become a bogus user turn or confirm barge-in.
+                        logger.info("Dropping probable self-echo transcript: %s", text)
+                        continue
                     if is_speaking or is_playing_filler or false_interruption_guard.active:
                         await _trigger_barge_in("final_speech")
                     pending_parts.append(text)
