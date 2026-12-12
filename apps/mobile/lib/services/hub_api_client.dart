@@ -1237,6 +1237,77 @@ class HubApiClient {
     );
   }
 
+  /// Lists HubBot routines (`GET /hubbot/routines`).
+  ///
+  /// Older hubs without the route return an empty list, so the 4th ops tab
+  /// degrades to its empty state instead of surfacing a SnackBar.
+  Future<List<HubBotRoutine>> fetchHubBotRoutines() async {
+    try {
+      final data = await _requestHubBot('GET', '/hubbot/routines');
+      return HubBotRoutine.parseAll(
+        data['routines'] ?? data['items'],
+      );
+    } on HubApiException catch (e) {
+      if (_isMissingRoute(e)) return const <HubBotRoutine>[];
+      rethrow;
+    }
+  }
+
+  /// Creates a scheduled routine (`POST /hubbot/routines`).
+  Future<HubBotRoutine> createHubBotRoutine(
+    Map<String, dynamic> payload,
+  ) async {
+    final data = await _requestHubBot(
+      'POST',
+      '/hubbot/routines',
+      body: payload,
+    );
+    return HubBotRoutine.fromJson(
+      _firstMapPayload(data, const ['routine', 'item']),
+    );
+  }
+
+  /// Applies a partial routine patch (`PATCH /hubbot/routines/:id`).
+  ///
+  /// Used for pause/resume (`{'enabled': false}`) and for editing the schedule,
+  /// prompt, notify policy or bot-outreach pre-approval.
+  Future<HubBotRoutine> updateHubBotRoutine(
+    int id,
+    Map<String, dynamic> patch,
+  ) async {
+    final data = await _requestHubBot(
+      'PATCH',
+      '/hubbot/routines/$id',
+      body: patch,
+    );
+    return HubBotRoutine.fromJson(
+      _firstMapPayload(data, const ['routine', 'item']),
+    );
+  }
+
+  /// Deletes a routine (`DELETE /hubbot/routines/:id`).
+  Future<void> deleteHubBotRoutine(int id) async {
+    await _requestHubBot('DELETE', '/hubbot/routines/$id');
+  }
+
+  /// Runs one routine immediately (`POST /hubbot/routines/:id/run`).
+  ///
+  /// Always sends an explicit `{}` JSON body: the broker accepts an optional
+  /// body, but a bodyless/chunked POST crashes `req.json()` behind
+  /// `cloudflared`, so the empty object keeps the manual trigger reliable. The
+  /// 30s timeout covers a full autonomous routine turn.
+  Future<HubBotRoutine> runHubBotRoutineNow(int id) async {
+    final data = await _requestHubBot(
+      'POST',
+      '/hubbot/routines/$id/run',
+      body: const <String, dynamic>{},
+      timeout: const Duration(seconds: 30),
+    );
+    return HubBotRoutine.fromJson(
+      _firstMapPayload(data, const ['routine', 'item']),
+    );
+  }
+
   /// `true` when an optional HubBot route is simply absent on an older hub.
   ///
   /// [HubApiClient._requestHubBot] rethrows after its `/api` fallback, so every

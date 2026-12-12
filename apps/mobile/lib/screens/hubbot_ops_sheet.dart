@@ -18,8 +18,9 @@ Future<void> showHubBotOpsSheet(
   );
 }
 
-/// Three-tab HubBot operations surface:
-/// 확인 필요 (Needs You) / 공유 규칙 (shared memory) / 미션 (missions).
+/// Four-tab HubBot operations surface:
+/// 확인 필요 (Needs You) / 공유 규칙 (shared memory) / 루틴 (routines) /
+/// 미션 (missions).
 ///
 /// Renders cleanly at `360x640` with `1.3x` text scaling, uses `>= 48dp` touch
 /// targets, and always disposes its text controllers in [dispose].
@@ -38,14 +39,27 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
   late final TextEditingController _memoryTitleCtrl;
   late final TextEditingController _memoryContentCtrl;
   late final TextEditingController _missionGoalCtrl;
+  late final TextEditingController _routineTitleCtrl;
+  late final TextEditingController _routinePromptCtrl;
+  final FocusNode _routineTitleFocus = FocusNode();
+
+  /// Routine create-form state (mirrors the broker's routine contract).
+  String _routineKind = 'interval';
+  int _routineIntervalMinutes = 120;
+  String _routineTimeOfDay = '09:00';
+  final Set<int> _routineDays = <int>{1, 2, 3, 4, 5};
+  String _routineNotifyPolicy = 'changes_only';
+  bool _routineAllowOutreach = true;
 
   bool _loading = true;
   bool _scanning = false;
   bool _memoryBusy = false;
   bool _missionBusy = false;
+  bool _routineBusy = false;
   bool _dreaming = false;
   int? _evolutionBusy;
   final Set<int> _missionRowBusy = <int>{};
+  final Set<int> _routineRowBusy = <int>{};
 
   String? _feedback;
   bool _feedbackIsError = false;
@@ -53,7 +67,7 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
   HubController get _controller => widget.controller;
 
   bool get _busy =>
-      _scanning || _memoryBusy || _missionBusy || _dreaming;
+      _scanning || _memoryBusy || _missionBusy || _routineBusy || _dreaming;
 
   @override
   void initState() {
@@ -61,6 +75,8 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
     _memoryTitleCtrl = TextEditingController();
     _memoryContentCtrl = TextEditingController();
     _missionGoalCtrl = TextEditingController();
+    _routineTitleCtrl = TextEditingController();
+    _routinePromptCtrl = TextEditingController();
     _loadAll();
   }
 
@@ -69,6 +85,9 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
     _memoryTitleCtrl.dispose();
     _memoryContentCtrl.dispose();
     _missionGoalCtrl.dispose();
+    _routineTitleCtrl.dispose();
+    _routinePromptCtrl.dispose();
+    _routineTitleFocus.dispose();
     super.dispose();
   }
 
@@ -78,6 +97,7 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
         _controller.fetchHubBotBriefing(),
         _controller.fetchHubBotMemories(),
         _controller.fetchHubBotMissions(),
+        _controller.fetchHubBotRoutines(),
         _controller.loadHubBotEvolutions(),
       ]);
     } catch (_) {
@@ -355,6 +375,7 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
             final isCompact = constraints.maxHeight < 360;
             final body = switch (_tab) {
               'memories' => _buildMemoriesTab(s, cs, isDark),
+              'routines' => _buildRoutinesTab(s, cs, isDark),
               'missions' => _buildMissionsTab(s, cs, isDark),
               _ => _buildNeedsYouTab(s, cs, isDark),
             };
@@ -456,8 +477,8 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
               const SizedBox(height: 2),
               Text(
                 s.t(
-                  '확인 필요 · 공유 규칙 · 미션을 한 곳에서',
-                  'Needs-you, shared rules and missions in one place',
+                  '확인 필요 · 공유 규칙 · 루틴 · 미션을 한 곳에서',
+                  'Needs-you, shared rules, routines and missions in one place',
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -480,34 +501,36 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
     );
   }
 
+  /// Compact pill tab strip.
+  ///
+  /// A 4-segment [SegmentedButton] cannot fit `360x640 @ 1.3x` without clipping
+  /// (and clipped segments are untappable), so the strip wraps instead: every
+  /// label stays fully visible and reachable in KO and EN, and the row height
+  /// simply grows into the sheet's scroll view when it must.
   Widget _buildTabs(AppStrings s) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: SegmentedButton<String>(
-        showSelectedIcon: false,
-        style: ButtonStyle(
-          visualDensity: VisualDensity.compact,
-          tapTargetSize: MaterialTapTargetSize.padded,
-          minimumSize: WidgetStateProperty.all(const Size(48, 48)),
-        ),
-        segments: [
-          ButtonSegment<String>(
-            value: 'needs_you',
-            label: Text(s.t('확인 필요', 'Needs You')),
+    final tabs = <(String, String, String)>[
+      ('needs_you', s.t('확인 필요', 'Needs You'), 'hubbot-ops-tab-needs-you'),
+      ('memories', s.t('공유 규칙', 'Shared Rules'), 'hubbot-ops-tab-memories'),
+      ('routines', s.t('루틴', 'Routines'), 'hubbot-ops-tab-routines'),
+      ('missions', s.t('미션', 'Missions'), 'hubbot-ops-tab-missions'),
+    ];
+    return Wrap(
+      key: const ValueKey('hubbot-ops-tabs'),
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final (value, label, key) in tabs)
+          ChoiceChip(
+            key: ValueKey(key),
+            label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+            selected: _tab == value,
+            showCheckmark: false,
+            materialTapTargetSize: MaterialTapTargetSize.padded,
+            visualDensity: VisualDensity.compact,
+            labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+            onSelected: (_) => setState(() => _tab = value),
           ),
-          ButtonSegment<String>(
-            value: 'memories',
-            label: Text(s.t('공유 규칙', 'Shared Rules')),
-          ),
-          ButtonSegment<String>(
-            value: 'missions',
-            label: Text(s.t('미션', 'Missions')),
-          ),
-        ],
-        selected: {_tab},
-        onSelectionChanged: (selection) =>
-            setState(() => _tab = selection.first),
-      ),
+      ],
     );
   }
 
@@ -1233,6 +1256,669 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
           fontWeight: FontWeight.w700,
           color: color,
         ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 루틴 (scheduled routines)
+  // ---------------------------------------------------------------------------
+
+  String _routineIntervalLabel(AppStrings s) {
+    final minutes = _routineIntervalMinutes;
+    if (minutes % 60 == 0) {
+      return s.t('${minutes ~/ 60}시간마다', 'Every ${minutes ~/ 60}h');
+    }
+    return s.t('$minutes분마다', 'Every ${minutes}m');
+  }
+
+  String _formatRoutineTime(int epochMs) {
+    if (epochMs <= 0) return '';
+    final local = DateTime.fromMillisecondsSinceEpoch(epochMs).toLocal();
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    return '${local.month}/${local.day} $hh:$mm';
+  }
+
+  Map<String, dynamic> _routinePayload(String title, String prompt) {
+    final days = _routineDays.toList()..sort();
+    return <String, dynamic>{
+      'title': title,
+      'prompt': prompt,
+      'schedule_kind': _routineKind,
+      if (_routineKind == 'interval')
+        'interval_minutes': _routineIntervalMinutes
+      else
+        'time_of_day': _routineTimeOfDay,
+      if (_routineKind == 'weekly') 'days_of_week': days,
+      'notify_policy': _routineNotifyPolicy,
+      'allow_bot_outreach': _routineAllowOutreach,
+    };
+  }
+
+  Future<void> _createRoutine() async {
+    final s = AppStrings.of(context, _controller);
+    final title = _routineTitleCtrl.text.trim();
+    final prompt = _routinePromptCtrl.text.trim();
+    if (title.isEmpty || prompt.isEmpty) {
+      _setFeedback(
+        s.t(
+          '루틴 이름과 지시 내용을 모두 입력해 주세요.',
+          'Enter both a routine name and its prompt.',
+        ),
+        isError: true,
+      );
+      return;
+    }
+    setState(() {
+      _routineBusy = true;
+      _feedback = null;
+    });
+    try {
+      await _controller.createHubBotRoutine(_routinePayload(title, prompt));
+      if (!mounted) return;
+      _routineTitleCtrl.clear();
+      _routinePromptCtrl.clear();
+      setState(() {});
+      _setFeedback(s.t('루틴을 만들었습니다.', 'Routine created.'));
+    } catch (e) {
+      if (!mounted) return;
+      _setFeedback(e.toString(), isError: true);
+    } finally {
+      if (mounted) setState(() => _routineBusy = false);
+    }
+  }
+
+  Future<void> _toggleRoutine(HubBotRoutine routine, bool enabled) async {
+    final s = AppStrings.of(context, _controller);
+    setState(() {
+      _routineRowBusy.add(routine.id);
+      _feedback = null;
+    });
+    try {
+      await _controller.updateHubBotRoutine(routine.id, {'enabled': enabled});
+      if (!mounted) return;
+      setState(() {});
+      _setFeedback(
+        enabled
+            ? s.t('루틴을 다시 켰습니다.', 'Routine resumed.')
+            : s.t('루틴을 일시정지했습니다.', 'Routine paused.'),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _setFeedback(e.toString(), isError: true);
+    } finally {
+      if (mounted) setState(() => _routineRowBusy.remove(routine.id));
+    }
+  }
+
+  Future<void> _runRoutineNow(HubBotRoutine routine) async {
+    final s = AppStrings.of(context, _controller);
+    setState(() {
+      _routineRowBusy.add(routine.id);
+      _feedback = null;
+    });
+    try {
+      await _controller.runHubBotRoutineNow(routine.id);
+      if (!mounted) return;
+      setState(() {});
+      _setFeedback(s.t('루틴을 지금 실행했습니다.', 'Routine ran now.'));
+    } catch (e) {
+      if (!mounted) return;
+      _setFeedback(e.toString(), isError: true);
+    } finally {
+      if (mounted) setState(() => _routineRowBusy.remove(routine.id));
+    }
+  }
+
+  Future<void> _confirmDeleteRoutine(HubBotRoutine routine) async {
+    final s = AppStrings.of(context, _controller);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: ValueKey('hubbot-routine-delete-dialog-${routine.id}'),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.dialog),
+        ),
+        title: Text(s.t('루틴을 삭제할까요?', 'Delete this routine?')),
+        content: Text(
+          s.t(
+            '“${routine.label}” 루틴과 실행 기록이 함께 삭제됩니다.',
+            '“${routine.label}” and its run history will be deleted.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('hubbot-routine-delete-cancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(s.t('취소', 'Cancel')),
+          ),
+          FilledButton(
+            key: const ValueKey('hubbot-routine-delete-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(s.t('삭제', 'Delete')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _routineRowBusy.add(routine.id);
+      _feedback = null;
+    });
+    try {
+      await _controller.deleteHubBotRoutine(routine.id);
+      if (!mounted) return;
+      setState(() {});
+      _setFeedback(s.t('루틴을 삭제했습니다.', 'Routine deleted.'));
+    } catch (e) {
+      if (!mounted) return;
+      _setFeedback(e.toString(), isError: true);
+    } finally {
+      if (mounted) setState(() => _routineRowBusy.remove(routine.id));
+    }
+  }
+
+  Future<void> _pickRoutineTime() async {
+    final parts = _routineTimeOfDay.split(':');
+    final initial = TimeOfDay(
+      hour: int.tryParse(parts.first) ?? 9,
+      minute: parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0,
+    );
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: initial,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _routineTimeOfDay =
+          '${picked.hour.toString().padLeft(2, '0')}:'
+          '${picked.minute.toString().padLeft(2, '0')}';
+    });
+  }
+
+  void _stepRoutineInterval(int direction) {
+    final current = _routineIntervalMinutes;
+    // Sub-hour granularity stays available (30m), then whole-hour steps keep
+    // the label readable (`3시간마다` rather than `150분마다`).
+    final next = direction > 0
+        ? (current < 60 ? 60 : current + 60)
+        : (current <= 60 ? 30 : current - 60);
+    final clamped = next.clamp(30, 1440);
+    if (clamped == current) return;
+    setState(() => _routineIntervalMinutes = clamped);
+  }
+
+  Widget _buildRoutinesTab(AppStrings s, ColorScheme cs, bool isDark) {
+    final routines = _controller.hubBotRoutines;
+    return Column(
+      key: const ValueKey('hubbot-ops-pane-routines'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildRoutineCreateCard(s, cs, isDark),
+        const SizedBox(height: 10),
+        if (routines.isEmpty)
+          _buildRoutineEmptyState(s, cs)
+        else
+          for (final routine in routines)
+            _buildRoutineCard(s, cs, isDark, routine),
+      ],
+    );
+  }
+
+  Widget _buildRoutineCreateCard(
+    AppStrings s,
+    ColorScheme cs,
+    bool isDark,
+  ) {
+    final isKo = !s.isEnglish;
+    return Container(
+      key: const ValueKey('hubbot-routine-create-card'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkCard : cs.surfaceContainerLowest,
+        // Concentric: outer = inner (AppRadius.md controls) + padding + border.
+        borderRadius: BorderRadius.circular(
+          AppRadius.concentric(AppRadius.md, padding: 12),
+        ),
+        border: Border.all(
+          color: cs.onSurface.withValues(alpha: 0.08),
+          width: 0.8,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            s.t('새 루틴', 'New routine'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const ValueKey('hubbot-routine-title-field'),
+            controller: _routineTitleCtrl,
+            focusNode: _routineTitleFocus,
+            enabled: !_busy,
+            textInputAction: TextInputAction.next,
+            scrollPadding: const EdgeInsets.only(bottom: 72),
+            decoration: InputDecoration(
+              labelText: s.t('루틴 이름', 'Routine name'),
+              hintText: s.t('예: 해커톤 진행 점검', 'e.g. Hackathon progress check'),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const ValueKey('hubbot-routine-prompt-field'),
+            controller: _routinePromptCtrl,
+            enabled: !_busy,
+            minLines: 2,
+            maxLines: 4,
+            scrollPadding: const EdgeInsets.only(bottom: 72),
+            decoration: InputDecoration(
+              labelText: s.t('지시 내용', 'Prompt'),
+              hintText: s.t(
+                '진행 상황을 보고하고 다음 목표를 정리해 줘.',
+                'Report progress and line up the next targets.',
+              ),
+              alignLabelWithHint: true,
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final (value, label, key) in <(String, String, String)>[
+                (
+                  'interval',
+                  s.t('매 N분/시간', 'Every N min/h'),
+                  'hubbot-routine-kind-interval',
+                ),
+                ('daily', s.t('매일', 'Daily'), 'hubbot-routine-kind-daily'),
+                ('weekly', s.t('매주', 'Weekly'), 'hubbot-routine-kind-weekly'),
+              ])
+                ChoiceChip(
+                  key: ValueKey(key),
+                  label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  selected: _routineKind == value,
+                  showCheckmark: false,
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
+                  visualDensity: VisualDensity.compact,
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+                  onSelected: (_) => setState(() => _routineKind = value),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (_routineKind == 'interval')
+            _buildRoutineIntervalStepper(s, cs)
+          else ...[
+            Row(
+              children: [
+                OutlinedButton.icon(
+                  key: const ValueKey('hubbot-routine-time-btn'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                  ),
+                  onPressed: _busy ? null : _pickRoutineTime,
+                  icon: const Icon(Icons.schedule_rounded, size: 17),
+                  label: Text(
+                    _routineTimeOfDay,
+                    style: const TextStyle(
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (_routineKind == 'weekly') ...[
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                children: [
+                  for (var day = 0; day < 7; day++)
+                    FilterChip(
+                      key: ValueKey('hubbot-routine-day-$day'),
+                      label: Text(
+                        day == 0
+                            ? (isKo ? '일' : 'Sun')
+                            : day == 1
+                            ? (isKo ? '월' : 'Mon')
+                            : day == 2
+                            ? (isKo ? '화' : 'Tue')
+                            : day == 3
+                            ? (isKo ? '수' : 'Wed')
+                            : day == 4
+                            ? (isKo ? '목' : 'Thu')
+                            : day == 5
+                            ? (isKo ? '금' : 'Fri')
+                            : (isKo ? '토' : 'Sat'),
+                      ),
+                      selected: _routineDays.contains(day),
+                      showCheckmark: false,
+                      materialTapTargetSize: MaterialTapTargetSize.padded,
+                      visualDensity: VisualDensity.compact,
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      onSelected: _busy
+                          ? null
+                          : (selected) => setState(() {
+                              if (selected) {
+                                _routineDays.add(day);
+                              } else {
+                                _routineDays.remove(day);
+                              }
+                            }),
+                    ),
+                ],
+              ),
+            ],
+          ],
+          const SizedBox(height: 10),
+          Text(
+            s.t('알림 시점', 'Notify'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: cs.onSurface.withValues(alpha: 0.72),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final (value, label) in <(String, String)>[
+                ('changes_only', s.t('변경 시만', 'Changes only')),
+                ('always', s.t('항상', 'Always')),
+                ('on_blocker', s.t('막힘 시만', 'On blocker')),
+              ])
+                ChoiceChip(
+                  key: ValueKey('hubbot-routine-notify-$value'),
+                  label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  selected: _routineNotifyPolicy == value,
+                  showCheckmark: false,
+                  materialTapTargetSize: MaterialTapTargetSize.padded,
+                  visualDensity: VisualDensity.compact,
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+                  onSelected: (_) =>
+                      setState(() => _routineNotifyPolicy = value),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Switch(
+                key: const ValueKey('hubbot-routine-outreach-switch'),
+                value: _routineAllowOutreach,
+                materialTapTargetSize: MaterialTapTargetSize.padded,
+                onChanged: _busy
+                    ? null
+                    : (value) => setState(() => _routineAllowOutreach = value),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  s.t('봇 자동 확인 허용', 'Allow bot outreach'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          FilledButton.icon(
+            key: const ValueKey('hubbot-routine-create-btn'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              tapTargetSize: MaterialTapTargetSize.padded,
+            ),
+            onPressed: _busy ? null : _createRoutine,
+            icon: _routineBusy
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.add_rounded, size: 17),
+            label: Text(s.t('+ 루틴 추가', '+ Add routine')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRoutineIntervalStepper(AppStrings s, ColorScheme cs) {
+    return Row(
+      children: [
+        IconButton(
+          key: const ValueKey('hubbot-routine-interval-minus'),
+          tooltip: s.t('간격 줄이기', 'Shorter interval'),
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed: _busy
+              ? null
+              : () => _stepRoutineInterval(-1),
+          icon: const Icon(Icons.remove_rounded, size: 18),
+        ),
+        Expanded(
+          child: Text(
+            _routineIntervalLabel(s),
+            key: const ValueKey('hubbot-routine-interval-label'),
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              color: cs.onSurface.withValues(alpha: 0.86),
+            ),
+          ),
+        ),
+        IconButton(
+          key: const ValueKey('hubbot-routine-interval-plus'),
+          tooltip: s.t('간격 늘리기', 'Longer interval'),
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed: _busy
+              ? null
+              : () => _stepRoutineInterval(1),
+          icon: const Icon(Icons.add_rounded, size: 18),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRoutineEmptyState(AppStrings s, ColorScheme cs) {
+    return Column(
+      key: const ValueKey('hubbot-routine-empty'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          s.t(
+            '아직 루틴이 없습니다. 이름과 지시 내용을 적으면 허브봇이 정해진 시간마다 스스로 점검합니다.',
+            'No routines yet. Name it, add a prompt, and HubBot checks in on schedule by itself.',
+          ),
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.35,
+            color: cs.onSurface.withValues(alpha: 0.66),
+          ),
+        ),
+        const SizedBox(height: 6),
+        TextButton.icon(
+          key: const ValueKey('hubbot-routine-empty-cta'),
+          style: TextButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            tapTargetSize: MaterialTapTargetSize.padded,
+          ),
+          onPressed: () => _routineTitleFocus.requestFocus(),
+          icon: const Icon(Icons.edit_outlined, size: 16),
+          label: Text(s.t('루틴 만들기', 'Create a routine')),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRoutineCard(
+    AppStrings s,
+    ColorScheme cs,
+    bool isDark,
+    HubBotRoutine routine,
+  ) {
+    final isKo = !s.isEnglish;
+    final rowBusy = _routineRowBusy.contains(routine.id);
+    final statusColor = routine.isRunning
+        ? AppColors.amber
+        : !routine.enabled
+        ? cs.onSurface.withValues(alpha: 0.55)
+        : routine.hasError
+        ? (isDark ? AppColors.rose : AppColors.roseLightText)
+        : AppColors.emerald;
+    final next = _formatRoutineTime(routine.nextRunAt);
+    final nextLabel = routine.enabled
+        ? (next.isEmpty
+              ? s.t('다음 실행 대기', 'Waiting for schedule')
+              : s.t('다음 실행 $next', 'Next run $next'))
+        : s.t('일시정지됨', 'Paused');
+    return Container(
+      key: ValueKey('hubbot-routine-card-${routine.id}'),
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkCard : cs.surfaceContainerLowest,
+        // Concentric: outer = inner (AppRadius.md actions) + padding + border.
+        borderRadius: BorderRadius.circular(
+          AppRadius.concentric(AppRadius.md, padding: 12),
+        ),
+        border: Border.all(
+          color: cs.onSurface.withValues(alpha: 0.08),
+          width: 0.8,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  routine.label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              _opsStatusPill(routine.statusLabel(isKo), statusColor),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${routine.scheduleLabel(isKo)} · $nextLabel',
+            key: ValueKey('hubbot-routine-schedule-${routine.id}'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.3,
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              color: cs.onSurface.withValues(alpha: 0.72),
+            ),
+          ),
+          if (routine.lastSummary.trim().isNotEmpty) ...[
+            const SizedBox(height: 3),
+            Text(
+              routine.lastSummary.trim(),
+              key: ValueKey('hubbot-routine-summary-${routine.id}'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.35,
+                color: cs.onSurface.withValues(alpha: 0.72),
+              ),
+            ),
+          ],
+          const SizedBox(height: 2),
+          Row(
+            children: [
+              Switch(
+                key: ValueKey('hubbot-routine-toggle-${routine.id}'),
+                value: routine.enabled,
+                materialTapTargetSize: MaterialTapTargetSize.padded,
+                onChanged: _busy || rowBusy
+                    ? null
+                    : (value) => _toggleRoutine(routine, value),
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  routine.enabled
+                      ? s.t('켜짐', 'On')
+                      : s.t('꺼짐', 'Off'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              FilledButton.icon(
+                key: ValueKey('hubbot-routine-run-${routine.id}'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                ),
+                onPressed: _busy || rowBusy
+                    ? null
+                    : () => _runRoutineNow(routine),
+                icon: rowBusy
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.play_arrow_rounded, size: 18),
+                label: Text(s.t('지금 실행', 'Run now')),
+              ),
+              IconButton(
+                key: ValueKey('hubbot-routine-delete-${routine.id}'),
+                tooltip: s.t('루틴 삭제', 'Delete routine'),
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                onPressed: _busy || rowBusy
+                    ? null
+                    : () => _confirmDeleteRoutine(routine),
+                icon: const Icon(Icons.delete_outline_rounded, size: 19),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

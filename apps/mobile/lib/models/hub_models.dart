@@ -3557,6 +3557,399 @@ class HubBotMission {
   }
 }
 
+/// Localized short names for weekday integers (Sun = 0 .. Sat = 6).
+const _routineDayLabelsKo = <String>['일', '월', '화', '수', '목', '금', '토'];
+const _routineDayLabelsEn = <String>[
+  'Sun',
+  'Mon',
+  'Tue',
+  'Wed',
+  'Thu',
+  'Fri',
+  'Sat',
+];
+
+/// One recorded execution of a [HubBotRoutine].
+///
+/// Mirrors the shared `hubbot_routine_runs` contract so the mobile card can show
+/// "when / what happened / was the user notified" without a second request.
+class HubBotRoutineRun {
+  const HubBotRoutineRun({
+    this.id = 0,
+    this.routineId = 0,
+    this.trigger = 'schedule',
+    this.status = 'ok',
+    this.notified = false,
+    this.actions = const <String>[],
+    this.summary = '',
+    this.startedAt = 0,
+    this.finishedAt = 0,
+  });
+
+  final int id;
+  final int routineId;
+
+  /// `'schedule'` for autonomous ticks, `'manual'` for "지금 실행".
+  final String trigger;
+
+  /// `'ok' | 'silent' | 'error'`.
+  final String status;
+  final bool notified;
+  final List<String> actions;
+  final String summary;
+  final int startedAt;
+  final int finishedAt;
+
+  String get normalizedStatus => status.trim().toLowerCase();
+
+  bool get isError => normalizedStatus == 'error';
+
+  bool get isSilent => normalizedStatus == 'silent';
+
+  bool get isManual => trigger.trim().toLowerCase() == 'manual';
+
+  bool get hasSummary => summary.trim().isNotEmpty;
+
+  /// `수동 · ok · 알림` style one-liner for the routine card history row.
+  String historyLabel(bool isKo) {
+    final triggerLabel = isManual
+        ? (isKo ? '수동' : 'Manual')
+        : (isKo ? '예약' : 'Scheduled');
+    final statusLabel = switch (normalizedStatus) {
+      'ok' => isKo ? '성공' : 'OK',
+      'silent' => isKo ? '조용히 넘김' : 'Silent',
+      'error' => isKo ? '오류' : 'Error',
+      _ => status.trim().isEmpty ? '-' : status.trim(),
+    };
+    final notifiedLabel = notified
+        ? (isKo ? '알림' : 'notified')
+        : (isKo ? '무알림' : 'quiet');
+    return '$triggerLabel · $statusLabel · $notifiedLabel';
+  }
+
+  factory HubBotRoutineRun.fromJson(Map<String, dynamic> json) {
+    return HubBotRoutineRun(
+      id: _intOr(json['id'], 0),
+      routineId: _intOr(json['routine_id'] ?? json['routineId'], 0),
+      trigger: _stringOrNull(json['trigger']) ?? 'schedule',
+      status: _stringOrNull(json['status']) ?? 'ok',
+      notified: _boolOr(json['notified'], false),
+      actions: _routineActions(json['actions'] ?? json['actions_json']),
+      summary: _stringOrNull(json['summary']) ?? '',
+      startedAt: _intOr(json['started_at'] ?? json['startedAt'], 0),
+      finishedAt: _intOr(json['finished_at'] ?? json['finishedAt'], 0),
+    );
+  }
+
+  static List<HubBotRoutineRun> parseAll(dynamic raw) {
+    final out = <HubBotRoutineRun>[];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          out.add(HubBotRoutineRun.fromJson(Map<String, dynamic>.from(item)));
+        }
+      }
+    }
+    return List<HubBotRoutineRun>.unmodifiable(out);
+  }
+}
+
+/// A time-scheduled autonomous HubBot routine (`/hubbot/routines`).
+///
+/// Built on the shared contract consumed by mobile, web and the broker:
+/// `schedule_kind` (`interval` | `daily` | `weekly`), `notify_policy`
+/// (`changes_only` | `always` | `on_blocker`) and the pre-approval switch
+/// `allow_bot_outreach`.
+class HubBotRoutine {
+  const HubBotRoutine({
+    this.id = 0,
+    this.title = '',
+    this.prompt = '',
+    this.scheduleKind = 'interval',
+    this.intervalMinutes = 120,
+    this.timeOfDay = '09:00',
+    this.daysOfWeek = const <int>[],
+    this.timezone = 'Asia/Seoul',
+    this.notifyPolicy = 'changes_only',
+    this.allowBotOutreach = true,
+    this.quietHoursStart = '',
+    this.quietHoursEnd = '',
+    this.enabled = true,
+    this.nextRunAt = 0,
+    this.lastRunAt = 0,
+    this.lastStatus = 'idle',
+    this.lastSummary = '',
+    this.runCount = 0,
+    this.consecutiveFailures = 0,
+    this.createdAt = 0,
+    this.updatedAt = 0,
+    this.recentRuns = const <HubBotRoutineRun>[],
+  });
+
+  final int id;
+  final String title;
+  final String prompt;
+  final String scheduleKind;
+  final int intervalMinutes;
+  final String timeOfDay;
+  final List<int> daysOfWeek;
+  final String timezone;
+  final String notifyPolicy;
+  final bool allowBotOutreach;
+  final String quietHoursStart;
+  final String quietHoursEnd;
+  final bool enabled;
+
+  /// Epoch millis; `0` means "not scheduled" (disabled routine).
+  final int nextRunAt;
+  final int lastRunAt;
+  final String lastStatus;
+  final String lastSummary;
+  final int runCount;
+  final int consecutiveFailures;
+  final int createdAt;
+  final int updatedAt;
+  final List<HubBotRoutineRun> recentRuns;
+
+  String get label => title.trim().isNotEmpty ? title.trim() : '루틴 #$id';
+
+  String get normalizedScheduleKind => scheduleKind.trim().toLowerCase();
+
+  String get normalizedLastStatus => lastStatus.trim().toLowerCase();
+
+  bool get isRunning => normalizedLastStatus == 'running';
+
+  bool get hasError => normalizedLastStatus == 'error';
+
+  bool get isWeekly => normalizedScheduleKind == 'weekly';
+
+  bool get isDaily => normalizedScheduleKind == 'daily';
+
+  bool get isInterval => !isWeekly && !isDaily;
+
+  /// `활성` / `일시정지` / `실행 중` / `오류` badge text.
+  String statusLabel(bool isKo) {
+    if (isRunning) return isKo ? '실행 중' : 'Running';
+    if (!enabled) return isKo ? '일시정지' : 'Paused';
+    if (hasError) return isKo ? '오류' : 'Error';
+    return isKo ? '활성' : 'Active';
+  }
+
+  /// `변경 시만` / `항상` / `막힘 시만` notify-policy label.
+  String notifyPolicyLabel(bool isKo) {
+    return switch (notifyPolicy.trim().toLowerCase()) {
+      'always' => isKo ? '항상' : 'Always',
+      'on_blocker' => isKo ? '막힘 시만' : 'On blocker',
+      _ => isKo ? '변경 시만' : 'Changes only',
+    };
+  }
+
+  /// Human schedule line, e.g. `2시간마다` / `Every 2h`,
+  /// `매일 09:00` / `Daily 09:00`,
+  /// `매주 월·수·금 09:00` / `Weekly Mon·Wed·Fri 09:00`.
+  String scheduleLabel(bool isKo) {
+    final time = timeOfDay.trim().isEmpty ? '09:00' : timeOfDay.trim();
+    if (isWeekly) {
+      final days = daysOfWeek.where((d) => d >= 0 && d <= 6).toSet().toList()
+        ..sort();
+      if (days.isEmpty) {
+        return isKo ? '매주 $time' : 'Weekly $time';
+      }
+      final labels = isKo ? _routineDayLabelsKo : _routineDayLabelsEn;
+      final joined = days.map((d) => labels[d]).join('·');
+      return isKo ? '매주 $joined $time' : 'Weekly $joined $time';
+    }
+    if (isDaily) {
+      return isKo ? '매일 $time' : 'Daily $time';
+    }
+    final minutes = intervalMinutes <= 0 ? 120 : intervalMinutes;
+    if (minutes % 60 == 0) {
+      final hours = minutes ~/ 60;
+      return isKo ? '$hours시간마다' : 'Every ${hours}h';
+    }
+    return isKo ? '$minutes분마다' : 'Every ${minutes}m';
+  }
+
+  HubBotRoutine copyWith({
+    String? title,
+    String? prompt,
+    String? scheduleKind,
+    int? intervalMinutes,
+    String? timeOfDay,
+    List<int>? daysOfWeek,
+    String? timezone,
+    String? notifyPolicy,
+    bool? allowBotOutreach,
+    String? quietHoursStart,
+    String? quietHoursEnd,
+    bool? enabled,
+    int? nextRunAt,
+    int? lastRunAt,
+    String? lastStatus,
+    String? lastSummary,
+    int? runCount,
+    int? consecutiveFailures,
+    int? updatedAt,
+    List<HubBotRoutineRun>? recentRuns,
+  }) {
+    return HubBotRoutine(
+      id: id,
+      title: title ?? this.title,
+      prompt: prompt ?? this.prompt,
+      scheduleKind: scheduleKind ?? this.scheduleKind,
+      intervalMinutes: intervalMinutes ?? this.intervalMinutes,
+      timeOfDay: timeOfDay ?? this.timeOfDay,
+      daysOfWeek: daysOfWeek ?? this.daysOfWeek,
+      timezone: timezone ?? this.timezone,
+      notifyPolicy: notifyPolicy ?? this.notifyPolicy,
+      allowBotOutreach: allowBotOutreach ?? this.allowBotOutreach,
+      quietHoursStart: quietHoursStart ?? this.quietHoursStart,
+      quietHoursEnd: quietHoursEnd ?? this.quietHoursEnd,
+      enabled: enabled ?? this.enabled,
+      nextRunAt: nextRunAt ?? this.nextRunAt,
+      lastRunAt: lastRunAt ?? this.lastRunAt,
+      lastStatus: lastStatus ?? this.lastStatus,
+      lastSummary: lastSummary ?? this.lastSummary,
+      runCount: runCount ?? this.runCount,
+      consecutiveFailures: consecutiveFailures ?? this.consecutiveFailures,
+      createdAt: createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      recentRuns: recentRuns ?? this.recentRuns,
+    );
+  }
+
+  factory HubBotRoutine.fromJson(Map<String, dynamic> json) {
+    final rawDays = json['days_of_week'] ?? json['daysOfWeek'];
+    return HubBotRoutine(
+      id: _intOr(json['id'], 0),
+      title: _stringOrNull(json['title']) ?? '',
+      prompt: _stringOrNull(json['prompt']) ?? '',
+      scheduleKind: _stringOrNull(json['schedule_kind']) ?? 'interval',
+      intervalMinutes: _intOr(json['interval_minutes'], 120),
+      timeOfDay: _stringOrNull(json['time_of_day']) ?? '09:00',
+      daysOfWeek: _routineDays(rawDays),
+      timezone: _stringOrNull(json['timezone']) ?? 'Asia/Seoul',
+      notifyPolicy: _stringOrNull(json['notify_policy']) ?? 'changes_only',
+      allowBotOutreach: _boolOr(json['allow_bot_outreach'], true),
+      quietHoursStart: _stringOrNull(json['quiet_hours_start']) ?? '',
+      quietHoursEnd: _stringOrNull(json['quiet_hours_end']) ?? '',
+      enabled: _boolOr(json['enabled'], true),
+      nextRunAt: _intOr(json['next_run_at'], 0),
+      lastRunAt: _intOr(json['last_run_at'], 0),
+      lastStatus: _stringOrNull(json['last_status']) ?? 'idle',
+      lastSummary: _stringOrNull(json['last_summary']) ?? '',
+      runCount: _intOr(json['run_count'], 0),
+      consecutiveFailures: _intOr(json['consecutive_failures'], 0),
+      createdAt: _intOr(json['created_at'], 0),
+      updatedAt: _intOr(json['updated_at'], 0),
+      recentRuns: HubBotRoutineRun.parseAll(
+        json['recent_runs'] ?? json['runs'],
+      ),
+    );
+  }
+
+  static List<HubBotRoutine> parseAll(dynamic raw) {
+    final out = <HubBotRoutine>[];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          out.add(HubBotRoutine.fromJson(Map<String, dynamic>.from(item)));
+        }
+      }
+    }
+    return List<HubBotRoutine>.unmodifiable(out);
+  }
+}
+
+/// Reads a routine `days_of_week` payload (ints, numeric strings or names).
+List<int> _routineDays(dynamic raw) {
+  final out = <int>{};
+  void addValue(dynamic value) {
+    if (value == null) return;
+    if (value is int) {
+      if (value >= 0 && value <= 6) out.add(value);
+      return;
+    }
+    if (value is num) return addValue(value.toInt());
+    final text = value.toString().trim().toLowerCase();
+    if (text.isEmpty) return;
+    final asInt = int.tryParse(text);
+    if (asInt != null) return addValue(asInt);
+    const names = <String, int>{
+      'sun': 0,
+      'sunday': 0,
+      '일': 0,
+      'mon': 1,
+      'monday': 1,
+      '월': 1,
+      'tue': 2,
+      'tues': 2,
+      'tuesday': 2,
+      '화': 2,
+      'wed': 3,
+      'wednesday': 3,
+      '수': 3,
+      'thu': 4,
+      'thur': 4,
+      'thurs': 4,
+      'thursday': 4,
+      '목': 4,
+      'fri': 5,
+      'friday': 5,
+      '금': 5,
+      'sat': 6,
+      'saturday': 6,
+      '토': 6,
+    };
+    final resolved = names[text];
+    if (resolved != null) out.add(resolved);
+  }
+
+  if (raw is List) {
+    for (final item in raw) {
+      addValue(item);
+    }
+  } else if (raw is String) {
+    for (final part in raw.split(',')) {
+      addValue(part);
+    }
+  } else {
+    addValue(raw);
+  }
+  final sorted = out.toList()..sort();
+  return List<int>.unmodifiable(sorted);
+}
+
+/// Normalizes routine `actions` (list of names or of action objects).
+List<String> _routineActions(dynamic raw) {
+  final out = <String>[];
+  dynamic source = raw;
+  if (raw is String) {
+    final text = raw.trim();
+    if (text.isEmpty) return const <String>[];
+    try {
+      source = jsonDecode(text);
+    } catch (_) {
+      return List<String>.unmodifiable([text]);
+    }
+  }
+  if (source is List) {
+    for (final item in source) {
+      if (item is Map) {
+        final label =
+            _stringOrNull(item['action']) ??
+            _stringOrNull(item['tool']) ??
+            _stringOrNull(item['name']);
+        if (label != null) out.add(label);
+        continue;
+      }
+      final text = item?.toString().trim() ?? '';
+      if (text.isNotEmpty) out.add(text);
+    }
+  }
+  return List<String>.unmodifiable(out);
+}
+
 class HubSnapshot {
   const HubSnapshot({
     required this.peers,
@@ -4410,6 +4803,25 @@ double _doubleOr(dynamic value, double fallback) {
   if (value is String) {
     final parsed = double.tryParse(value.trim());
     if (parsed != null) return parsed;
+  }
+  return fallback;
+}
+
+/// Defensive bool parsing that never throws on garbage hub payloads.
+///
+/// SQLite-backed broker fields arrive as `1`/`0`, `'true'`/`'false'` or real
+/// booleans depending on the encoder, so all of them normalize here.
+bool _boolOr(dynamic value, bool fallback) {
+  if (value == null) return fallback;
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  final text = value.toString().trim().toLowerCase();
+  if (text.isEmpty) return fallback;
+  if (text == 'true' || text == '1' || text == 'yes' || text == 'on') {
+    return true;
+  }
+  if (text == 'false' || text == '0' || text == 'no' || text == 'off') {
+    return false;
   }
   return fallback;
 }
