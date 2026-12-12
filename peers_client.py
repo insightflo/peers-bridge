@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_BROKER_URL = "http://127.0.0.1:7899"
-CLIENT_VERSION = "0.8.16"
+CLIENT_VERSION = "0.8.17"
 CLIENT_ADAPTER = "peers_client.py"
 GITHUB_RAW_BUNDLE_URLS = {
     CLIENT_ADAPTER: "https://raw.githubusercontent.com/insightflo/peers-bridge/main/peers_client.py",

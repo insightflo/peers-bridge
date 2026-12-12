@@ -303,7 +303,7 @@ class TestDocsLandingOnboarding(unittest.TestCase):
         self.assertGreaterEqual(len(self.jsonld_scripts), 1, "Missing application/ld+json script")
         ld = json.loads(_node_text(self.jsonld_scripts[0]))
         self.assertEqual(ld.get("@type"), "SoftwareApplication")
-        self.assertEqual(ld.get("softwareVersion"), "0.8.16")
+        self.assertEqual(ld.get("softwareVersion"), "0.8.17")
         self.assertTrue(ld.get("applicationCategory"))
         self.assertTrue(ld.get("license"))
         self.assertEqual(ld.get("codeRepository"), "https://github.com/insightflo/peers-bridge")
