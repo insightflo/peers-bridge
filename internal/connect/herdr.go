@@ -948,6 +948,21 @@ func (a *HerdrAgent) HasBackgroundWatch() bool {
 	return a.bgWatch != nil
 }
 
+// isHoldingBgWatchActivity reports whether an armed background follow-up watch
+// currently pins the peer to "working".
+//
+// A PASSIVE watch (holdingActivity == false) stays armed so future background
+// subagent wakes are still detected and relayed, but it must NOT swallow idle
+// activity updates: in production `peers connect --herdr` always runs with
+// ActivityStreamer attached, and HasBackgroundWatch() is true for passive
+// watches too, so gating idle on HasBackgroundWatch() left the peer stuck on
+// "working" on the hub after every completed reply.
+func (a *HerdrAgent) isHoldingBgWatchActivity() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.bgWatch != nil && a.bgWatch.holdingActivity
+}
+
 // PollBackgroundFollowup polls the pinned agy transcript for one armed
 // background follow-up watch and relays at most one newly completed reply.
 // Any local/user input, transcript path drift, interrupt, newer dispatch, TTL
@@ -1181,7 +1196,7 @@ func (a *HerdrAgent) safeSetActivity(ctx context.Context, state, detail string, 
 		return
 	}
 	if a.Activity != nil {
-		if state == "idle" && a.HasBackgroundWatch() {
+		if state == "idle" && a.isHoldingBgWatchActivity() {
 			return
 		}
 		if state == "working" && strings.TrimSpace(detail) != "" {
@@ -2199,6 +2214,13 @@ func (a *HerdrAgent) armPostTurnBackgroundWatch(fromID, roomID string, replyToID
 		// keep the watch armed passively so future background subagent wakes are
 		// still detected and relayed, but let the peer show idle right away.
 		a.releaseBgWatchActivity(context.Background())
+		// A passive watch no longer suppresses idle updates (see
+		// isHoldingBgWatchActivity), so clear any residual "working" left over
+		// from this turn instead of leaving the peer stuck on the hub.
+		// ActivityStreamer still owns its own active lease/refcount here, so this
+		// direct idle report cannot race with Activity.Finish(): the streamer
+		// emits its own idle transition once the lease ends.
+		a.safeSetActivity(context.Background(), "idle", "", false)
 	}
 
 	if superseded != nil && (superseded.fromID != strings.TrimSpace(fromID) || superseded.roomID != strings.TrimSpace(roomID)) {
