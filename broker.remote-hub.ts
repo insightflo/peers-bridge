@@ -2795,15 +2795,42 @@ const hubBotOpsHost: HubBotOpsHost = {
     return hubBotHostObject.listPeers();
   },
   listTasks(): HubBotOpsTaskInfo[] {
-    return listTasks(500).map((task) => ({
-      id: task.id,
-      title: task.title,
-      status: task.status,
-      assignees: task.assignees ?? [],
-      room_id: task.room_id ?? null,
-      latest_update: task.latest_update ?? null,
-      updated_at: task.updated_at ?? null,
-    }));
+    // One lightweight query: every room that currently holds an unanswered human
+    // message. An ongoing `in_progress` task whose bot already replied must not
+    // be reported as 멈춤 의심, so the flag has to travel with the task row.
+    const unansweredRows = db.query(
+      `SELECT DISTINCT m.room_id AS room_id
+       FROM messages m
+       WHERE m.delivered = 1 AND m.replied_at IS NULL AND m.unanswered_cleared_at IS NULL
+         AND COALESCE(m.from_kind, '') != 'system'
+         AND m.to_id != ?
+         AND (
+           m.from_id = 'dashboard'
+           OR m.from_id IN (SELECT id FROM peers WHERE LOWER(COALESCE(role, '')) = 'human')
+         )`,
+    ).all(HUBBOT_ID) as Array<{ room_id: string | null }>;
+    const unansweredRoomIds = new Set(
+      unansweredRows.map((row) => (row.room_id ?? "").trim()).filter(Boolean),
+    );
+    return listTasks(500).map((task) => {
+      const lastUpdate = Array.isArray(task.updates) && task.updates.length > 0
+        ? task.updates[task.updates.length - 1]
+        : null;
+      const roomId = (task.room_id ?? "").trim() || `task:${task.id}`;
+      return {
+        id: task.id,
+        title: task.title,
+        status: task.status,
+        assignees: task.assignees ?? [],
+        room_id: task.room_id ?? null,
+        latest_update: task.latest_update ?? null,
+        updated_at: task.updated_at ?? null,
+        last_update_kind: lastUpdate?.kind ?? null,
+        last_update_by: lastUpdate?.by ?? null,
+        responded: Array.isArray(task.responded) ? task.responded : [],
+        has_unanswered_human_message: unansweredRoomIds.has(roomId),
+      };
+    });
   },
   listPendingApprovals(limit = 50) {
     return listHumanApprovals(limit, "pending").map((approval) => ({

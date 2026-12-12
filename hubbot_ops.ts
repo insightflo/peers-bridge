@@ -41,6 +41,14 @@ export interface HubBotOpsTaskInfo extends HubBotTaskInfo {
   room_id?: string | null;
   latest_update?: string | null;
   updated_at?: string | null;
+  /** Kind of the newest task update entry (`reply` | `followup` | `note` | `status`). */
+  last_update_kind?: string | null;
+  /** Peer id that wrote the newest task update entry. */
+  last_update_by?: string | null;
+  /** Assignees that already replied to the task (human-owned completion). */
+  responded?: string[];
+  /** True when the task room currently holds a human message nobody answered. */
+  has_unanswered_human_message?: boolean;
 }
 
 export interface HubBotOpsUnansweredRoom {
@@ -748,6 +756,31 @@ export class HubBotOps {
         return isFreshlyWorkingPeer(peersById.get(peerId), now, threshold);
       });
       if (workingAssignee) continue;
+      // A bot that is `working` but whose heartbeat is already older than the
+      // stall threshold is genuinely hung mid-turn: that ALWAYS stays stalled,
+      // even when it replied earlier in the same task.
+      const staleWorkingAssignee = assignees.some((id) => {
+        const peerId = (id ?? "").trim();
+        if (!peerId || !externalIds.has(peerId)) return false;
+        const peer = peersById.get(peerId);
+        if (!peer || (peer.activity ?? "").toLowerCase() !== "working") return false;
+        return !isFreshlyWorkingPeer(peer, now, threshold);
+      });
+      // Ongoing tasks intentionally stay `in_progress` until the human closes
+      // them. Once the assigned bot replied (and no human message is waiting for
+      // an answer), the task is answered-and-quiet — NOT 멈춤 의심.
+      const lastKind = (task.last_update_kind ?? "").trim().toLowerCase();
+      const lastBy = (task.last_update_by ?? "").trim();
+      const assigneeSet = new Set(assignees.map((id) => (id ?? "").trim()).filter(Boolean));
+      const responded = (task.responded ?? []).map((id) => (id ?? "").trim()).filter(Boolean);
+      const botRepliedLast = lastKind === "reply"
+        && (assigneeSet.size === 0 || !lastBy || assigneeSet.has(lastBy) || externalIds.has(lastBy));
+      const adminNoteAfterReply = lastKind === "note"
+        && responded.some((id) => assigneeSet.size === 0 || assigneeSet.has(id));
+      const answeredAndQuiet = (botRepliedLast || adminNoteAfterReply)
+        && task.has_unanswered_human_message !== true
+        && !staleWorkingAssignee;
+      if (answeredAndQuiet) continue;
       stalledTasks.push({
         id: task.id,
         title: clip(task.title ?? "", 140),
