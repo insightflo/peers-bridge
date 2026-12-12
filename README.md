@@ -138,7 +138,7 @@ Open **`http://127.0.0.1:7899/dashboard`** (or `/board` for the Task Board). Ver
 ```bash
 TOKEN=$(awk -F= '/^CLAUDE_PEERS_BROKER_AUTH=/{sub(/^Bearer /, "", $2); print $2}' ~/.peers-bridge/hub.env)
 curl -H "Authorization: Bearer $TOKEN" https://your-broker.example.com/health
-# → {"status":"ok","version":"0.8.13","peers":0}
+# → {"status":"ok","version":"0.8.14","peers":0}
 
 # Live version check (current hub VERSION + release metadata):
 curl -H "Authorization: Bearer $TOKEN" https://your-broker.example.com/api/version
