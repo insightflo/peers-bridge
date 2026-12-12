@@ -76,6 +76,55 @@ EXPLICIT_CARD = {
     ],
 }
 
+NESTED_CARD_3386 = {
+    "title": "해커톤 진행 여부 — 현재 상태",
+    "subtitle": "업무 #6 · 담당: 헌터 (OpenBot-Mac) · 상태: in_progress",
+    "items": [
+        "✅ 헌터가 온라인 상태이고 작업중(working)으로 표시됨",
+        "⏳ 그런데 방금 헌터에게 상태 보고를 요청했고 아직 답이 없음",
+        "⚠️ 마지막 응답이 12분 전이라 실제 진행 여부는 아직 미확인",
+        "📌 업무 #6 은 in_progress 상태로 남아 있음",
+    ],
+    "callout": "결론: '진행 중'으로 등록은 되어 있으나 실제 진행 여부는 확인되지 않았습니다.",
+    "actions": [],
+}
+
+NESTED_PROSE_BEFORE = "지난번 요청 확인했습니다. 업무 #6 상태를 다시 봤습니다."
+NESTED_PROSE_AFTER = "정리하면 위와 같습니다. 추가 확인이 필요하면 말씀해 주세요."
+NESTED_CALLOUT_BODY = "'진행 중'으로 등록은 되어 있으나 실제 진행 여부는 확인되지 않았습니다."
+NESTED_ITEM_TITLES = [
+    "헌터가 온라인 상태이고 작업중(working)으로 표시됨",
+    "그런데 방금 헌터에게 상태 보고를 요청했고 아직 답이 없음",
+    "마지막 응답이 12분 전이라 실제 진행 여부는 아직 미확인",
+    "업무 #6 은 in_progress 상태로 남아 있음",
+]
+
+# EXACT `#3386` live reply (`zai/glm-5.3`): a `hubbot-card` fence wrapped in an
+# extra ``` fence, plain-string `items[]`, plain-string `callout`, chat prose
+# before and after. It used to leak raw JSON code blocks into the chat room.
+NESTED_MESSAGE_3386 = (
+    NESTED_PROSE_BEFORE
+    + "\n```\n```hubbot-card\n"
+    + json.dumps(NESTED_CARD_3386, ensure_ascii=False, indent=2)
+    + "\n```\n```\n"
+    + NESTED_PROSE_AFTER
+)
+
+# Truncated payload: `JSON.parse` throws, so it must collapse — not dump JSON.
+BROKEN_FENCE_MESSAGE = (
+    "업무 #6 상태를 확인하는 중입니다.\n"
+    "```hubbot-card\n"
+    '{"title": "해커톤 진행 여부", "items": [\n'
+    "```\n"
+    "확인 후 다시 알려드리겠습니다."
+)
+
+NESTED_BROKEN_MESSAGE = (
+    "확인 중입니다.\n```\n```hubbot-card\n{\"title\": \"해커톤\", \"items\": [\n```\n```\n잠시 후 알려드리겠습니다."
+)
+
+FALLBACK_SUMMARY = "구조화 카드 형식 오류 — 원문 보기"
+
 MOCK_DOM_JS = r"""
 class MockNode {
   constructor(tag, ns) {
@@ -170,6 +219,29 @@ def _extract_element_html(html: str, opening: str, closing: str) -> str:
 
 def _text_of(node: dict) -> str:
     return (node.get("text") or "") + "".join(_text_of(child) for child in node.get("children") or [])
+
+
+def _node_classes(node: dict) -> list[str]:
+    raw = (node.get("className") or "") + " " + ((node.get("attributes") or {}).get("class") or "")
+    return [token for token in raw.split() if token]
+
+
+def _find_class(node: dict, cls: str) -> dict | None:
+    if cls in _node_classes(node):
+        return node
+    for child in node.get("children") or []:
+        hit = _find_class(child, cls)
+        if hit is not None:
+            return hit
+    return None
+
+
+def _collect_class(node: dict, cls: str, out: list[dict]) -> list[dict]:
+    if cls in _node_classes(node):
+        out.append(node)
+    for child in node.get("children") or []:
+        _collect_class(child, cls, out)
+    return out
 
 
 def _extract_choices_helper(html: str) -> str:
@@ -820,6 +892,164 @@ console.log(JSON.stringify(out));
         for forbidden in FORBIDDEN_DOM_WRITERS:
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, _extract_cqt_block(self.html))
+
+
+class HubBotCardNestedFenceTests(unittest.TestCase):
+    """Live `#3370` / `#3386` replies: a `hubbot-card` fence wrapped in an extra
+    ``` fence, plain-string `items[]` and a plain-string `callout`. Both used to
+    leak raw JSON code blocks into the chat room."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.html = DASHBOARD_PATH.read_text(encoding="utf-8")
+        cls.css = _extract_style_css(cls.html)
+
+    def test_nested_double_fence_promotes_string_items_and_callout(self) -> None:
+        body = (
+            "const message = " + json.dumps(NESTED_MESSAGE_3386, ensure_ascii=False) + ";\n"
+            "const spec = parseHubBotReportCard(message);\n"
+            "const fallback = parseHubBotCardFallback(message);\n"
+            "console.log(JSON.stringify({ spec, fallback }));"
+        )
+        result = _run_node_json(_parser_program(self.html, body))
+        self.assertIsNone(result["fallback"], "a decodable card must never fall back")
+        spec = result["spec"]
+        self.assertIsNotNone(spec)
+        self.assertEqual(spec["title"], "해커톤 진행 여부 — 현재 상태")
+        self.assertEqual(spec["subtitle"], "업무 #6 · 담당: 헌터 (OpenBot-Mac) · 상태: in_progress")
+        self.assertEqual([row["title"] for row in spec["items"]], NESTED_ITEM_TITLES)
+        self.assertEqual(
+            [row["tone"] for row in spec["items"]],
+            ["success", "review", "warning", "neutral"],
+        )
+        self.assertEqual(
+            [row["badge"] for row in spec["items"]],
+            ["완료", "리뷰 중", "주의", "메모"],
+        )
+        # Promoted string rows never become blank id-only rows.
+        self.assertEqual([row["id"] for row in spec["items"]], ["", "", "", ""])
+        self.assertEqual(
+            spec["callout"],
+            {"tone": "warning", "title": "요약", "body": NESTED_CALLOUT_BODY},
+        )
+        self.assertEqual(spec["actions"], [])
+        serialized = json.dumps(spec, ensure_ascii=False)
+        for leaked in ("```", "hubbot-card", "구조화 카드 형식 오류"):
+            with self.subTest(leaked=leaked):
+                self.assertNotIn(leaked, serialized)
+
+    def test_standard_single_fence_keeps_working_with_string_payloads(self) -> None:
+        fence = "```hubbot-card\n" + json.dumps(NESTED_CARD_3386, ensure_ascii=False) + "\n```"
+        body = (
+            "const spec = parseHubBotReportCard(" + json.dumps(fence, ensure_ascii=False) + ");\n"
+            "console.log(JSON.stringify({ spec }));"
+        )
+        spec = _run_node_json(_parser_program(self.html, body))["spec"]
+        self.assertIsNotNone(spec)
+        self.assertEqual([row["title"] for row in spec["items"]], NESTED_ITEM_TITLES)
+        self.assertEqual(spec["callout"]["title"], "요약")
+
+    def test_nested_fence_renders_the_native_card_with_zero_raw_json(self) -> None:
+        body = (
+            "const spec = parseHubBotReportCard(" + json.dumps(NESTED_MESSAGE_3386, ensure_ascii=False) + ");\n"
+            "const card = renderHubBotReportCard(spec, {});\n"
+            "console.log(JSON.stringify({ tree: inspect(card) }));"
+        )
+        tree = _run_node_json(_renderer_program(self.html, body))["tree"]
+        self.assertEqual(tree["className"], "hrc-card")
+        self.assertEqual(_find_class(tree, "hrc-title")["text"], "해커톤 진행 여부 — 현재 상태")
+        self.assertEqual(
+            _find_class(tree, "hrc-subtitle")["text"],
+            "업무 #6 · 담당: 헌터 (OpenBot-Mac) · 상태: in_progress",
+        )
+        rows = _collect_class(tree, "hrc-task-row", [])
+        self.assertEqual(len(rows), 4)
+        self.assertEqual([_find_class(row, "hrc-task-label")["text"] for row in rows], NESTED_ITEM_TITLES)
+        pills = [_find_class(row, "hrc-status-pill") for row in rows]
+        self.assertEqual(
+            [[cls for cls in _node_classes(pill) if cls.startswith("is-")][0] for pill in pills],
+            ["is-success", "is-review", "is-warn", "is-neutral"],
+        )
+        callout = _find_class(tree, "hrc-callout")
+        self.assertIn("is-warn", _node_classes(callout))
+        self.assertEqual(_find_class(callout, "hrc-callout-title")["text"], "요약")
+        self.assertEqual(_find_class(callout, "hrc-callout-text")["text"], NESTED_CALLOUT_BODY)
+        self.assertIsNone(_find_class(tree, "hrc-cta-row"))
+        rendered = _text_of(tree)
+        for leaked in ("```", "hubbot-card", '"items"', "{"):
+            with self.subTest(leaked=leaked):
+                self.assertNotIn(leaked, rendered)
+
+    def test_malformed_fence_collapses_into_a_quiet_fallback_note(self) -> None:
+        body = (
+            "const message = " + json.dumps(BROKEN_FENCE_MESSAGE, ensure_ascii=False) + ";\n"
+            "const fence = parseHubBotCardFallback(message);\n"
+            "const note = renderHubBotCardFallbackNote(fence);\n"
+            "console.log(JSON.stringify({ spec: parseHubBotReportCard(message), fence, tree: inspect(note) }));"
+        )
+        result = _run_node_json(_renderer_program(self.html, body))
+        self.assertIsNone(result["spec"])
+        fence = result["fence"]
+        self.assertIsNotNone(fence, "a malformed hubbot-card fence must be collapsed")
+        self.assertIn('"title"', fence["payload"])
+        self.assertEqual(fence["before"].strip(), "업무 #6 상태를 확인하는 중입니다.")
+        self.assertEqual(fence["after"].strip(), "확인 후 다시 알려드리겠습니다.")
+        tree = result["tree"]
+        self.assertEqual(tree["tagName"], "details")
+        self.assertIn("hrc-raw-fallback", _node_classes(tree))
+        summary, pre = tree["children"][0], tree["children"][1]
+        self.assertEqual(summary["tagName"], "summary")
+        self.assertEqual(summary["text"], FALLBACK_SUMMARY)
+        self.assertEqual(pre["tagName"], "pre")
+        self.assertIn('"title"', pre["text"])
+        self.assertNotIn("```", pre["text"])
+        self.assertEqual(summary["children"], [], "the note text is a plain text node")
+
+    def test_nested_malformed_fence_drops_both_fences_from_the_prose(self) -> None:
+        body = (
+            "const fence = parseHubBotCardFallback(" + json.dumps(NESTED_BROKEN_MESSAGE, ensure_ascii=False) + ");\n"
+            "console.log(JSON.stringify({ fence, spec: parseHubBotReportCard("
+            + json.dumps(NESTED_BROKEN_MESSAGE, ensure_ascii=False)
+            + ") }));"
+        )
+        result = _run_node_json(_parser_program(self.html, body))
+        self.assertIsNone(result["spec"])
+        fence = result["fence"]
+        self.assertIsNotNone(fence)
+        self.assertEqual(fence["before"].strip(), "확인 중입니다.")
+        self.assertEqual(fence["after"].strip(), "잠시 후 알려드리겠습니다.")
+        self.assertNotIn("```", fence["payload"])
+        self.assertNotIn("hubbot-card", fence["payload"])
+
+    def test_fallback_note_css_precedes_r6_and_kubai_markers(self) -> None:
+        start = self.css.index(".hrc-raw-fallback{")
+        for marker in (BETTER_UI_MARKER, R6_10_MARKER, R6_MARKER, KUB_MARKER):
+            with self.subTest(marker=marker):
+                self.assertLess(start, self.css.index(marker))
+        block = self.css[start : self.css.index(R6_10_MARKER, start)]
+        for fragment in (
+            ".hrc-raw-fallback-summary{",
+            ".hrc-raw-fallback-pre{",
+            "max-height:180px",
+            "white-space:pre-wrap",
+            "overflow-wrap:anywhere",
+        ):
+            with self.subTest(fragment=fragment):
+                self.assertIn(fragment, block)
+        self.assertNotIn("transition:all", block)
+
+    def test_chat_renderer_collapses_malformed_cards(self) -> None:
+        start = self.html.index("function renderMessengerMain(")
+        end = self.html.index("\nfunction ", start + 10)
+        renderer = self.html[start:end]
+        for token in (
+            "parseHubBotCardFallback(item.text)",
+            "renderHubBotCardFallbackNote(hrcFallback)",
+            "renderHubBotReportCard(hrcSpec",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, renderer)
+        self.assertNotIn("innerHTML", renderer)
 
 
 if __name__ == "__main__":

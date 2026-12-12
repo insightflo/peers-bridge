@@ -68,6 +68,7 @@ class HubBotReportCardData {
     this.items = const <HubBotReportItem>[],
     this.callout,
     this.actions = const <HubBotReportAction>[],
+    this.rawFallback,
   });
 
   final String title;
@@ -82,7 +83,25 @@ class HubBotReportCardData {
   final HubBotReportCallout? callout;
   final List<HubBotReportAction> actions;
 
+  /// Raw `hubbot-card` payload kept when the fence could not be decoded. The
+  /// widget swaps the row list for a quiet collapsed raw block so a truncated
+  /// LLM payload never dumps JSON into the chat bubble.
+  final String? rawFallback;
+
   bool get isEmpty => items.isEmpty;
+
+  /// Quiet fallback for a `hubbot-card` fence that failed to decode.
+  ///
+  /// The chat room gates native cards on `items.isNotEmpty`, so the fragment
+  /// carries a single sentinel row; `HubBotReportCard` renders the collapsed
+  /// raw block instead of that row whenever [rawFallback] is set.
+  factory HubBotReportCardData.malformedFragment(String rawPayload) {
+    return HubBotReportCardData(
+      title: '구조화 카드 형식 오류',
+      items: const <HubBotReportItem>[HubBotReportItem(title: '원문 보기')],
+      rawFallback: rawPayload.trim(),
+    );
+  }
 
   /// Secondary CTA label (`전체 보기 >` fallback is handled by the widget).
   HubBotReportAction? get primaryAction {
@@ -253,6 +272,73 @@ String stripDecorativePrefix(String raw) {
 
 String _collapseSpaces(String raw) =>
     raw.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+/// Leading decorative mark -> (badge, tone) for plain-string `items[]`
+/// entries. Mirrors the web `HUBBOT_CARD_STRING_MARKS` table so both platforms
+/// promote `["✅ ...", "⏳ ..."]` identically.
+const List<({List<String> marks, String badge, HubBotTone tone})>
+_kStringItemMarks = <({List<String> marks, String badge, HubBotTone tone})>[
+  (
+    marks: <String>['\u2705', '\u2714', '\u2713', '\u{1F7E2}'],
+    badge: '완료',
+    tone: HubBotTone.success,
+  ),
+  (
+    marks: <String>['\u{1F6A8}', '\u26D4', '\u{1F534}', '\u{1F6D1}'],
+    badge: '막힘',
+    tone: HubBotTone.danger,
+  ),
+  (
+    marks: <String>['\u26A0', '\u{1F7E1}', '\u{1F536}', '\u2757'],
+    badge: '주의',
+    tone: HubBotTone.warning,
+  ),
+  (
+    marks: <String>['\u23F3', '\u23F1', '\u{1F550}', '\u{1F551}', '\u{1F552}'],
+    badge: '리뷰 중',
+    tone: HubBotTone.review,
+  ),
+];
+
+/// Promotes a plain-string `items[]` entry into a real report row.
+HubBotReportItem? hubBotItemFromString(String raw) {
+  final src = raw.trim();
+  if (src.isEmpty) return null;
+  final title = stripDecorativePrefix(src);
+  if (title.isEmpty) return null;
+  for (final entry in _kStringItemMarks) {
+    for (final mark in entry.marks) {
+      if (src.startsWith(mark)) {
+        return HubBotReportItem(
+          title: title,
+          badge: entry.badge,
+          tone: entry.tone,
+        );
+      }
+    }
+  }
+  return HubBotReportItem(title: title, badge: '메모');
+}
+
+/// Promotes a plain-string `callout` into the amber summary block.
+HubBotReportCallout? hubBotCalloutFromString(String raw) {
+  var body = stripDecorativePrefix(raw.trim());
+  final split = RegExp(r'^([^:：]{1,24})[:：]\s*([\s\S]+)$').firstMatch(body);
+  if (split != null &&
+      RegExp(
+        r'^(결론|요약|정리|summary|conclusion|note|참고)$',
+        caseSensitive: false,
+      ).hasMatch((split.group(1) ?? '').trim())) {
+    body = (split.group(2) ?? '').trim();
+  }
+  body = _collapseSpaces(body);
+  if (body.isEmpty) return null;
+  return HubBotReportCallout(
+    tone: HubBotTone.warning,
+    title: '요약',
+    body: body,
+  );
+}
 
 bool _looksLikeChoiceHeader(String line) {
   final t = line.trim().toLowerCase();
@@ -514,6 +600,12 @@ HubBotReportCardData? _parseJsonCard(Map<String, dynamic> json) {
   final rawItems = json['items'];
   if (rawItems is List) {
     for (final entry in rawItems) {
+      // Live LLM output emits `items: ["✅ ...", "⏳ ..."]`.
+      if (entry is String) {
+        final promoted = hubBotItemFromString(entry);
+        if (promoted != null) items.add(promoted);
+        continue;
+      }
       if (entry is! Map) continue;
       final map = entry.cast<String, dynamic>();
       final idRaw = map['id'];
@@ -545,7 +637,9 @@ HubBotReportCardData? _parseJsonCard(Map<String, dynamic> json) {
 
   HubBotReportCallout? callout;
   final rawCallout = json['callout'];
-  if (rawCallout is Map) {
+  if (rawCallout is String) {
+    callout = hubBotCalloutFromString(rawCallout);
+  } else if (rawCallout is Map) {
     final map = rawCallout.cast<String, dynamic>();
     final cTitle = stripDecorativePrefix((map['title'] as String?) ?? '');
     final cBody = _collapseSpaces((map['body'] as String?) ?? '');
@@ -616,6 +710,81 @@ HubBotReportCardData? _parseJsonCard(Map<String, dynamic> json) {
   );
 }
 
+final RegExp _kHubBotFenceMarker = RegExp(
+  r'```[ \t]*hubbot-card[ \t]*\r?\n',
+  caseSensitive: false,
+);
+final RegExp _kHubBotOuterFenceOpen = RegExp(r'```[ \t]*[\r\n]+[ \t\r\n]*$');
+final RegExp _kHubBotOuterFenceClose = RegExp(r'^[ \t\r\n]*```');
+
+/// A `hubbot-card` fence found in the message, with the span that has to be
+/// removed from the surrounding chat prose.
+class HubBotCardFence {
+  const HubBotCardFence({
+    required this.payload,
+    required this.raw,
+    required this.start,
+    required this.end,
+  });
+
+  final String payload;
+  final String raw;
+  final int start;
+  final int end;
+}
+
+/// Strips duplicated fence openers / trailing backticks the model may leave
+/// inside the payload before handing it to `jsonDecode`.
+String sanitizeHubBotCardPayload(String payload) {
+  var body = payload.trim();
+  for (var guard = 0; guard < 4; guard++) {
+    final next = body
+        .replaceFirst(RegExp(r'^```[ \t]*'), '')
+        .replaceFirst(
+          RegExp(r'^hubbot-card[ \t]*\r?\n?', caseSensitive: false),
+          '',
+        )
+        .trim();
+    if (next == body) break;
+    body = next;
+  }
+  return body.replaceFirst(RegExp(r'```[ \t]*$'), '').trim();
+}
+
+int _hubBotFenceCount(String value) => '```'.allMatches(value).length;
+
+/// Locates a `hubbot-card` fence, unwrapping an extra ``` fence that wraps the
+/// whole block (live `#3386` output) and returning the exact span to drop from
+/// the remaining markdown.
+HubBotCardFence? extractHubBotCardFence(String source) {
+  final marker = _kHubBotFenceMarker.firstMatch(source);
+  if (marker == null) return null;
+  final payloadStart = marker.end;
+  final close = source.indexOf('```', payloadStart);
+  final payloadEnd = close < 0 ? source.length : close;
+  var start = marker.start;
+  var end = close < 0 ? source.length : close + 3;
+  final before = source.substring(0, start);
+  final outerOpen = _kHubBotOuterFenceOpen.firstMatch(before);
+  if (outerOpen != null &&
+      _hubBotFenceCount(before.substring(0, outerOpen.start)) % 2 == 0) {
+    final outerClose = _kHubBotOuterFenceClose.firstMatch(
+      source.substring(end),
+    );
+    if (outerClose != null) {
+      start = outerOpen.start;
+      end += outerClose.end;
+    }
+  }
+  final payload = source.substring(payloadStart, payloadEnd);
+  return HubBotCardFence(
+    payload: sanitizeHubBotCardPayload(payload),
+    raw: source.substring(start, end),
+    start: start,
+    end: end,
+  );
+}
+
 /// Dual parser: explicit ```` ```hubbot-card {...} ``` ```` fence (Path A) or
 /// deterministic markdown auto-parse (Path B). Returns `null` when the message
 /// is just a normal chat reply.
@@ -623,17 +792,13 @@ HubBotReportParse? parseHubBotReportCard(String raw) {
   final text = raw;
   if (text.trim().isEmpty) return null;
 
-  // Path A — explicit fenced JSON block.
-  final fence = RegExp(
-    r'```[ \t]*hubbot-card[ \t]*\r?\n([\s\S]*?)```',
-    caseSensitive: false,
-  ).firstMatch(text);
+  // Path A — explicit fenced JSON block (also inside an extra fence).
+  final fence = extractHubBotCardFence(text);
   if (fence != null) {
-    final payload = fence.group(1) ?? '';
     final rest = (text.substring(0, fence.start) + text.substring(fence.end))
         .trim();
     try {
-      final decoded = jsonDecode(payload.trim());
+      final decoded = jsonDecode(fence.payload);
       if (decoded is Map) {
         final card = _parseJsonCard(decoded.cast<String, dynamic>());
         if (card != null && !card.isEmpty) {
@@ -641,8 +806,18 @@ HubBotReportParse? parseHubBotReportCard(String raw) {
         }
       }
     } on FormatException {
-      // Malformed JSON — fall through to the markdown parser / plain chat.
+      // Malformed JSON — fall through to the markdown parser below.
     }
+    // Task rows outside a broken fence still win over a raw JSON dump.
+    final markdown = _parseMarkdownReport(text);
+    if (markdown != null && !markdown.isEmpty) {
+      return HubBotReportParse(card: markdown);
+    }
+    if (fence.payload.isEmpty) return null;
+    return HubBotReportParse(
+      card: HubBotReportCardData.malformedFragment(fence.payload),
+      rest: rest,
+    );
   }
 
   // Path B — deterministic markdown auto-parser.
@@ -742,6 +917,21 @@ class HubBotReportCard extends StatelessWidget {
     final hairline = dark
         ? const Color(0xFF283343)
         : const Color(0xFFE5EAF1);
+
+    // A fence that failed to decode renders as a quiet collapsed raw block
+    // instead of dumping JSON into the chat bubble.
+    final rawFallback = (data.rawFallback ?? '').trim();
+    if (rawFallback.isNotEmpty) {
+      return _ReportRawFallbackCard(
+        title: data.title,
+        raw: rawFallback,
+        isDark: dark,
+        ink: ink,
+        muted: muted,
+        surface: surface,
+        hairline: hairline,
+      );
+    }
 
     final primary = data.primaryAction;
     final secondary = data.secondaryAction;
@@ -903,6 +1093,83 @@ class HubBotReportCard extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// Quiet, collapsed fallback for a `hubbot-card` payload that could not be
+/// decoded. The raw JSON stays hidden until the reader expands it.
+class _ReportRawFallbackCard extends StatelessWidget {
+  const _ReportRawFallbackCard({
+    required this.title,
+    required this.raw,
+    required this.isDark,
+    required this.ink,
+    required this.muted,
+    required this.surface,
+    required this.hairline,
+  });
+
+  final String title;
+  final String raw;
+  final bool isDark;
+  final Color ink;
+  final Color muted;
+  final Color surface;
+  final Color hairline;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey('hubbot-report-card-fallback'),
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(color: hairline, width: 1),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          key: const ValueKey('hubbot-report-card-fallback-tile'),
+          initiallyExpanded: false,
+          dense: true,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          iconColor: muted,
+          collapsedIconColor: muted,
+          title: Text(
+            '$title — 원문 보기',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              height: 1.3,
+              color: muted,
+            ),
+          ),
+          children: <Widget>[
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 180),
+              child: SingleChildScrollView(
+                child: Text(
+                  raw,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.45,
+                    color: ink,
+                    fontFeatures: const <FontFeature>[
+                      FontFeature.tabularFigures(),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
