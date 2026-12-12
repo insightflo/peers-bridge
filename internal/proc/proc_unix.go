@@ -5,6 +5,7 @@ package proc
 import (
 	"os"
 	"os/exec"
+	"strings"
 	"syscall"
 )
 
@@ -33,6 +34,9 @@ func RestartSelf() error {
 	if err != nil {
 		return err
 	}
+	// /proc/self/exe reports "<path> (deleted)" once the shared binary on disk
+	// has been atomically replaced; exec the real path instead.
+	exe = strings.TrimSuffix(exe, " (deleted)")
 	return syscall.Exec(exe, os.Args, os.Environ())
 }
 

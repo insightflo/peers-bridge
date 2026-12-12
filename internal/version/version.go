@@ -5,9 +5,26 @@ import (
 	"encoding/hex"
 	"io"
 	"os"
+	"strings"
 )
 
 var Version = "0.8.21"
+
+// bootExecutableSHA256 is the SHA-256 of the executable image this process
+// started from. It is captured once at boot so that a later replacement of the
+// shared binary on disk (another daemon's self-update, or an operator install)
+// never disguises the version actually running in memory.
+var bootExecutableSHA256 string
+
+func init() {
+	bootExecutableSHA256 = FileSHA256(executablePath())
+}
+
+// CleanExecutablePath strips the Linux-specific " (deleted)" suffix that
+// /proc/self/exe reports after the on-disk binary has been replaced.
+func CleanExecutablePath(path string) string {
+	return strings.TrimSuffix(path, " (deleted)")
+}
 
 func ClientAdapter() string { return "peers" }
 
@@ -24,10 +41,23 @@ func FileSHA256(path string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func ExecutableSHA256() string {
+func executablePath() string {
 	exe, err := os.Executable()
 	if err != nil {
 		return ""
 	}
-	return FileSHA256(exe)
+	return CleanExecutablePath(exe)
+}
+
+// ExecutableSHA256 reports the SHA-256 of the executable this process booted
+// from, not the file currently sitting at that path.
+func ExecutableSHA256() string {
+	if bootExecutableSHA256 != "" {
+		return bootExecutableSHA256
+	}
+	path := executablePath()
+	if path == "" {
+		return ""
+	}
+	return FileSHA256(path)
 }
