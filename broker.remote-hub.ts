@@ -6120,6 +6120,120 @@ function resolveSplitTaskReplyRoom(
   return { roomId: row.room_id, taskId: row.id, sourceMessageId: row.source_message_id };
 }
 
+const SPLIT_REPLY_MIRROR_PREVIEW_MAX = 200;
+
+/** Compact single-line preview of a bot reply for the source-room mirror card. */
+function buildSplitReplyMirrorPreview(raw: string): string {
+  const compact = (raw ?? "").replace(/\s+/g, " ").trim();
+  if (!compact) return "";
+  // Code-point safe cap so emoji/surrogate pairs are never sliced in half.
+  const codePoints = Array.from(compact);
+  if (codePoints.length <= SPLIT_REPLY_MIRROR_PREVIEW_MAX) return compact;
+  return `${codePoints.slice(0, SPLIT_REPLY_MIRROR_PREVIEW_MAX).join("").trimEnd()}…`;
+}
+
+/**
+ * Mirrors a bot reply that landed in `task:N` back into the room the task was
+ * split out of (`direct:<bot>` / `grp:*`).
+ *
+ * The human keeps looking at the source room (task rooms may even be auto-hidden
+ * once completed), so without this a final report silently lands in `task:N`.
+ *
+ * Guards keep it quiet and loop-free:
+ * - only bot senders, never system notes, never human/dashboard senders;
+ * - only when the reply targets a human (bot-to-bot chatter inside `task:N` never
+ *   mirrors, because it would leak collaboration noise into the human room);
+ * - only while the human has not started talking directly inside `task:N`, unless
+ *   the reply was just rerouted from the source room (or quotes the split anchor),
+ *   which is exactly the "the report already arrived" moment.
+ *
+ * The mirror row is inserted settled (`delivered = 1`, `replied_at`,
+ * `unanswered_cleared_at`), so it can never re-trigger a bot turn or raise a false
+ * unanswered alert.
+ */
+function maybeMirrorSplitTaskReplyToSourceRoom(params: {
+  taskId: number;
+  taskRoomId: string;
+  explicitSourceRoomId?: string | null;
+  senderId: string;
+  senderAlias: string | null;
+  targetId: string;
+  text: string;
+  replyToId: number | null;
+  isSystemNote?: boolean;
+}): number | null {
+  if (params.isSystemNote === true) return null;
+  const senderId = (params.senderId ?? "").trim();
+  if (!senderId || senderId === "dashboard" || isHumanPeerId(senderId)) return null;
+  const taskRoomId = normalizeRoomId(params.taskRoomId);
+  if (!taskRoomId || !/^task:\d+$/.test(taskRoomId)) return null;
+  const taskId = Number(params.taskId);
+  if (!Number.isInteger(taskId) || taskId <= 0) return null;
+  // Human-target guard: bot-to-bot collaboration inside `task:N` must stay there.
+  const targetId = (params.targetId ?? "").trim();
+  if (!targetId) return null;
+  if (targetId !== "dashboard" && !isHumanPeerId(targetId)) return null;
+
+  const row = db.query(
+    "SELECT id, title, source_room_id, source_message_id FROM tasks WHERE id = ?",
+  ).get(taskId) as {
+    id: number;
+    title: string | null;
+    source_room_id: string | null;
+    source_message_id: number | null;
+  } | null;
+  const explicitSourceRoomId = normalizeRoomId(params.explicitSourceRoomId ?? null);
+  const sourceRoomId = normalizeRoomId(explicitSourceRoomId || row?.source_room_id || null);
+  if (!sourceRoomId || sourceRoomId === taskRoomId) return null;
+  if (sourceRoomId.startsWith("task:") || sourceRoomId.startsWith("peer:")) return null;
+
+  // Anti-spam: once the human chats directly inside `task:N`, replies stay there.
+  let shouldMirror = explicitSourceRoomId !== null;
+  if (!shouldMirror && params.replyToId !== null && Number(row?.source_message_id ?? 0) === Number(params.replyToId)) {
+    shouldMirror = true;
+  }
+  if (!shouldMirror) {
+    const humanInTask = db.query(
+      `SELECT 1 AS present FROM messages m
+         LEFT JOIN peers p ON p.id = m.from_id
+        WHERE m.room_id = ?
+          AND COALESCE(m.from_kind, '') != 'system'
+          AND (m.from_id = 'dashboard' OR LOWER(COALESCE(p.role, '')) = 'human')
+          AND COALESCE(m.text, '') NOT LIKE '[대화에서 분리된 업무 #%'
+        LIMIT 1`,
+    ).get(taskRoomId) as { present: number } | null;
+    shouldMirror = !humanInTask;
+  }
+  if (!shouldMirror) return null;
+
+  const taskTitle = (row?.title ?? "").replace(/\s+/g, " ").trim() || `업무 ${taskId}`;
+  const preview = buildSplitReplyMirrorPreview(params.text);
+  // Keep the literal `(task:N)` token so Web/Mobile render a jump pill to `task:N`.
+  const header = `💬 업무 #${taskId} "${taskTitle}"(task:${taskId})에 답변이 도착했습니다.`;
+  const mirrorText = preview ? `${header}\n${preview}` : header;
+  const mirrorId = insertSettledMessageRow(
+    senderId,
+    targetId,
+    mirrorText,
+    params.senderAlias ?? null,
+    "peer",
+    sourceRoomId,
+    null,
+  );
+  broadcastDashboardMessage(mirrorId);
+  // Push only (never notifyMessage/dispatch): the mirror must not wake or re-trigger any bot.
+  if (!isPeerNotifyMuted(senderId)) {
+    void sendWebPushToAll({
+      title: `업무 #${taskId} 답변 도착`,
+      body: preview || header,
+      url: `/dashboard#room=${encodeURIComponent(sourceRoomId)}`,
+      tag: `room-${sourceRoomId}`,
+      kind: "message",
+    });
+  }
+  return mirrorId;
+}
+
 function advanceTasksOnBotReply(params: {
   botId: string;
   roomId: string | null;
@@ -8667,13 +8781,31 @@ function handleSendMessage(
   }
   // A bot answering a message that was split into `task:N` must reply there,
   // not back into the room the in-flight turn originally belonged to.
+  const preRouteRoomId = roomId;
+  let splitRoute: SplitTaskReplyRoute | null = null;
   if (sender && senderRole !== "human" && body.from_id !== "dashboard") {
-    const splitRoute = resolveSplitTaskReplyRoom(sender.id, roomId ?? `direct:${sender.id}`, replyToId);
+    splitRoute = resolveSplitTaskReplyRoom(sender.id, roomId ?? `direct:${sender.id}`, replyToId);
     if (splitRoute) roomId = splitRoute.roomId;
   }
   assertPeerRoomParticipant(roomId, body.from_id, sender);
   const id = insertMessageRow(body.from_id, target.id, body.text, sender?.alias ?? null,
     sender ? "peer" : "system", attachments, roomId, replyToId);
+  // The human is usually still looking at the source room (and may auto-hide
+  // completed task rooms): mirror a settled summary of the task-room answer back.
+  const mirrorTaskId = parseTaskRoomId(roomId);
+  if (mirrorTaskId !== null && roomId) {
+    maybeMirrorSplitTaskReplyToSourceRoom({
+      taskId: mirrorTaskId,
+      taskRoomId: roomId,
+      explicitSourceRoomId: splitRoute ? preRouteRoomId : null,
+      senderId: body.from_id,
+      senderAlias: sender?.alias ?? null,
+      targetId: target.id,
+      text: body.text,
+      replyToId,
+      isSystemNote,
+    });
+  }
   processHumanApprovalSignalForMessage({
     sender,
     target,
@@ -14541,11 +14673,28 @@ async function route(req: Request, url: URL): Promise<Response> {
           const singleSenderPeer = fromKind === "peer" ? getPeer(fromId) : null;
           // Split-task replies from a bot land in `task:N` instead of the room the
           // split was carved out of (see resolveSplitTaskReplyRoom).
+          const preRouteRoomId = roomId;
           const splitRoute = singleSenderPeer && (singleSenderPeer.role ?? "").toLowerCase() !== "human"
             ? resolveSplitTaskReplyRoom(singleSenderPeer.id, roomId ?? `direct:${singleSenderPeer.id}`, replyToId)
             : null;
           const effectiveRoomId = splitRoute ? splitRoute.roomId : roomId;
           const id = insertMessageRow(fromId, target.id, body.text, fromAlias, fromKind, attachments, effectiveRoomId, replyToId);
+          // Mirror a settled summary back into the source room so the human sees
+          // that the report arrived in `task:N` (they may have that room hidden).
+          const mirrorTaskId = parseTaskRoomId(effectiveRoomId);
+          if (mirrorTaskId !== null && effectiveRoomId) {
+            maybeMirrorSplitTaskReplyToSourceRoom({
+              taskId: mirrorTaskId,
+              taskRoomId: effectiveRoomId,
+              explicitSourceRoomId: splitRoute ? preRouteRoomId : null,
+              senderId: fromId,
+              senderAlias: fromAlias,
+              targetId: target.id,
+              text: body.text,
+              replyToId,
+              isSystemNote: false,
+            });
+          }
           if ((fromKind === "system" || (singleSenderPeer?.role ?? "").toLowerCase() === "human") && body.auto_task !== false) {
             recordAutoTaskForHumanMessage({
               fromId,
