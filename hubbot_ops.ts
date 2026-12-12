@@ -57,6 +57,8 @@ export interface HubBotWatchdogSettings {
   proactive_watchdog: boolean;
   stall_threshold_minutes: number;
   watchdog_cooldown_minutes: number;
+  /** Global quiet window between two proactive watchdog posts (0 disables). */
+  watchdog_global_cooldown_minutes?: number;
 }
 
 export interface HubBotOpsHost {
@@ -488,6 +490,10 @@ export function ensureHubBotOpsSchema(db: Database): void {
 
 export class HubBotOps {
   private alertCooldowns = new Map<string, number>();
+  // Timestamp of the last proactive watchdog chat post. Used for the global
+  // quiet window so a stream of *brand-new* signals still cannot page the CEO
+  // more often than `watchdog_global_cooldown_minutes`.
+  private lastWatchdogPostAt = 0;
 
   constructor(private readonly db: Database, private readonly host: HubBotOpsHost) {}
 
@@ -667,15 +673,29 @@ export class HubBotOps {
     const settings = this.host.getWatchdogConfig();
     const briefing = this.computeBriefing(now);
     const alerts = this.collectAlertKeys(briefing);
-    const cooldownMs = Math.max(1, Math.round(settings.watchdog_cooldown_minutes || 30)) * 60_000;
+    const cooldownMs = Math.max(1, Math.round(settings.watchdog_cooldown_minutes || 240)) * 60_000;
     const force = input.force === true;
     const fresh = alerts.filter((alert) => {
       const last = this.alertCooldowns.get(alert.key);
       return force || last === undefined || now - last >= cooldownMs;
     });
 
+    // Global quiet window: independent of which alert fired, two proactive
+    // posts can never be closer than this. `0` disables it, `force` bypasses it.
+    const globalCooldownMin = settings.watchdog_global_cooldown_minutes === undefined
+      ? 30
+      : settings.watchdog_global_cooldown_minutes;
+    const globalCooldownMs = Math.max(0, Math.round(globalCooldownMin)) * 60_000;
+    const inGlobalQuiet = !force
+      && globalCooldownMs > 0
+      && this.lastWatchdogPostAt > 0
+      && (now - this.lastWatchdogPostAt) < globalCooldownMs;
+
+    // A suppressed post must NOT stamp `alertCooldowns`: the signal has to stay
+    // fresh so it is still reported once the quiet window elapses.
     const shouldPost = input.post_to_chat !== false
       && fresh.length > 0
+      && !inGlobalQuiet
       && (settings.proactive_watchdog || force);
 
     let message: HubBotOpsMessage | null = null;
@@ -694,6 +714,7 @@ export class HubBotOps {
       message = this.host.postToHubChat(lines.join("\n"));
       const stamp = Date.now();
       for (const alert of fresh) this.alertCooldowns.set(alert.key, stamp);
+      this.lastWatchdogPostAt = stamp;
       this.host.broadcastSnapshot();
     }
 

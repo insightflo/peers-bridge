@@ -947,6 +947,58 @@ console.log(JSON.stringify({{
         self.assertEqual(result["staleActivityStamp"], 1, result)
         self.assertEqual(result["idlePeer"], 1, result)
 
+
+class WatchdogGlobalQuietTests(HubBotOpsTestCase):
+    """Global quiet window: a burst of *brand-new* signals still cannot page
+    the CEO more often than HUBBOT_WATCHDOG_GLOBAL_COOLDOWN_MINUTES."""
+
+    env_overrides = {
+        "HUBBOT_WATCHDOG_GLOBAL_COOLDOWN_MINUTES": "30",
+        "HUBBOT_WATCHDOG_COOLDOWN_MINUTES": "240",
+    }
+
+    def test_brand_new_alert_within_global_quiet_window_is_held_until_forced(self) -> None:
+        bot = self.create_peer("QuietBot")
+        self.sqlite_exec(
+            "UPDATE peers SET backend_status = 'degraded', backend_error = 'socket hang up' WHERE id = ?",
+            (bot,),
+        )
+        first = self.scan()
+        self.assertTrue(first["posted"])
+        self.assertEqual(first["new_alerts_count"], 1)
+        self.assertEqual(len(self.messages()), 1)
+
+        # A brand-new, never-seen signal (fresh approval) lands inside the window.
+        status, payload = self.request(
+            "POST",
+            "/api/approvals",
+            {"requester_id": bot, "title": "새 승인", "summary": "확인 필요"},
+        )
+        self.assertEqual(status, 201, payload)
+
+        held = self.scan()
+        self.assertFalse(held["posted"], held)
+        self.assertGreaterEqual(held["new_alerts_count"], 1)
+        self.assertIsNone(held["message"])
+        # Suppression must NOT consume the alert: exactly one chat post exists.
+        self.assertEqual(len(self.messages()), 1)
+
+        forced = self.scan({"force": True})
+        self.assertTrue(forced["posted"], forced)
+        self.assertGreaterEqual(forced["new_alerts_count"], 1)
+        self.assertEqual(len(self.messages()), 2)
+
+
+class WatchdogHeaderCountTests(HubBotOpsTestCase):
+    """The header count must match the bullets below it.
+
+    This gate is about the *per-alert* cooldown differential (one cooled-down
+    alert + one fresh alert in the same scan), so the global quiet window is
+    disabled here; `WatchdogGlobalQuietTests` covers the window itself.
+    """
+
+    env_overrides = {"HUBBOT_WATCHDOG_GLOBAL_COOLDOWN_MINUTES": "0"}
+
     def test_watchdog_header_count_matches_displayed_fresh_alerts(self) -> None:
         bot = self.create_peer("HeaderBot")
         self.sqlite_exec(

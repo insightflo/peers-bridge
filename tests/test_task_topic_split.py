@@ -935,6 +935,83 @@ class TaskTopicSplitTests(unittest.TestCase):
         self.assertNotIn(quoted_reply["id"], [m["id"] for m in task_msgs])
         self.assertNotIn(plain_reply["id"], [m["id"] for m in task_msgs])
 
+    def _assert_concise_split_title(self, title: str, raw: str) -> None:
+        self.assertTrue(title, raw)
+        # Code-point safe cap (Python len() counts code points for str).
+        self.assertLessEqual(len(title), 28, title)
+        self.assertNotIn("\n", title)
+        for filler in ("아,", "어,", "음,", "그리고", "근데"):
+            self.assertFalse(title.startswith(filler), title)
+        self.assertNotEqual(title, raw)
+        # No mid-word truncation: every kept word must exist in the source text.
+        for word in title.rstrip("…").split():
+            self.assertIn(word, raw, f"{word!r} is not a whole word of the source: {title!r}")
+
+    def test_split_title_summarizes_spoken_sentences_but_keeps_clean_titles(self) -> None:
+        human_id = self._create_human()
+        bot_id = self._register_bot("TitleBot", 73101)
+        self._poll_messages(bot_id)
+
+        verbose = (
+            "아, 그리고 대화 목록에서 업무 대화방은 완료된 것도 계속 보이는데 "
+            "완료된 거는 사용자가 목록에 안나오게 할수 있는 방법을 제공해 줘."
+        )
+
+        # (a) A clean, short explicit title is returned verbatim.
+        status, res = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {
+                "source_room_id": f"direct:{bot_id}",
+                "title": "캐시 TTL 튜닝",
+                "context_mode": "none",
+                "notify_bots": False,
+            },
+        )
+        self.assertEqual(status, 201, res)
+        self.assertEqual(res["task"]["title"], "캐시 TTL 튜닝")
+
+        # (b1) A verbose spoken sentence passed directly as the title.
+        status, res = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {
+                "source_room_id": f"direct:{bot_id}",
+                "title": verbose,
+                "context_mode": "none",
+                "notify_bots": False,
+            },
+        )
+        self.assertEqual(status, 201, res)
+        self._assert_concise_split_title(res["task"]["title"], verbose)
+
+        # (b2) Same sentence as the source message, title omitted -> derived.
+        status, spoken = self._req(
+            "POST",
+            "/api/messages",
+            {
+                "from_id": human_id,
+                "to_id": bot_id,
+                "room_id": f"direct:{bot_id}",
+                "text": verbose,
+                "auto_task": False,
+            },
+        )
+        self.assertEqual(status, 201, spoken)
+        self._poll_messages(bot_id)
+        status, res = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {
+                "source_room_id": f"direct:{bot_id}",
+                "context_mode": "from_message",
+                "anchor_message_id": int(spoken["id"]),
+                "notify_bots": False,
+            },
+        )
+        self.assertEqual(status, 201, res)
+        self._assert_concise_split_title(res["task"]["title"], verbose)
+
 
 if __name__ == "__main__":
     unittest.main()

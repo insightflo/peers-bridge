@@ -2511,9 +2511,18 @@ function hubBotEvolutionsMessage(evolutions: ReturnType<HubBotSkillsManager["lis
 
 const hubBotWatchdogCooldownMinutes = (() => {
   const raw = process.env.HUBBOT_WATCHDOG_COOLDOWN_MINUTES;
+  if (raw === undefined || raw.trim() === "") return 240;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : 240;
+})();
+
+// Global quiet window between two proactive watchdog posts, no matter how many
+// distinct signals appear. `0` disables the window entirely.
+const hubBotWatchdogGlobalCooldownMinutes = (() => {
+  const raw = process.env.HUBBOT_WATCHDOG_GLOBAL_COOLDOWN_MINUTES;
   if (raw === undefined || raw.trim() === "") return 30;
   const value = Number(raw);
-  return Number.isFinite(value) && value > 0 ? value : 30;
+  return Number.isFinite(value) && value >= 0 ? value : 30;
 })();
 
 const hubBotOpsHost: HubBotOpsHost = {
@@ -2597,6 +2606,7 @@ const hubBotOpsHost: HubBotOpsHost = {
       proactive_watchdog: config.proactive_watchdog !== false,
       stall_threshold_minutes: config.stall_threshold_minutes,
       watchdog_cooldown_minutes: hubBotWatchdogCooldownMinutes,
+      watchdog_global_cooldown_minutes: hubBotWatchdogGlobalCooldownMinutes,
     };
   },
   createMissionTask(input) {
@@ -5217,6 +5227,234 @@ function collapseRoomFanoutMessages(messages: MessageWithAttachments[], isDirect
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// Concise split-task titles
+//
+// A topic room must be named like a task, not like a verbatim spoken/chat
+// sentence. Everything below is pure deterministic string work (no LLM call, no
+// I/O) so it stays instant and unit-testable.
+// ---------------------------------------------------------------------------
+
+const SPLIT_TITLE_MAX_CODE_POINTS = 28;
+const SPLIT_TITLE_FALLBACK = "분리된 업무";
+
+// A short *explicit* title starting with one of these is really a spoken
+// sentence, so it still gets summarized instead of kept verbatim.
+const SPLIT_TITLE_VERBATIM_LEADINS: readonly string[] = [
+  "아,", "어,", "음,", "그리고", "근데", "그런데", "저기", "일단", "혹시", "지금",
+  "방금", "이거", "그거", "어...", "음...", "hey,", "so,", "and ",
+];
+
+// Conversational / STT lead-ins stripped iteratively from the front.
+const SPLIT_TITLE_FILLERS: readonly string[] = [
+  "있잖아", "잠깐만", "그다음에", "그러니까", "그니까", "그래서", "그런데", "그리고",
+  "근데", "저기", "일단", "혹시", "지금", "방금", "이거", "그거",
+  "actually,", "please ", "well,", "also,", "그...", "어...", "음...",
+  "and,", "hey,", "hi,", "so,", "응,", "네,", "예,", "아,", "어,", "음,", "그,",
+];
+
+// Trailing polite / conversational endings that add nothing to a task name.
+const SPLIT_TITLE_TAIL_ENDINGS: readonly string[] = [
+  "보여주잖아", "부탁해요", "해주세요", "말이야", "있잖아", "해줘요", "부탁해",
+  "같거든", "해 줘", "해줘", "거든", "잖아", "같아", "좀",
+];
+
+// Clause markers that mean "still the same sentence" in Korean speech.
+const SPLIT_TITLE_CONNECTIVES: readonly string[] = ["는데 ", "거든 ", "잖아 ", "니까 "];
+
+// Action/work or concrete-detail keywords used to prefer the informative clause
+// over a vague opener such as "허브봇 좀 이상한데".
+const SPLIT_TITLE_ACTION_HINTS: readonly string[] = [
+  "추가", "수정", "정리", "구현", "분리", "확인", "삭제", "개선", "배포", "테스트",
+  "검토", "작성", "연결", "적용", "설정", "리팩터", "제거", "제공", "정책", "방법",
+  "목록", "알림", "캐시", "문서", "체크", "자동", "숨기", "만들", "고치", "옮기",
+  "fix", "update", "remove", "refactor", "deploy", "test", "split",
+];
+
+const SPLIT_TITLE_TRAILING_PUNCT = /[\s.,!?…~、，。！？:;"'`]+$/u;
+
+function sortSplitTitleTokens(tokens: readonly string[]): string[] {
+  return [...new Set(tokens)].sort((a, b) => (b.length - a.length) || (a < b ? -1 : a > b ? 1 : 0));
+}
+
+const SPLIT_TITLE_FILLERS_SORTED = sortSplitTitleTokens(SPLIT_TITLE_FILLERS);
+const SPLIT_TITLE_TAIL_ENDINGS_SORTED = sortSplitTitleTokens(SPLIT_TITLE_TAIL_ENDINGS);
+
+function trimSplitTitlePunctuation(text: string): string {
+  return text.replace(SPLIT_TITLE_TRAILING_PUNCT, "").trim();
+}
+
+function splitTitleStartsWith(text: string, token: string): boolean {
+  if (text.slice(0, token.length).toLowerCase() !== token.toLowerCase()) return false;
+  const last = token.slice(-1);
+  // Word-like tokens must sit on a word boundary: "그런데로" / "지금은" are words,
+  // not conversational fillers.
+  if (/[\p{L}\p{N}]/u.test(last)) {
+    const rest = text.slice(token.length);
+    return rest === "" || !/^[\p{L}\p{N}]/u.test(rest);
+  }
+  return true;
+}
+
+function splitTitleEndsWith(text: string, token: string): boolean {
+  // Grammatical Korean endings attach directly ("제공해줘"), so no word-boundary
+  // requirement here: only these specific endings are ever trimmed.
+  return text.toLowerCase().endsWith(token.toLowerCase());
+}
+
+function stripSplitTitleRoomPrefixes(text: string): string {
+  let out = text.replace(/\s+/g, " ").trim();
+  for (let passes = 0; passes < 4; passes += 1) {
+    const match = /^\[([^\]]{1,64})\]\s*/u.exec(out);
+    if (!match) break;
+    if (!/^(?:room\b|peers-bridge\b)/iu.test(match[1].trim())) break;
+    const rest = out.slice(match[0].length).trim();
+    if (!rest) break;
+    out = rest;
+  }
+  return out;
+}
+
+function stripSplitTitleUrls(text: string): string {
+  const withoutUrls = text.replace(/https?:\/\/\S+/giu, " ").replace(/\s+/g, " ").trim();
+  if (/[\p{L}\p{N}]/u.test(withoutUrls)) return withoutUrls;
+  // The title *was* just a link: keep the hostname so it still says something.
+  const match = /https?:\/\/([^\s/?#]+)/iu.exec(text);
+  return match ? match[1] : "";
+}
+
+function stripSplitTitleFillers(text: string): string {
+  let out = text;
+  for (let passes = 0; passes < 12; passes += 1) {
+    out = out.replace(/\s+/g, " ").trim();
+    let changed = false;
+    for (const filler of SPLIT_TITLE_FILLERS_SORTED) {
+      if (!splitTitleStartsWith(out, filler)) continue;
+      const rest = out.slice(filler.length).replace(/^[\s,、，·]+/u, "").trim();
+      // Never strip a whole title away: keep the filler when nothing else is left.
+      if (!rest) break;
+      out = rest;
+      changed = true;
+      break;
+    }
+    if (!changed) {
+      const trimmed = out.replace(/^[,、，·]+\s*/u, "");
+      if (trimmed !== out) {
+        out = trimmed;
+        continue;
+      }
+      return out;
+    }
+  }
+  return out.replace(/\s+/g, " ").trim();
+}
+
+function splitSplitTitleClauses(text: string): string[] {
+  // Sentence terminators only split when followed by a space/end (and always on
+  // newlines), so hostnames/version numbers like `github.com` or `v1.2.3` stay
+  // intact.
+  const sentences = text.split(/[.!?。]+(?=\s|$)|\n+/u).map((part) => part.trim()).filter(Boolean);
+  if (sentences.length > 1) return sentences;
+  for (const connective of SPLIT_TITLE_CONNECTIVES) {
+    if (!text.includes(connective)) continue;
+    const parts = text.split(connective).map((part) => part.trim()).filter(Boolean);
+    if (parts.length > 1) return parts;
+  }
+  return sentences;
+}
+
+function scoreSplitTitleClause(clause: string): number {
+  const codePoints = Array.from(clause).length;
+  let score = Math.min(codePoints, SPLIT_TITLE_MAX_CODE_POINTS) / (SPLIT_TITLE_MAX_CODE_POINTS * 2);
+  const haystack = clause.toLowerCase();
+  for (const hint of SPLIT_TITLE_ACTION_HINTS) {
+    if (haystack.includes(hint)) score += 1;
+  }
+  return score;
+}
+
+function pickSplitTitleClause(text: string): string {
+  const clauses = splitSplitTitleClauses(text);
+  if (clauses.length === 0) return text;
+  let best = clauses[0];
+  let bestScore = scoreSplitTitleClause(best);
+  for (const clause of clauses.slice(1)) {
+    const score = scoreSplitTitleClause(clause);
+    if (score > bestScore) {
+      best = clause;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+function trimSplitTitleTail(text: string): string {
+  let out = trimSplitTitlePunctuation(text);
+  for (let passes = 0; passes < 8; passes += 1) {
+    const before = out;
+    for (const ending of SPLIT_TITLE_TAIL_ENDINGS_SORTED) {
+      if (!splitTitleEndsWith(out, ending)) continue;
+      const head = trimSplitTitlePunctuation(out.slice(0, out.length - ending.length));
+      if (!head) break;
+      out = head;
+      break;
+    }
+    out = trimSplitTitlePunctuation(out);
+    if (out === before) break;
+  }
+  return out;
+}
+
+function capSplitTitleCodePoints(text: string, maxCodePoints: number): string {
+  const chars = Array.from(text);
+  if (chars.length <= maxCodePoints) return text;
+  let clipped = trimSplitTitlePunctuation(chars.slice(0, maxCodePoints - 1).join(""));
+  if (!clipped) return SPLIT_TITLE_FALLBACK;
+  // Never cut mid-word: fall back to the last whole word when one exists.
+  const lastSpace = clipped.lastIndexOf(" ");
+  if (lastSpace > 0) {
+    const wordBoundary = trimSplitTitlePunctuation(clipped.slice(0, lastSpace));
+    if (Array.from(wordBoundary).length >= 2) clipped = wordBoundary;
+  }
+  clipped = trimSplitTitlePunctuation(clipped);
+  if (!clipped) return SPLIT_TITLE_FALLBACK;
+  return `${clipped}…`;
+}
+
+/**
+ * Turns a raw spoken/chat sentence (or a verbose title) into a concise task
+ * room title. Clean explicit titles (<= 30 code points, no filler lead-in, no
+ * link) are returned untouched so user-entered names are never rewritten.
+ */
+function summarizeSplitTaskTitle(raw: string, opts: { explicit?: boolean } = {}): string {
+  const source = typeof raw === "string" ? raw : "";
+  const clean = source.replace(/\s+/g, " ").trim();
+  if (!clean) return SPLIT_TITLE_FALLBACK;
+
+  const hasUrl = /https?:\/\//iu.test(clean);
+  const explicitVerbatim = opts.explicit === true
+    && Array.from(clean).length <= 30
+    && !hasUrl
+    && !SPLIT_TITLE_VERBATIM_LEADINS.some((leadin) => splitTitleStartsWith(clean, leadin));
+  if (explicitVerbatim) return clean;
+
+  let out = stripSplitTitleRoomPrefixes(clean);
+  out = stripSplitTitleUrls(out);
+  out = out.replace(/\s+/g, " ").trim();
+  if (!out) return SPLIT_TITLE_FALLBACK;
+
+  out = stripSplitTitleFillers(out);
+  if (!out) return SPLIT_TITLE_FALLBACK;
+
+  out = pickSplitTitleClause(out);
+  out = stripSplitTitleFillers(out);
+  out = trimSplitTitleTail(out);
+  out = out.replace(/\s+/g, " ").trim();
+  if (!out) return SPLIT_TITLE_FALLBACK;
+
+  return capSplitTitleCodePoints(out, SPLIT_TITLE_MAX_CODE_POINTS);
+}
+
 function deriveSplitTaskTitle(rawTitle: unknown, contextMessages: MessageWithAttachments[]): string {
   if (typeof rawTitle === "string" && rawTitle.trim()) {
     return rawTitle.trim().slice(0, 140);
@@ -5460,7 +5698,13 @@ function handleSplitTaskFromRoom(body: Record<string, unknown>): Response {
     contextMessages = collapseRoomFanoutMessages(rows.map(toMessage), isDirectSource).slice(0, 30);
   }
 
-  const title = deriveSplitTaskTitle(body.title, contextMessages);
+  // Only this route summarizes: auto-created task titles elsewhere keep their
+  // established contract byte-for-byte.
+  const explicitSplitTitle = typeof body.title === "string" && body.title.trim().length > 0;
+  const title = summarizeSplitTaskTitle(
+    deriveSplitTaskTitle(body.title, contextMessages),
+    { explicit: explicitSplitTitle },
+  );
   const sourceRoomLabel = resolveSplitSourceRoomLabel(sourceRoomId);
   const contextLines = contextMessages.map(formatSplitContextLine);
   const contextCount = contextMessages.length;
