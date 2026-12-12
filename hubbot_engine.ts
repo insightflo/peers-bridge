@@ -3733,7 +3733,7 @@ export class HubBotEngine {
       const target = (action.peer_id ?? "").trim();
       if (!target) return "⛔ 대상 호스트·봇을 지정해 주세요.";
       if (target === HUBBOT_ID) return "⛔ 허브봇 자신은 업데이트·중단 대상이 아닙니다.";
-      const peer = this.host.listPeers().find((entry) => entry.id === target);
+      const peer = this.host.listPeers().find((entry) => peerMatchesHubBotTarget(entry, target));
       if (!peer) return "⛔ 지정한 호스트·봇을 찾을 수 없습니다. 정확한 id로 다시 시도해 주세요.";
       return "⛔ 이 호스트·봇에는 해당 작업을 실행할 수 없습니다.";
     }

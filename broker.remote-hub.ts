@@ -5440,16 +5440,12 @@ function normalizeTaskPriority(raw: unknown, fallback: TaskPriority = "normal"):
  */
 function normalizeTaskDueAt(raw: unknown): string | null | undefined {
   if (raw === undefined) return undefined;
-  if (raw === null) return null;
+  const normalized = normalizeHubBotDueAt(raw);
+  if (normalized !== undefined) return normalized;
   if (typeof raw !== "string") throw new RequestValidationError("due_at must be an ISO-8601 string or null");
-  const text = raw.trim();
-  if (!text) return null;
-  const ms = Date.parse(text);
+  const ms = Date.parse(raw.trim());
   if (!Number.isFinite(ms)) throw new RequestValidationError("due_at must be a valid ISO-8601 date-time");
-  if (ms < Date.UTC(2000, 0, 1) || ms > Date.UTC(2100, 0, 1)) {
-    throw new RequestValidationError("due_at must be between 2000 and 2100");
-  }
-  return new Date(ms).toISOString();
+  throw new RequestValidationError("due_at must be between 2000 and 2100");
 }
 
 function normalizeTaskAssignees(raw: unknown): string[] {

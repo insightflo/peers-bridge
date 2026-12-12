@@ -23,6 +23,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 
+from tests.test_hubbot_ops import SEEDED_DEFAULT_GUIDELINE_COUNT
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BROKER_PATH = REPO_ROOT / "broker.remote-hub.ts"
 TOKEN = "test-hubbot-broker-token"
@@ -398,7 +400,7 @@ class SnapshotAndWelcomeTests(HubBotBrokerTestCase):
             "stall_threshold_minutes": 15,
             "needs_you_count": 0,
             # The public default operating guidelines are auto-seeded once at startup.
-            "active_memories_count": 8,
+            "active_memories_count": SEEDED_DEFAULT_GUIDELINE_COUNT,
             "running_missions_count": 0,
         }
         for key, value in expected.items():
