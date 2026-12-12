@@ -159,6 +159,19 @@ export interface HubBotBriefingIdleBot {
   active_tasks: number;
 }
 
+export interface HubBotBriefingDueSoonTask {
+  id: number;
+  title: string;
+  room_id: string;
+  assignees: string[];
+  assignee_names: string[];
+  /** Normalized ISO-8601 UTC deadline. */
+  due_at: string;
+  /** Negative = overdue, positive = hours left. */
+  hours_remaining: number;
+  overdue: boolean;
+}
+
 export interface HubBotBriefing {
   generated_at: number;
   needs_you_count: number;
@@ -168,7 +181,16 @@ export interface HubBotBriefing {
   degraded_bots: HubBotBriefingDegradedBot[];
   unanswered_rooms: HubBotBriefingUnansweredRoom[];
   idle_bots: HubBotBriefingIdleBot[];
+  /**
+   * Additive: non-done tasks whose deadline is overdue or within 24 hours.
+   * Tasks without `due_at` never appear here, so `needs_you_count` (and every
+   * legacy briefing assertion) stays untouched on a deadline-free hub.
+   */
+  due_soon_tasks?: HubBotBriefingDueSoonTask[];
 }
+
+/** A task counts as "due soon" from this many hours before its deadline. */
+export const HUBBOT_DUE_SOON_WINDOW_HOURS = 24;
 
 export interface HubBotWatchdogScanInput {
   post_to_chat?: boolean;
@@ -309,7 +331,10 @@ function parseStringArray(raw: unknown): string[] {
   const out: string[] = [];
   for (const item of raw) {
     if (typeof item !== "string") continue;
-    const value = item.trim().slice(0, 40);
+    // Default-guideline marker tags (`default:<id>`) can exceed 40 chars;
+    // truncating them breaks idempotent seeding. Keep the cap small but large
+    // enough for stable machine-readable tags.
+    const value = item.trim().slice(0, 64);
     if (value && !out.includes(value)) out.push(value);
     if (out.length >= 12) break;
   }
@@ -819,6 +844,32 @@ export class HubBotOps {
       .map((peer) => ({ id: peer.id, name: peerLabelOf(peer) || peer.id, active_tasks: 0 }))
       .sort((a, b) => a.name.localeCompare(b.name));
 
+    // Deadlines: only tasks that actually carry a `due_at` can ever show up here,
+    // so a deadline-free hub keeps `due_soon_tasks: []` and the legacy
+    // `needs_you_count` arithmetic stays byte-identical.
+    const dueSoonTasks: HubBotBriefingDueSoonTask[] = [];
+    for (const task of this.host.listTasks()) {
+      if ((task.status ?? "").toLowerCase() === "done") continue;
+      const dueAtRaw = (task.due_at ?? "").trim();
+      if (!dueAtRaw) continue;
+      const dueMs = Date.parse(dueAtRaw);
+      if (!Number.isFinite(dueMs)) continue;
+      const hoursRemaining = (dueMs - now) / 3_600_000;
+      if (hoursRemaining > HUBBOT_DUE_SOON_WINDOW_HOURS) continue;
+      const assignees = task.assignees ?? [];
+      dueSoonTasks.push({
+        id: task.id,
+        title: clip(task.title ?? "", 140),
+        room_id: (task.room_id ?? "").trim() || `task:${task.id}`,
+        assignees,
+        assignee_names: assignees.map((id) => labelOf(id)),
+        due_at: new Date(dueMs).toISOString(),
+        hours_remaining: Math.round(hoursRemaining * 10) / 10,
+        overdue: hoursRemaining < 0,
+      });
+    }
+    dueSoonTasks.sort((a, b) => a.hours_remaining - b.hours_remaining || a.id - b.id);
+
     const unansweredTotal = unansweredRooms.reduce((sum, room) => sum + room.count, 0);
     const needsYouCount = pendingApprovals.length + stalledTasks.length + degradedBots.length + unansweredTotal;
 
@@ -827,9 +878,16 @@ export class HubBotOps {
     if (stalledTasks.length) summaryParts.push(`멈춤 의심 업무 ${stalledTasks.length}건`);
     if (degradedBots.length) summaryParts.push(`API 끊김 ${degradedBots.length}대`);
     if (unansweredTotal) summaryParts.push(`미응답 메시지 ${unansweredTotal}건`);
-    const summary = needsYouCount > 0
+    const baseSummary = needsYouCount > 0
       ? `지금 확인 필요 ${needsYouCount}건 — ${summaryParts.join(", ")}`
       : "지금은 사람이 확인할 긴급 항목이 없습니다.";
+    // Deadlines are surfaced as an ADDITIVE hint: they never inflate
+    // `needs_you_count` (the existing briefing arithmetic stays untouched).
+    const overdueCount = dueSoonTasks.filter((task) => task.overdue).length;
+    const dueSuffix = dueSoonTasks.length
+      ? ` · 마감 임박 업무 ${dueSoonTasks.length - overdueCount}건${overdueCount ? ` · 마감 초과 ${overdueCount}건` : ""}`
+      : "";
+    const summary = `${baseSummary}${dueSuffix}`;
 
     return {
       generated_at: now,
@@ -840,6 +898,7 @@ export class HubBotOps {
       degraded_bots: degradedBots,
       unanswered_rooms: unansweredRooms,
       idle_bots: idleBots,
+      due_soon_tasks: dueSoonTasks,
     };
   }
 

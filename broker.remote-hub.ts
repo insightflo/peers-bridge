@@ -80,10 +80,15 @@ import {
   classifyHubBotPeerCategory,
   hostAssignmentRejectionMessage,
   isAssignableWorkerBot,
+  normalizeHubBotDueAt,
   peerLabel,
   resolvePeerLabel,
+  type HubBotFleetHealthAudit,
   type HubBotHost,
+  type HubBotMessageSearchHit,
   type HubBotPeerView,
+  type HubBotRoomInfo,
+  type HubBotRoomMessageView,
 } from "./hubbot_engine";
 import {
   HubBotOps,
@@ -2290,6 +2295,7 @@ const hubBotHostObject: HubBotHost = {
       title: task.title,
       status: task.status,
       assignees: task.assignees ?? [],
+      due_at: task.due_at ?? null,
     }));
   },
   getHiddenTaskRoomIds() {
@@ -2323,6 +2329,7 @@ const hubBotHostObject: HubBotHost = {
       created_by: input.created_by ?? HUBBOT_ID,
       from_id: HUBBOT_ID,
       source_message_id: input.source_message_id ?? null,
+      ...(input.due_at !== undefined ? { due_at: input.due_at } : {}),
     }, HUBBOT_ID);
     const roomId = result.room?.id ?? result.task.room_id ?? `task:${result.task.id}`;
     const names = input.assignees
@@ -2643,6 +2650,347 @@ const hubBotHostObject: HubBotHost = {
       .filter((room) => room.id.startsWith("grp:"))
       .map((room) => ({ id: room.id, name: room.name, members: room.members }));
   },
+  // -- COO room intel ----------------------------------------------------
+  listRooms(opts) {
+    return filterChatRooms(listChatRooms(), opts?.kind, opts?.q).map((room) => ({
+      id: room.id,
+      name: room.name,
+      members: room.members,
+      updated_at: room.updated_at,
+    }));
+  },
+  async createRoom(input) {
+    const members: string[] = [];
+    const seen = new Set<string>();
+    for (const raw of input.members ?? []) {
+      const key = (raw ?? "").trim();
+      if (!key) continue;
+      let peer: PeerWithAlias | null = null;
+      try {
+        peer = resolveRecipient(key) ?? resolvePeer(key);
+      } catch {
+        peer = null;
+      }
+      const id = peer?.id ?? key;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      members.push(id);
+    }
+    if (!members.length) {
+      return { ok: false, message: "방을 만들려면 최소 1명 이상의 멤버가 필요합니다." };
+    }
+    try {
+      const room = createOrUpsertChatRoom({
+        ...(input.id ? { id: input.id } : {}),
+        name: input.name,
+        members,
+        bot_relay: input.bot_relay === true,
+      });
+      const names = room.members.slice(0, 8).map((id) => hubBotPeerLabel(id)).join(", ");
+      return {
+        ok: true,
+        message: [
+          `🏠 그룹방 \`${room.id}\` **${room.name || "(이름 없음)"}**을(를) 준비했습니다.`,
+          `• 멤버 ${room.members.length}명${names ? `: ${names}` : ""}`,
+          `• 봇 간 중계: ${room.bot_relay ? "사용" : "사용 안 함"}`,
+        ].join("\n"),
+        data: { room },
+      };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "방을 만들지 못했습니다." };
+    }
+  },
+  async readRoomMessages(roomOrPeer, limit = 15) {
+    const roomId = resolveHubBotRoomTarget(roomOrPeer);
+    const safeLimit = Math.min(40, Math.max(1, Math.round(Number(limit) || 15)));
+    if (!roomId) return { room_id: "", messages: [] };
+    // Reuse the exact room-message reader behind `GET /api/rooms/:id/messages`
+    // and `/list-room-messages`; HubBot only projects the shared rows into its
+    // clipped, label-resolved tool shape.
+    const response = queryRoomMessagesResponse(roomId, safeLimit, null);
+    const payload = await response.json() as { messages?: Array<Record<string, unknown>> };
+    const labelById = hubBotPeerLabelMap();
+    // The shared API page is newest-first for pagination; HubBot reads oldest-to-newest.
+    const messages = (payload.messages ?? []).slice().reverse().map((message) => {
+      const fromId = typeof message.from_id === "string" ? message.from_id : "";
+      const fromAlias = typeof message.from_alias === "string" ? message.from_alias : "";
+      const replyTo = typeof message.reply_to_id === "number" && Number.isInteger(message.reply_to_id)
+        ? message.reply_to_id
+        : null;
+      return {
+        id: Number(message.id) || 0,
+        from_id: fromId,
+        from_name: labelById.get(fromId) ?? (fromAlias || fromId),
+        text: clipTaskSnippet(typeof message.text === "string" ? message.text : "", 500),
+        sent_at: typeof message.sent_at === "string" ? message.sent_at : "",
+        reply_to_id: replyTo,
+      };
+    });
+    return { room_id: roomId, messages };
+  },
+  searchMessages(query, opts) {
+    return searchRoomMessagesFromHub(query, opts ?? {});
+  },
+  // -- COO fleet control -------------------------------------------------
+  fleetHealthAudit(): HubBotFleetHealthAudit {
+    const rawPeers = dashboardPeers() as PeerWithAlias[];
+    // `dashboardPeers()` intentionally hides stale working activity from the
+    // dashboard. The health audit needs the pre-normalization activity rows:
+    // otherwise a bot hung past the dashboard TTL would look merely idle and
+    // the runaway-peer section could never fire at the default 15m threshold.
+    const activityRows = new Map(
+      (db.query("SELECT id, activity, activity_detail, activity_updated_at, last_seen FROM peers").all() as Array<{
+        id: string;
+        activity: string | null;
+        activity_detail: string | null;
+        activity_updated_at: string | null;
+        last_seen: string | null;
+      }>).map((row) => [row.id, row]),
+    );
+    const views = buildHubBotPeerViews(rawPeers as unknown as Array<Record<string, unknown>>);
+    const viewById = new Map(views.map((view) => [view.id, view]));
+    const rawById = new Map(rawPeers.map((peer) => [peer.id, peer]));
+    const labelOf = (id: string): string => {
+      const view = viewById.get(id);
+      return view ? (peerLabel(view) || resolvePeerLabel(view) || id) : id;
+    };
+    const stallMs = Math.max(1, loadHubBotConfig(hubBotSettingStore).stall_threshold_minutes) * 60_000;
+    const now = Date.now();
+    const outdatedPeers: HubBotFleetHealthAudit["outdated_peers"] = [];
+    const offlineBots: HubBotFleetHealthAudit["offline_bots"] = [];
+    const degradedBots: HubBotFleetHealthAudit["degraded_bots"] = [];
+    const staleWorking: HubBotFleetHealthAudit["stale_working_peers"] = [];
+    for (const peer of rawPeers) {
+      const id = (peer.id ?? "").trim();
+      if (!id || id === HUBBOT_ID || id === "dashboard") continue;
+      const view = viewById.get(id);
+      if (!view) continue;
+      const category = classifyHubBotPeerCategory(view);
+      if (category === "human") continue;
+      const parentHost = peer.host_id ? (rawById.get(peer.host_id) ?? null) : null;
+      const version = effectiveClientVersion(peer, parentHost);
+      if (version && compareSemver(HUB_VERSION, version) > 0) {
+        outdatedPeers.push({
+          id,
+          name: labelOf(id),
+          client_version: version,
+          category: category === "host" ? "host" : "agent_bot",
+        });
+      }
+      if (peer.status === "offline") {
+        offlineBots.push({ id, name: labelOf(id), last_seen: peer.last_seen ?? null });
+        continue;
+      }
+      if ((peer.backend_status ?? "").toLowerCase() === "degraded") {
+        degradedBots.push({ id, name: labelOf(id), backend_error: clipTaskSnippet(peer.backend_error ?? "", 200) });
+      }
+      const activityRow = activityRows.get(id);
+      const activity = (activityRow?.activity ?? peer.activity ?? "idle").toLowerCase();
+      if (activity === "working" || activity === "waiting") {
+        const stamp = (activityRow?.activity_updated_at ?? "").trim() || (activityRow?.last_seen ?? peer.last_seen ?? "");
+        const ms = stamp ? Date.parse(stamp) : Number.NaN;
+        if (Number.isFinite(ms) && now - ms > stallMs) {
+          staleWorking.push({
+            id,
+            name: labelOf(id),
+            activity_detail: clipTaskSnippet(activityRow?.activity_detail ?? peer.activity_detail ?? "", 160),
+            stale_minutes: Math.round((now - ms) / 60_000),
+          });
+        }
+      }
+    }
+    const unregistered: HubBotFleetHealthAudit["unregistered_host_agents"] = [];
+    for (const peer of rawPeers) {
+      if ((peer.kind ?? "") !== "openbot-host") continue;
+      const registeredAgentIds = new Set(
+        hostChildren(peer.id).map((child) => (child.agent_id ?? "").trim()).filter(Boolean),
+      );
+      for (const agent of hostAgents(peer.id, peer.status !== "offline")) {
+        const agentId = (agent.id ?? "").trim();
+        if (!agentId || registeredAgentIds.has(agentId)) continue;
+        unregistered.push({
+          host_id: peer.id,
+          host_name: labelOf(peer.id),
+          agent_id: agentId,
+          agent_name: (agent.name ?? "").trim(),
+        });
+      }
+    }
+    return {
+      hub_version: HUB_VERSION,
+      outdated_peers: outdatedPeers.sort((a, b) => a.name.localeCompare(b.name)),
+      offline_bots: offlineBots.sort((a, b) => a.name.localeCompare(b.name)),
+      degraded_bots: degradedBots.sort((a, b) => a.name.localeCompare(b.name)),
+      stale_working_peers: staleWorking.sort((a, b) => b.stale_minutes - a.stale_minutes),
+      unregistered_host_agents: unregistered.sort((a, b) => a.host_name.localeCompare(b.host_name)),
+    };
+  },
+  async updatePeer(peerIdOrAlias) {
+    const raw = (peerIdOrAlias ?? "").trim();
+    if (!raw) return { ok: false, message: "대상 호스트·봇 id를 지정해 주세요." };
+    if (raw === HUBBOT_ID) return { ok: false, message: "⛔ 허브봇 자신은 업데이트 대상이 아닙니다." };
+    let peer: PeerWithAlias | null = resolvePeer(raw);
+    if (!peer) {
+      try {
+        peer = resolveRecipient(raw);
+      } catch {
+        peer = null;
+      }
+    }
+    if (!peer) return { ok: false, message: `지정한 호스트·봇(${raw})을 찾을 수 없습니다.` };
+    if ((peer.role ?? "").toLowerCase() === "human") {
+      return { ok: false, message: "⛔ 사람 계정은 업데이트 대상이 아닙니다." };
+    }
+    try {
+      const result = triggerPeerUpdateById(peer.id, hubFallbackPublicOrigin());
+      const label = hubBotPeerLabel(peer.id);
+      if (!result.ok) {
+        return { ok: false, message: `⚠️ ${label} 업데이트를 시작할 수 없습니다.\n• ${result.detail ?? result.status}`, data: { ...result } };
+      }
+      const message = result.status === "queued"
+        ? `⬆️ **${label}** 원격 업데이트를 대기열에 넣었습니다 (목표 ${result.target_version ?? HUB_VERSION}).\n새 버전이 연결되면 자동으로 교체됩니다.`
+        : `⬆️ **${label}**에게 업데이트 요청을 보냈습니다 (${result.room_id ?? "1:1방"}).`;
+      return { ok: true, message, data: { ...result } };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "업데이트 요청을 보내지 못했습니다." };
+    }
+  },
+  async interruptPeer(peerIdOrAlias, reason) {
+    const raw = (peerIdOrAlias ?? "").trim();
+    if (!raw) return { ok: false, message: "대상 호스트·봇 id를 지정해 주세요." };
+    if (raw === HUBBOT_ID) return { ok: false, message: "⛔ 허브봇 자신은 중단 대상이 아닙니다." };
+    let peer: PeerWithAlias | null = resolvePeer(raw);
+    if (!peer) {
+      try {
+        peer = resolveRecipient(raw);
+      } catch {
+        peer = null;
+      }
+    }
+    if (!peer) return { ok: false, message: `지정한 호스트·봇(${raw})을 찾을 수 없습니다.` };
+    if ((peer.role ?? "").toLowerCase() === "human") {
+      return { ok: false, message: "⛔ 사람 계정은 중단 대상이 아닙니다." };
+    }
+    try {
+      const result = handleInterruptPeer(peer.id, { reason: (reason ?? "").trim() || "hubbot_interrupt" });
+      const label = hubBotPeerLabel(peer.id);
+      return {
+        ok: true,
+        message: [
+          `⏹️ **${label}**에게 중단 신호를 보냈습니다 (seq ${result.seq}).`,
+          reason ? `• 사유: ${clipTaskSnippet(reason, 160)}` : "",
+          "• 봇이 다음 턴에 멈추고 대기 상태로 돌아갑니다.",
+        ].filter(Boolean).join("\n"),
+        data: { ...result },
+      };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "중단 신호를 보내지 못했습니다." };
+    }
+  },
+  // -- COO deadlines & decision loop -------------------------------------
+  async updateTask(input) {
+    const body: Record<string, unknown> = { by: HUBBOT_ID };
+    if (input.title !== undefined) body.title = input.title;
+    if (input.status !== undefined) body.status = input.status;
+    if (input.priority !== undefined) body.priority = input.priority;
+    if (input.due_at !== undefined) body.due_at = input.due_at;
+    if (input.latest_update !== undefined) body.latest_update = input.latest_update;
+    if (input.assignees !== undefined) body.assignees = input.assignees;
+    try {
+      const updated = handlePatchTask(input.task_id, body);
+      const parts = [
+        `📌 업무 #${updated.id} **${clipTaskSnippet(updated.title, 80)}**을(를) 수정했습니다.`,
+        `• 상태: ${updated.status} · 우선순위: ${updated.priority}`,
+        ...(updated.due_at ? [`• 마감: ${updated.due_at}`] : []),
+        `• 담당: ${updated.assignees.map((id) => hubBotPeerLabel(id)).join(", ") || "미지정"}`,
+      ];
+      return { ok: true, message: parts.join("\n"), data: { task: updated } };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "업무를 수정하지 못했습니다." };
+    }
+  },
+  async cancelMission(missionId) {
+    try {
+      const mission = hubBotOps.cancelMission(missionId);
+      return {
+        ok: true,
+        message: `🛑 미션 #${mission.id} **${clipTaskSnippet(mission.title, 80)}**을(를) 취소했습니다.\n• 남은 단계는 모두 중단 처리됐습니다.`,
+        data: { mission },
+      };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "미션을 취소하지 못했습니다." };
+    }
+  },
+  async createDecisionCard(input) {
+    const title = (input.title ?? "").trim();
+    const summary = (input.summary ?? "").trim();
+    if (!title) return { ok: false, message: "결정 카드 제목이 필요합니다." };
+    let requester = hubBotVirtualRequester();
+    const requestedBy = (input.peer_id ?? "").trim();
+    if (requestedBy && requestedBy !== HUBBOT_ID) {
+      let peer: PeerWithAlias | null = null;
+      try {
+        peer = resolveRecipient(requestedBy) ?? resolvePeer(requestedBy);
+      } catch {
+        peer = null;
+      }
+      if (peer) requester = peer;
+    }
+    try {
+      const { title: safeTitle, summary: safeSummary } = validateApprovalTextFields(title, summary);
+      const result = createHumanApprovalWithRelay({
+        requester,
+        targetHuman: resolvePrimaryHumanRecipient(),
+        title: safeTitle,
+        summary: safeSummary,
+        sourceRoomId: normalizeRoomId(input.room_id),
+      });
+      return {
+        ok: true,
+        message: [
+          `🗳️ 결정 카드 #${result.approval.id} **${safeTitle}**을(를) 올렸습니다.`,
+          safeSummary ? `• 요약: ${clipTaskSnippet(safeSummary, 200)}` : "",
+          `• 요청: ${requester.alias ?? requester.id}`,
+          "• 사장님이 승인/거절/수정 지시를 고르면 요청 봇과 방에 바로 전달됩니다.",
+        ].filter(Boolean).join("\n"),
+        data: { approval: result.approval, message_id: result.message_id },
+      };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "결정 카드를 만들지 못했습니다." };
+    }
+  },
+  async decideApproval(input) {
+    const decision = input.decision === "approve" ? "approved" : input.decision === "reject" ? "rejected" : "revised";
+    const note = (input.note ?? "").trim();
+    if (decision === "revised" && !note) {
+      return { ok: false, message: "수정 지시(revise)에는 어떤 점을 고칠지 메모(note)가 필요합니다." };
+    }
+    if (note.length > 2000) return { ok: false, message: "결정 메모는 2000자 이내여야 합니다." };
+    const outcome = applyHumanApprovalDecision(input.approval_id, {
+      decision,
+      note,
+      decidedById: "dashboard",
+    });
+    if (!outcome.ok) {
+      if (outcome.error === "already_decided") {
+        return { ok: false, message: `승인 카드 #${input.approval_id}은(는) 이미 결정됐습니다.`, data: { approval: outcome.approval ?? null } };
+      }
+      if (outcome.error === "not_found") {
+        return { ok: false, message: `승인 카드 #${input.approval_id}을(를) 찾을 수 없습니다.` };
+      }
+      return { ok: false, message: outcome.message ?? "결정을 기록하지 못했습니다." };
+    }
+    const label = decision === "approved" ? "승인" : decision === "rejected" ? "거절" : "수정 지시";
+    return {
+      ok: true,
+      message: [
+        `✅ 승인 카드 #${input.approval_id} **${outcome.approval?.title ?? ""}**을(를) ${label} 처리했습니다.`,
+        note ? `• 메모: ${clipTaskSnippet(note, 200)}` : "",
+        "• 요청 봇과 원래 대화방에 결정을 전달했습니다.",
+      ].filter(Boolean).join("\n"),
+      data: { approval: outcome.approval ?? null, message_id: outcome.message_id ?? null },
+    };
+  },
   getActiveSkillPromptSection() {
     try {
       return hubBotSkills.buildActiveSkillPromptSection();
@@ -2910,6 +3258,7 @@ const hubBotOpsHost: HubBotOpsHost = {
         last_update_by: lastUpdate?.by ?? null,
         responded: Array.isArray(task.responded) ? task.responded : [],
         has_unanswered_human_message: unansweredRoomIds.has(roomId),
+        due_at: task.due_at ?? null,
       };
     });
   },
@@ -3027,8 +3376,8 @@ const hubBotOps = new HubBotOps(db, hubBotOpsHost);
 const hubBotSkills = new HubBotSkillsManager(db, hubBotSettingStore);
 hubBotOps.setSkillsManager(hubBotSkills);
 
-/** `hub_settings` marker of the one-time startup auto-seed (v2 catalog). */
-const HUBBOT_DEFAULT_GUIDELINES_SEEDED_KEY = "hubbot_default_guidelines_seeded_v2";
+/** `hub_settings` marker of the one-time startup auto-seed (v3 catalog). */
+const HUBBOT_DEFAULT_GUIDELINES_SEEDED_KEY = "hubbot_default_guidelines_seeded_v3";
 
 /**
  * Idempotently seeds the public default operating guidelines. Only missing
@@ -3044,9 +3393,13 @@ function seedDefaultHubBotGuidelines(): {
 }
 
 /**
- * Runs ONCE per hub (guarded by the `hubbot_default_guidelines_seeded_v2`
+ * Runs ONCE per hub (guarded by the `hubbot_default_guidelines_seeded_v3`
  * marker) so a freshly created hub boots with the full public guideline set,
  * without ever resurrecting a guideline an operator deleted afterwards.
+ *
+ * v3 adds only the 3 new COO guidelines: `seedDefaultHubBotGuidelines` skips
+ * every already-present `default:<id>` guideline (and every title match), so an
+ * existing v2 hub like A1 gains exactly the 3 new rules and nothing duplicates.
  *
  * `POST /api/hubbot/memories/seed-defaults` (기본 지침 불러오기) stays the
  * explicit on-demand restore path.
@@ -4922,6 +5275,11 @@ if (!hasColumn("tasks", "updates_json")) {
 if (!hasColumn("tasks", "source_room_id")) {
   db.run("ALTER TABLE tasks ADD COLUMN source_room_id TEXT");
 }
+// Optional deadline (normalized ISO-8601 UTC) so HubBot can track due dates,
+// surface `due_soon_tasks` and open `task:#N` work with a real deadline.
+if (!hasColumn("tasks", "due_at")) {
+  db.run("ALTER TABLE tasks ADD COLUMN due_at TEXT");
+}
 db.run("CREATE INDEX IF NOT EXISTS idx_tasks_status_updated ON tasks(status, updated_at DESC)");
 
 db.run(`
@@ -4973,6 +5331,7 @@ interface TaskRow {
   created_by: string;
   auto_created: number;
   priority: string;
+  due_at?: string | null;
   created_at: string;
   updated_at: string;
   completed_at: string | null;
@@ -4993,6 +5352,8 @@ interface TaskPublic {
   created_by: string;
   auto_created: boolean;
   priority: TaskPriority;
+  /** Normalized ISO-8601 UTC deadline, or null when unset. */
+  due_at: string | null;
   created_at: string;
   updated_at: string;
   completed_at: string | null;
@@ -5070,6 +5431,23 @@ function normalizeTaskPriority(raw: unknown, fallback: TaskPriority = "normal"):
   return val;
 }
 
+/**
+ * Normalizes a task deadline.
+ *
+ * `undefined` = not supplied, `null`/blank = cleared, ISO-8601 string =
+ * normalized UTC. Unparseable or absurd values are rejected cleanly so a bad
+ * model/human input can never poison the board.
+ */
+function normalizeTaskDueAt(raw: unknown): string | null | undefined {
+  if (raw === undefined) return undefined;
+  const normalized = normalizeHubBotDueAt(raw);
+  if (normalized !== undefined) return normalized;
+  if (typeof raw !== "string") throw new RequestValidationError("due_at must be an ISO-8601 string or null");
+  const ms = Date.parse(raw.trim());
+  if (!Number.isFinite(ms)) throw new RequestValidationError("due_at must be a valid ISO-8601 date-time");
+  throw new RequestValidationError("due_at must be between 2000 and 2100");
+}
+
 function normalizeTaskAssignees(raw: unknown): string[] {
   if (raw === undefined || raw === null) return [];
   const arr = Array.isArray(raw) ? raw : [raw];
@@ -5104,6 +5482,7 @@ function toTaskPublic(row: TaskRow): TaskPublic {
     created_by: row.created_by,
     auto_created: row.auto_created === 1,
     priority: (VALID_TASK_PRIORITIES.has(row.priority as TaskPriority) ? row.priority : "normal") as TaskPriority,
+    due_at: typeof row.due_at === "string" && row.due_at.trim() ? row.due_at.trim() : null,
     created_at: row.created_at,
     updated_at: row.updated_at,
     completed_at: row.completed_at,
@@ -5602,25 +5981,51 @@ function handleDecideHumanApproval(id: number, body: Record<string, unknown>, re
     return Response.json({ error: "note_required", message: "revised decisions require a non-empty note" }, { status: 400 });
   }
 
-  const existing = getHumanApproval(id);
-  if (!existing) {
-    return Response.json({ error: "not_found", message: "Approval not found" }, { status: 404 });
+  const outcome = applyHumanApprovalDecision(id, {
+    decision,
+    note,
+    decidedById: decidedPeer?.id ?? (decidedByRaw.toLowerCase() === "dashboard" ? "dashboard" : ""),
+  });
+  if (!outcome.ok) {
+    return Response.json(
+      { error: outcome.error, ...(outcome.approval ? { approval: outcome.approval } : {}), ...(outcome.message ? { message: outcome.message } : {}) },
+      { status: outcome.status },
+    );
   }
+  return Response.json({ ok: true, approval: outcome.approval, message_id: outcome.message_id });
+}
+
+/**
+ * Persists ONE human decision and relays it straight back to the requesting bot
+ * and its source room.
+ *
+ * Shared by the HTTP surface (`PATCH /api/approvals/:id`, identity already
+ * verified by the caller) and HubBot's `decide_approval` tool, so a decision can
+ * never be recorded on one surface without the bot hearing it on the other.
+ */
+function applyHumanApprovalDecision(
+  id: number,
+  input: { decision: string; note: string; decidedById: string },
+): { ok: boolean; status: number; error?: string; message?: string; approval?: HumanApprovalPublic | null; message_id?: number } {
+  const existing = getHumanApproval(id);
+  if (!existing) return { ok: false, status: 404, error: "not_found", message: "Approval not found" };
   const decidedAt = new Date().toISOString();
-  const decidedBy = decidedPeer?.id ?? (decidedByRaw.toLowerCase() === "dashboard" ? "dashboard" : "");
-  const storedDecidedBy = decidedBy || existing.target_human_id || "dashboard";
+  const storedDecidedBy = input.decidedById || existing.target_human_id || "dashboard";
   const updated = db.run(
     `UPDATE human_approvals
      SET status = ?, decision_note = ?, decided_by = ?, decided_at = ?
      WHERE id = ? AND status = 'pending'`,
-    [decision, note || null, storedDecidedBy, decidedAt, id],
+    [input.decision, input.note || null, storedDecidedBy, decidedAt, id],
   );
   if (Number(updated.changes) !== 1) {
-    return Response.json({ error: "already_decided", approval: getHumanApproval(id) }, { status: 409 });
+    return { ok: false, status: 409, error: "already_decided", approval: getHumanApproval(id) };
   }
   const approval = getHumanApproval(id)!;
 
-  let humanSender = decidedPeer;
+  let humanSender: PeerWithAlias | null = input.decidedById ? getPeer(input.decidedById) : null;
+  if (humanSender && (humanSender.role ?? "").toLowerCase() !== "human" && humanSender.id !== "dashboard") {
+    humanSender = null;
+  }
   if (!humanSender && approval.target_human_id !== "dashboard") {
     const targetPeer = getPeer(approval.target_human_id);
     if (targetPeer && (targetPeer.role ?? "").toLowerCase() === "human") humanSender = targetPeer;
@@ -5629,14 +6034,14 @@ function handleDecideHumanApproval(id: number, body: Record<string, unknown>, re
   const fromAlias = humanSender ? (humanSender.alias ?? humanSender.id) : "Dashboard";
   const fromKind = humanSender ? "peer" : "system";
   let replyText = "";
-  if (decision === "approved") {
+  if (input.decision === "approved") {
     replyText = `✅ [승인 완료 #${approval.id}] ${approval.title}`;
-    if (note) replyText += `\n${note}`;
-  } else if (decision === "rejected") {
+    if (input.note) replyText += `\n${input.note}`;
+  } else if (input.decision === "rejected") {
     replyText = `❌ [거절됨 #${approval.id}] ${approval.title}`;
-    if (note) replyText += `\n${note}`;
+    if (input.note) replyText += `\n${input.note}`;
   } else {
-    replyText = `💬 [수정 지시 #${approval.id}] ${approval.title}\n${note}`;
+    replyText = `💬 [수정 지시 #${approval.id}] ${approval.title}\n${input.note}`;
   }
   let replyRoomId: string | null = null;
   if (approval.relay_message_id) {
@@ -5659,7 +6064,7 @@ function handleDecideHumanApproval(id: number, body: Record<string, unknown>, re
     decidedAt,
   );
   notifyMessage(approval.requester_id, replyId);
-  return Response.json({ ok: true, approval, message_id: replyId });
+  return { ok: true, status: 200, approval, message_id: replyId };
 }
 
 function cancelForbiddenResponse(): Response {
@@ -5882,6 +6287,8 @@ function createTaskRecord(input: {
   created_by?: string;
   auto_created?: boolean;
   priority?: TaskPriority;
+  /** Normalized ISO-8601 UTC deadline (see `normalizeTaskDueAt`). */
+  due_at?: string | null;
 }): TaskPublic {
   const title = input.title.trim().slice(0, 140);
   if (!title) throw new RequestValidationError("title must not be empty");
@@ -5894,8 +6301,8 @@ function createTaskRecord(input: {
     ? appendTaskUpdate("[]", { at: now, by: creator, kind: "note", text: initUpdate })
     : "[]";
   const inserted = db.run(
-    `INSERT INTO tasks (title, description, status, assignees_json, responded_json, updates_json, room_id, source_message_id, latest_message_id, latest_update, created_by, auto_created, priority, created_at, updated_at, completed_at)
-     VALUES (?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO tasks (title, description, status, assignees_json, responded_json, updates_json, room_id, source_message_id, latest_message_id, latest_update, created_by, auto_created, priority, due_at, created_at, updated_at, completed_at)
+     VALUES (?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       title,
       (input.description ?? "").trim().slice(0, 4000),
@@ -5909,6 +6316,7 @@ function createTaskRecord(input: {
       creator,
       input.auto_created ? 1 : 0,
       input.priority ?? "normal",
+      input.due_at ?? null,
       now,
       now,
       completedAt,
@@ -5970,6 +6378,7 @@ function handleCreateTask(body: Record<string, unknown>, defaultCreator = "dashb
   const sourceMessageId = normalizeReplyToId(body.source_message_id);
   const latestUpdate = typeof body.latest_update === "string" ? body.latest_update : "";
   const createdBy = typeof body.created_by === "string" && body.created_by.trim() ? body.created_by.trim() : defaultCreator;
+  const dueAt = normalizeTaskDueAt(body.due_at);
 
   // Insert the task record first so we have the numeric task.id for its dedicated topic room.
   const created = createTaskRecord({
@@ -5984,6 +6393,7 @@ function handleCreateTask(body: Record<string, unknown>, defaultCreator = "dashb
     created_by: createdBy,
     auto_created: false,
     priority,
+    due_at: dueAt ?? null,
   });
 
   let effectiveRoomId = explicitRoomId;
@@ -6050,6 +6460,8 @@ function handlePatchTask(rawId: string | number, body: Record<string, unknown>):
     : prevAssignees;
   const latestUpdate = typeof body.latest_update === "string" ? body.latest_update.trim().slice(0, 500) : existing.latest_update;
   const roomId = "room_id" in body ? normalizeRoomId(body.room_id) : existing.room_id;
+  const dueAtPatch = normalizeTaskDueAt(body.due_at);
+  const dueAt = dueAtPatch === undefined ? (existing.due_at ?? null) : dueAtPatch;
   const now = new Date().toISOString();
   const completedAt = status === "done" ? (existing.completed_at ?? now) : null;
   const actor = typeof body.by === "string" && body.by.trim()
@@ -6071,9 +6483,9 @@ function handlePatchTask(rawId: string | number, body: Record<string, unknown>):
     : existing.responded_json;
 
   db.run(
-    `UPDATE tasks SET title = ?, description = ?, status = ?, priority = ?, assignees_json = ?, responded_json = ?, updates_json = ?, latest_update = ?, room_id = ?, updated_at = ?, completed_at = ?
+    `UPDATE tasks SET title = ?, description = ?, status = ?, priority = ?, assignees_json = ?, responded_json = ?, updates_json = ?, latest_update = ?, room_id = ?, due_at = ?, updated_at = ?, completed_at = ?
      WHERE id = ?`,
-    [title, description, status, priority, JSON.stringify(assignees), respondedJson, updatesJson, finalLatest, roomId, now, completedAt, id],
+    [title, description, status, priority, JSON.stringify(assignees), respondedJson, updatesJson, finalLatest, roomId, dueAt, now, completedAt, id],
   );
   const assigneesChanged = prevAssignees.length !== assignees.length || prevAssignees.some((v, idx) => v !== assignees[idx]);
   if (title !== existing.title || assigneesChanged) {
@@ -10591,6 +11003,110 @@ function buildRoomMessagesFilter(rawRoom: string): RoomMessageFilter {
   };
 }
 
+/**
+ * ONE shared room-message page reader used by `GET /api/rooms/:id/messages`,
+ * `POST /list-room-messages` and HubBot's `read_room_messages` tool, so every
+ * surface returns byte-identical paging metadata.
+ */
+function queryRoomMessagesResponse(rawRoom: string, limit: number, beforeId: number | null): Response {
+  const filter = buildRoomMessagesFilter(rawRoom);
+  if (filter.empty) {
+    return Response.json({ messages: [], has_more: false, next_before_id: null });
+  }
+  const beforeClause = beforeId !== null ? " AND m.id < ?" : "";
+  const params = [...filter.params, ...(beforeId !== null ? [beforeId] : []), limit + 1];
+  const rows = db.query(
+    `${messageProjection}
+     WHERE (${filter.whereSql})${beforeClause}
+     ORDER BY m.id DESC LIMIT ?`,
+  ).all(...params) as MessageRow[];
+  const hasMore = rows.length > limit;
+  const page = hasMore ? rows.slice(0, limit) : rows;
+  const messages = page.map(toMessage);
+  const nextBeforeId = messages.length ? messages[messages.length - 1].id : null;
+  return Response.json({ messages, has_more: hasMore, next_before_id: nextBeforeId });
+}
+
+/** Newest-N messages scanned by the HubBot message search (bounded for SQLite). */
+const HUBBOT_MESSAGE_SEARCH_WINDOW = 2000;
+
+/** Escapes `%`/`_`/`\\` so a LIKE search can never become a wildcard query. */
+function escapeLikePattern(text: string): string {
+  return text.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
+/** Cached-ish label map for every peer (never a raw `*-agent-<uuid>` code). */
+function hubBotPeerLabelMap(): Map<string, string> {
+  const peers = buildHubBotPeerViews(dashboardPeers() as unknown as Array<Record<string, unknown>>);
+  const map = new Map<string, string>();
+  for (const peer of peers) {
+    const label = peerLabel(peer) || resolvePeerLabel(peer) || peer.alias || peer.id;
+    if (peer.id) map.set(peer.id, label);
+  }
+  return map;
+}
+
+/**
+ * Safe parameterized LIKE search over the newest messages (optional room
+ * filter). Bounded to the newest {@link HUBBOT_MESSAGE_SEARCH_WINDOW} rows so a
+ * large hub can never turn one HubBot search into a full-table scan.
+ */
+function searchRoomMessagesFromHub(
+  query: string,
+  opts: { room_id?: string; limit?: number } = {},
+): HubBotMessageSearchHit[] {
+  const needle = (query ?? "").trim();
+  if (!needle) return [];
+  const limit = Math.min(40, Math.max(1, Math.round(Number(opts.limit) || 15)));
+  const roomId = (opts.room_id ?? "").trim();
+  const roomFilter = roomId ? buildRoomMessagesFilter(roomId) : null;
+  if (roomFilter?.empty) return [];
+  const roomClause = roomFilter ? ` AND (${roomFilter.whereSql})` : "";
+  const rows = db.query(
+    `SELECT m.id, m.room_id, m.from_id, m.from_alias, m.text, m.sent_at
+     FROM (SELECT id, room_id, from_id, to_id, from_alias, text, sent_at
+           FROM messages ORDER BY id DESC LIMIT ${HUBBOT_MESSAGE_SEARCH_WINDOW}) m
+     WHERE m.text LIKE ? ESCAPE '\\'${roomClause}
+     ORDER BY m.id DESC LIMIT ?`,
+  ).all(`%${escapeLikePattern(needle)}%`, ...(roomFilter?.params ?? []), limit) as Array<{
+    id: number;
+    room_id: string | null;
+    from_id: string;
+    from_alias: string | null;
+    text: string;
+    sent_at: string;
+  }>;
+  const labelById = hubBotPeerLabelMap();
+  return rows.map((row) => ({
+    id: row.id,
+    room_id: row.room_id ?? null,
+    from_name: labelById.get(row.from_id) ?? (row.from_alias || row.from_id),
+    text: clipTaskSnippet(row.text ?? "", 300),
+    sent_at: row.sent_at,
+  }));
+}
+
+/**
+ * Resolves a HubBot room target: an explicit room id (`grp:*`, `task:*`,
+ * `direct:*`, `peer:*`, `all`) or a bot id/alias/display name → its 1:1 room.
+ */
+function resolveHubBotRoomTarget(roomOrPeer: string): string {
+  const raw = (roomOrPeer ?? "").trim();
+  if (!raw) return "";
+  const lower = raw.toLowerCase();
+  if (lower === "all") return "all";
+  if (lower === HUBBOT_ID || lower === HUBBOT_ROOM_ID || raw === HUBBOT_NAME) return HUBBOT_ROOM_ID;
+  if (/^(?:grp|task|direct|peer):/i.test(raw)) return raw;
+  let peer: PeerWithAlias | null = null;
+  try {
+    peer = resolveRecipient(raw) ?? resolvePeer(raw);
+  } catch {
+    peer = null;
+  }
+  if (peer?.id) return `direct:${peer.id}`;
+  return raw;
+}
+
 function recentMessages(limit: number): MessageWithAttachments[] {
   return (selectRecentMessages.all(limit) as MessageRow[]).map(toMessage);
 }
@@ -11089,7 +11605,66 @@ function inferPublicOrigin(req: Request, url: URL): string {
   return `${proto}://${host || url.host}`;
 }
 
-function handlePeerUpdateRequest(peerId: string, req: Request, url: URL): Response {
+/**
+ * Best-effort public origin for text that has no incoming request to infer from
+ * (e.g. HubBot's `update_peer` tool). `CLAUDE_PEERS_PUBLIC_ORIGIN` wins; the
+ * fallback is this hub's own bind address, never a hardcoded deployment host.
+ */
+function hubFallbackPublicOrigin(): string {
+  const explicit = (process.env.CLAUDE_PEERS_PUBLIC_ORIGIN ?? "").trim().replace(/\/+$/, "");
+  if (/^https?:\/\/[^/\s]+$/i.test(explicit)) return explicit;
+  const host = HOSTNAME === "0.0.0.0" || HOSTNAME === "::" || !HOSTNAME ? "127.0.0.1" : HOSTNAME;
+  return `http://${host}:${PORT}`;
+}
+
+/**
+ * Virtual HubBot requester used by `create_decision_card`. HubBot is a built-in
+ * identity without a `peers` row, so approvals it raises on a bot's behalf need
+ * this minimal stand-in (id + display alias only).
+ */
+function hubBotVirtualRequester(): PeerWithAlias {
+  const existing = getPeer(HUBBOT_ID);
+  if (existing) return existing;
+  const now = new Date().toISOString();
+  return {
+    id: HUBBOT_ID,
+    alias: HUBBOT_NAME,
+    pid: 0,
+    cwd: "",
+    summary: "built-in HubBot",
+    managed: 0,
+    role: "bot",
+    status: "online",
+    kind: "service",
+    host_id: null,
+    agent_id: null,
+    registered_at: now,
+    last_seen: now,
+  } as unknown as PeerWithAlias;
+}
+
+type PeerUpdateTriggerStatus = "queued" | "sent" | "offline" | "muted" | "unsupported";
+
+interface PeerUpdateTriggerResult {
+  ok: boolean;
+  mode: PeerUpdateMode;
+  status: PeerUpdateTriggerStatus;
+  target_id: string;
+  target_version?: string;
+  room_id?: string;
+  message_id?: number;
+  detail?: string;
+}
+
+/**
+ * Trigger one peer's remote self-update.
+ *
+ * The single shared implementation behind BOTH `POST /api/peers/:id/update`
+ * (dashboard button) and HubBot's `update_peer` tool, so the two surfaces can
+ * never drift apart. `publicOrigin` comes from `inferPublicOrigin(req, url)` on
+ * the HTTP path; HubBot passes the hub's own origin.
+ */
+function triggerPeerUpdateById(peerId: string, publicOrigin: string): PeerUpdateTriggerResult {
   const peer = getPeer(peerId);
   if (!peer) throw new PeerNotFoundError(`Peer ${peerId} not found`);
   const parentHost = peer.host_id ? getPeer(peer.host_id) : null;
@@ -11099,13 +11674,13 @@ function handlePeerUpdateRequest(peerId: string, req: Request, url: URL): Respon
     const targetId = remoteUpdateTargetId(peer);
     const targetPeer = getPeer(targetId);
     if (!targetPeer || targetPeer.status !== "online") {
-      return Response.json({
+      return {
         ok: false,
         mode,
         status: "offline",
         target_id: targetId,
         detail: "봇이 오프라인 상태입니다. 다시 연결된 뒤 업데이트를 눌러주세요.",
-      });
+      };
     }
     const nowIso = new Date().toISOString();
     remotePeerUpdates.set(targetId, {
@@ -11125,24 +11700,24 @@ function handlePeerUpdateRequest(peerId: string, req: Request, url: URL): Respon
       for (const controller of peerSubscribers.get(subscriberId) ?? []) push(controller, payload);
     }
     broadcastSnapshot();
-    return Response.json({
+    return {
       ok: true,
       mode,
       status: "queued",
       target_id: targetId,
       target_version: HUB_VERSION,
-    });
+    };
   }
 
   if (mode === "bot_chat") {
     if (isPeerMuted(peer.id)) {
-      return Response.json({
+      return {
         ok: false,
         mode,
         status: "muted",
         target_id: peer.id,
         detail: "일시정지된 봇입니다. 먼저 일시정지를 해제해 주세요.",
-      });
+      };
     }
     const human = db.query("SELECT id FROM peers WHERE lower(role) = 'human' LIMIT 1").get() as { id: string } | null;
     const humanPeer = human ? getPeer(human.id) : null;
@@ -11150,7 +11725,7 @@ function handlePeerUpdateRequest(peerId: string, req: Request, url: URL): Respon
     const fromAlias = humanPeer ? (humanPeer.alias ?? humanPeer.id) : "Dashboard";
     const fromKind = humanPeer ? "peer" : "system";
     const roomId = `direct:${peer.id}`;
-    const origin = inferPublicOrigin(req, url);
+    const origin = publicOrigin;
     const prompt = [
       "[peers-bridge 업데이트 요청]",
       `허브 ${origin} 기준으로 너의 peers_client.py 와 peers SKILL.md 가 오래됐어.`,
@@ -11165,23 +11740,27 @@ function handlePeerUpdateRequest(peerId: string, req: Request, url: URL): Respon
     ].join("\n");
     const messageId = insertMessageRow(fromId, peer.id, prompt, fromAlias, fromKind, [], roomId, null);
     notifyMessage(peer.id, messageId);
-    return Response.json({
+    return {
       ok: true,
       mode,
       status: "sent",
       target_id: peer.id,
       room_id: roomId,
       message_id: messageId,
-    });
+    };
   }
 
-  return Response.json({
+  return {
     ok: false,
     mode,
     status: "unsupported",
     target_id: peer.id,
     detail: "원격 업데이트 대상이 아닌 항목입니다.",
-  });
+  };
+}
+
+function handlePeerUpdateRequest(peerId: string, req: Request, url: URL): Response {
+  return Response.json(triggerPeerUpdateById(peerId, inferPublicOrigin(req, url)));
 }
 
 function createCloudBootstrap(peerId: string, req: Request, url: URL, body: Record<string, unknown>): Response {
@@ -12937,6 +13516,7 @@ const MCP_TOOLS = [
         assignees: { type: "array", items: { type: "string" }, description: "Assigned bot IDs, aliases, or display_names." },
         status: { type: "string", enum: ["queued", "in_progress", "review", "done"], description: "Initial status (default: in_progress)." },
         priority: { type: "string", enum: ["low", "normal", "high"], description: "Task priority (default: normal)." },
+        due_at: { type: "string", description: "Optional ISO-8601 UTC deadline, e.g. 2026-03-05T09:00:00Z." },
         room_id: { type: "string", description: "Optional related chat room ID." },
         latest_update: { type: "string", description: "Initial progress note." },
         from_id: { type: "string", description: "Optional creator peer ID." },
@@ -12956,6 +13536,7 @@ const MCP_TOOLS = [
         latest_update: { type: "string", description: "Progress note to record on the task timeline." },
         title: { type: "string", description: "Optional updated title." },
         priority: { type: "string", enum: ["low", "normal", "high"], description: "Optional updated priority." },
+        due_at: { type: "string", description: "Optional ISO-8601 UTC deadline (empty string clears it)." },
         from_id: { type: "string", description: "Optional actor peer ID." },
       },
       required: ["task_id"],
@@ -13179,6 +13760,9 @@ function executeMcpTool(name: string, args: Record<string, unknown>, boundPeerId
       if (typeof args.latest_update === "string") patchBody.latest_update = args.latest_update;
       if (typeof args.title === "string") patchBody.title = args.title;
       if (typeof args.priority === "string") patchBody.priority = args.priority;
+      // Explicit JSON null is meaningful here: it clears an existing
+      // deadline. Omit the key only when due_at was not supplied at all.
+      if (args.due_at === null || typeof args.due_at === "string") patchBody.due_at = args.due_at;
       return { ok: true, task: handlePatchTask(tid, patchBody) };
     }
     case "list_rooms": {
@@ -15273,24 +15857,6 @@ async function route(req: Request, url: URL): Promise<Response> {
       }
     }
     if (method === "GET") {
-      const queryRoomMessagesResponse = (rawRoom: string, limit: number, beforeId: number | null) => {
-        const filter = buildRoomMessagesFilter(rawRoom);
-        if (filter.empty) {
-          return Response.json({ messages: [], has_more: false, next_before_id: null });
-        }
-        const beforeClause = beforeId !== null ? " AND m.id < ?" : "";
-        const params = [...filter.params, ...(beforeId !== null ? [beforeId] : []), limit + 1];
-        const rows = db.query(
-          `${messageProjection}
-           WHERE (${filter.whereSql})${beforeClause}
-           ORDER BY m.id DESC LIMIT ?`,
-        ).all(...params) as MessageRow[];
-        const hasMore = rows.length > limit;
-        const page = hasMore ? rows.slice(0, limit) : rows;
-        const messages = page.map(toMessage);
-        const nextBeforeId = messages.length ? messages[messages.length - 1].id : null;
-        return Response.json({ messages, has_more: hasMore, next_before_id: nextBeforeId });
-      };
       const roomMessagesRoute = /^\/api\/rooms\/([^/]+)\/messages$/.exec(path);
       if (roomMessagesRoute) {
         const decodedRoom = normalizeRoomId(decodeURIComponent(roomMessagesRoute[1]));
