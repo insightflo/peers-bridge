@@ -1025,5 +1025,102 @@ console.log(JSON.stringify({
                     self.assertEqual(proc.returncode, 0, f"script[{idx}] failed node --check: {proc.stderr}")
 
 
+CARD_BLOCK_START = "// --- HubBot report card parser & renderer (start) ---"
+CARD_BLOCK_END = "// --- HubBot report card parser & renderer (end) ---"
+CARD_CSS_MARKER = "/* --- Chat document cards:"
+KUB_CSS_MARKER = "/* --- Global Kubai Duotone Icons & Unified Menus/Tabs --- */"
+R6_CSS_MARKER = "/* --- Onboarding R6 (#155-#164):"
+
+
+class HubBotReportCardWebTests(unittest.TestCase):
+    """Shared hubbot-card contract: parser, zero-innerHTML renderer, document chat layout."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.html = DASHBOARD_PATH.read_text(encoding="utf-8")
+        cls.card_block = _extract_between(cls.html, CARD_BLOCK_START, CARD_BLOCK_END)
+
+    def test_card_parser_and_renderer_are_single_top_level_definitions(self) -> None:
+        for definition in ("function parseHubBotReportCard(rawText) {", "function renderHubBotReportCard(spec, handlers) {"):
+            with self.subTest(definition=definition):
+                self.assertEqual(self.html.count(definition), 1)
+        self.assertIn("function sendHubBotCardPrompt(promptText) {", self.html)
+
+    def test_card_block_stays_zero_innerhtml(self) -> None:
+        for forbidden in FORBIDDEN_HTML_WRITERS + FORBIDDEN_EVAL:
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, self.card_block)
+        self.assertIn("document.createElementNS(", self.card_block)
+        self.assertIn("textContent", self.card_block)
+        self.assertNotIn("onclick", self.card_block)
+
+    def test_document_style_is_wired_into_the_chat_renderer(self) -> None:
+        renderer_start = self.html.index("function renderMessengerMain(")
+        renderer_end = self.html.index("\nfunction ", renderer_start + 10)
+        renderer = self.html[renderer_start:renderer_end]
+        for token in (
+            "parseHubBotReportCard(item.text)",
+            "renderHubBotReportCard(hrcSpec",
+            "msg-doc-bot",
+            "msg-doc-quote",
+            "msg-doc-row",
+            "msg-doc-actions",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, renderer)
+
+    def test_document_css_precedes_r6_and_kubai_markers(self) -> None:
+        style = re.search(r"<style>([\s\S]*?)</style>", self.html, re.IGNORECASE)
+        self.assertIsNotNone(style)
+        assert style is not None
+        css = style.group(1)
+        start = css.index(CARD_CSS_MARKER)
+        self.assertLess(start, css.index(R6_CSS_MARKER))
+        self.assertLess(start, css.index(KUB_CSS_MARKER))
+        for token in (
+            ".msg-doc-bot",
+            ".msg-doc-quote",
+            ".hrc-card",
+            ".hrc-task-list",
+            ".hrc-callout",
+            ".hrc-cta-row",
+            "--msg-doc-bg:#F7F9FC",
+            "--kt-right-bg:#DCEBFF",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, css)
+
+    def test_parser_behavior_through_node(self) -> None:
+        card_start = self.html.index(CARD_BLOCK_START)
+        choices_start = self.html.index("function extractMessageChoices(rawText) {")
+        choices_end = self.html.index("\n" + CARD_BLOCK_START, choices_start)
+        program = (
+            "const text = value => value == null ? '' : String(value);\n"
+            + self.html[choices_start:choices_end]
+            + "\n"
+            + self.card_block
+            + r"""
+const sample = '📊 업무 배분 점검 결과\n\n- #6 카드 UI — 진행 중 · 지수\n- #31 문서 — 리뷰 중\n\n⚠️ 문제점: #31 담당자 없음\n\n[선택지]\n- 배정하기\n- 넘어가기';
+const spec = parseHubBotReportCard(sample);
+console.log(JSON.stringify({
+  plain: parseHubBotReportCard('그냥 잡담입니다.'),
+  malformed: parseHubBotReportCard('```hubbot-card\n{oops}\n```'),
+  ids: spec.items.map(row => row.id),
+  tones: spec.items.map(row => row.tone),
+  callout: spec.callout,
+  actions: spec.actions.map(action => [action.label, action.primary]),
+}));
+"""
+        )
+        self.assertLess(choices_start, card_start)
+        result = _run_node_json(program)
+        self.assertIsNone(result["plain"])
+        self.assertIsNone(result["malformed"])
+        self.assertEqual(result["ids"], ["6", "31"])
+        self.assertEqual(result["tones"], ["info", "review"])
+        self.assertEqual(result["callout"]["title"], "문제점")
+        self.assertEqual(result["actions"], [["배정하기", True], ["넘어가기", False]])
+
+
 if __name__ == "__main__":
     unittest.main()
