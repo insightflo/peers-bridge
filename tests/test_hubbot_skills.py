@@ -120,6 +120,13 @@ class NeverStuckTests(HubBotOpsTestCase):
 
 class MistologyTests(HubBotOpsTestCase):
     def test_supersede_isolates_old_memory_as_avoid(self) -> None:
+        # Broker startup auto-seeds built-in operational guidelines, so the active
+        # set is never empty on a fresh broker: capture the baseline first and
+        # assert on the exact net delta instead of an absolute id list.
+        status, baseline_payload = self.request("GET", "/api/hubbot/memories?active_only=1")
+        self.assertEqual(status, 200, baseline_payload)
+        baseline_ids = {memory["id"] for memory in baseline_payload["memories"]}
+
         old = self.create_memory(
             "배포 전 점검",
             "배포 전에는 수동 점검만 한다",
@@ -149,7 +156,10 @@ class MistologyTests(HubBotOpsTestCase):
 
         status, active_payload = self.request("GET", "/api/hubbot/memories?active_only=1")
         self.assertEqual(status, 200, active_payload)
-        self.assertEqual([memory["id"] for memory in active_payload["memories"]], [new_id])
+        active_ids = [memory["id"] for memory in active_payload["memories"]]
+        self.assertIn(new_id, active_ids)
+        self.assertNotIn(old["id"], active_ids)
+        self.assertEqual([mid for mid in active_ids if mid not in baseline_ids], [new_id])
 
         status, missing = self.request("POST", "/api/hubbot/memories/999999/supersede", {"title": "x", "rule": "y"})
         self.assertEqual(status, 404, missing)
