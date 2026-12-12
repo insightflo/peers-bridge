@@ -4996,6 +4996,75 @@ class HubController extends ChangeNotifier {
     return res;
   }
 
+  /// Registered child peers bound to [hostId] (i.e. peers created from a
+  /// discovered host agent (`PeerInfo.hostAgents`, wire field `agents`) via
+  /// `host_id` + `agent_id`).
+  List<PeerInfo> childPeersOf(String hostId) {
+    final clean = hostId.trim();
+    if (clean.isEmpty) return const <PeerInfo>[];
+    return _peers
+        .where(
+          (p) =>
+              (p.hostId ?? '').trim() == clean &&
+              (p.agentId ?? '').trim().isNotEmpty,
+        )
+        .toList();
+  }
+
+  /// Registers one discovered host sub-bot as a hub peer in a single call.
+  ///
+  /// Mirrors the Web topology host popover: alias is
+  /// `'${host.label}-${sanitized(agent name ?? agent id)}'` truncated to 64
+  /// chars, then `POST /api/peers` with `host_id` + `agent_id`, followed by a
+  /// snapshot refresh so the new child appears immediately. On failure the
+  /// refresh still runs (rolling the UI back to server truth) and the error is
+  /// rethrown so callers can surface it.
+  Future<PeerInfo> registerHostAgent(PeerInfo host, HostAgentMeta agent) async {
+    final c = _client;
+    if (c == null) throw HubApiException('허브에 연결되지 않았습니다.');
+    if (!host.isOnline) {
+      throw HubApiException(
+        '${host.label} 호스트가 오프라인입니다. 호스트가 온라인일 때 등록할 수 있습니다.',
+      );
+    }
+    final agentId = agent.id.trim();
+    if (agentId.isEmpty) {
+      throw HubApiException('하위 봇 ID가 없어 등록할 수 없습니다.');
+    }
+    final prefix = host.label.trim().isNotEmpty ? host.label.trim() : host.id;
+    final rawSuffix = agent.name.trim().isNotEmpty ? agent.name.trim() : agentId;
+    final alias = _buildHostAgentAlias(prefix, rawSuffix);
+    try {
+      final peer = await c.createPeer(
+        alias: alias,
+        role: 'openbot',
+        kind: 'openbot',
+        hostId: host.id,
+        agentId: agentId,
+      );
+      await refresh();
+      return peer;
+    } catch (_) {
+      // Always resync so a failed registration rolls back cleanly in the UI,
+      // then rethrow the original error (refresh failure never masks it).
+      try {
+        await refresh();
+      } catch (_) {}
+      rethrow;
+    }
+  }
+
+  /// Web-parity alias builder for [registerHostAgent]
+  /// (`dashboard.html:11155`).
+  String _buildHostAgentAlias(String prefix, String rawSuffix) {
+    final sanitized = rawSuffix
+        .replaceAll(RegExp(r'[^\p{L}\p{N}.@_-]+', unicode: true), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    final suffix = sanitized.isNotEmpty ? sanitized : 'agent';
+    final alias = '$prefix-$suffix';
+    return alias.length > 64 ? alias.substring(0, 64) : alias;
+  }
+
   String buildMcpUrl(String peerId) {
     final base = activeHub?.url ?? 'https://your-hub.example.com';
     return '$base/mcp?peer=${Uri.encodeComponent(peerId)}';

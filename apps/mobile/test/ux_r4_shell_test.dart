@@ -48,12 +48,33 @@ class _R4ShellHarness {
         'alias': 'MacStudio-Host',
         'kind': 'openbot-host',
         'status': 'online',
+        // Discovered sub-bots: 'agent1' is already registered (bot1 below),
+        // 'agent2'/'agent3' must render inline as 1-tap registrable rows.
+        'agents': [
+          {'id': 'agent1', 'name': 'Alpha Agent'},
+          {'id': 'agent2', 'name': 'Beta Agent'},
+          {'id': 'agent3', 'name': 'Gamma Agent'},
+        ],
+        'host_capabilities': {
+          'installed_clis': [
+            {'cli': 'claude', 'name': 'Claude Code', 'version': '2.1.0'},
+            {'cli': 'codex', 'name': 'Codex', 'version': '0.9.4'},
+          ],
+        },
       },
       {
         'id': 'host-gpu',
         'alias': 'GPU-Rig-Host',
         'kind': 'openbot-host',
         'status': allOnline ? 'online' : 'offline',
+        'agents': [
+          {'id': 'gpu-agent-1', 'name': 'GPU Trainer'},
+        ],
+        'host_capabilities': {
+          'installed_clis': [
+            {'cli': 'claude', 'name': 'Claude Code', 'version': '2.1.0'},
+          ],
+        },
       },
       {
         'id': 'bot1',
@@ -61,6 +82,7 @@ class _R4ShellHarness {
         'role': 'openbot',
         'kind': 'openbot',
         'host_id': 'host-mac',
+        'agent_id': 'agent1',
         'host_alias': 'MacStudio-Host',
         'status': 'online',
         'activity': 'working',
@@ -148,6 +170,8 @@ class _R4ShellHarness {
   late List<Map<String, dynamic>> tasks;
   int snapshotFetchCount = 0;
   final List<Map<String, dynamic>> taskPatchBodies = [];
+  final List<Map<String, dynamic>> createdPeers = [];
+  final List<Map<String, dynamic>> cliBotsUpdates = [];
 
   Map<String, int> _counts() {
     final counts = <String, int>{
@@ -170,6 +194,42 @@ class _R4ShellHarness {
     SharedPreferences.setMockInitialValues(initialPrefs);
     final mock = MockClient((req) async {
       final path = req.url.path;
+      if (req.method == 'POST' && path.endsWith('/api/peers')) {
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        final created = {
+          'id': 'new-peer-${createdPeers.length + 1}',
+          'alias': body['alias'],
+          'role': body['role'],
+          'kind': body['kind'],
+          'status': 'online',
+          if (body['host_id'] != null) 'host_id': body['host_id'],
+          if (body['agent_id'] != null) 'agent_id': body['agent_id'],
+        };
+        createdPeers.add({...body, 'id': created['id']});
+        peers.add(created);
+        return http.Response(
+          jsonEncode(created),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      if (req.method == 'POST' &&
+          path.contains('/api/hosts/') &&
+          path.endsWith('/cli-bots')) {
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        cliBotsUpdates.add({'path': path, 'body': body});
+        final bots = body['bots'] as List? ?? const [];
+        for (final p in peers) {
+          if (path.contains('/api/hosts/${p['id']}/cli-bots')) {
+            p['desired_cli_bots'] = bots;
+          }
+        }
+        return http.Response(
+          jsonEncode({'ok': true, 'desired_cli_bots': bots}),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
       if (req.method == 'GET' && path.endsWith('/api/snapshot')) {
         snapshotFetchCount++;
         return http.Response(
@@ -666,6 +726,191 @@ Summary line
     });
   });
 
+  group('Issue #45 — PeersTab Host Group Inline Sub-Bots & CLI 1-Tap Add (Web Topology Parity)', () {
+    testWidgets(
+      'renders unregistered host_agents + installed_clis inside the host group with 등록 M/N and CLI K pills',
+      (tester) async {
+        final harness = _R4ShellHarness(allOnline: false);
+        final controller = await harness.createController();
+        addTearDown(controller.dispose);
+
+        for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: buildLightTheme(),
+              darkTheme: buildDarkTheme(),
+              themeMode: mode,
+              home: ListenableBuilder(
+                listenable: controller,
+                builder: (_, _) => PeersTab(controller: controller),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final scrollable = find.byType(Scrollable).first;
+
+          // Header summary pills: 1 of 3 discovered agents registered + 2 CLIs.
+          final agentsPill = find.byKey(
+            const ValueKey('peers-host-agents-pill-host-mac'),
+          );
+          await tester.scrollUntilVisible(
+            agentsPill,
+            120,
+            scrollable: scrollable,
+          );
+          await tester.pumpAndSettle();
+          expect(agentsPill, findsOneWidget);
+          final registeredCount = controller.childPeersOf('host-mac').length;
+          expect(
+            tester
+                .widget<Text>(
+                  find.descendant(of: agentsPill, matching: find.byType(Text)),
+                )
+                .data,
+            'Reg $registeredCount/3',
+          );
+          final cliPill = find.byKey(
+            const ValueKey('peers-host-cli-pill-host-mac'),
+          );
+          expect(cliPill, findsOneWidget);
+          expect(
+            tester
+                .widget<Text>(
+                  find.descendant(of: cliPill, matching: find.byType(Text)),
+                )
+                .data,
+            'CLI 2',
+          );
+
+          // Unregistered agents render inline with 1-tap register buttons;
+          // already-registered 'agent1' is never offered again.
+          final registerBeta = find.byKey(
+            const ValueKey('peers-host-agent-register-host-mac-agent2'),
+          );
+          await tester.scrollUntilVisible(
+            registerBeta,
+            140,
+            scrollable: scrollable,
+          );
+          await tester.pumpAndSettle();
+          expect(registerBeta, findsOneWidget);
+          expect(
+            find.byKey(
+              const ValueKey('peers-host-agent-register-host-mac-agent3'),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(
+              const ValueKey('peers-host-agent-register-host-mac-agent1'),
+            ),
+            findsNothing,
+          );
+
+          // Installed CLIs 1-tap add chips are rendered inline too.
+          expect(
+            find.byKey(const ValueKey('peers-host-cli-add-host-mac-claude')),
+            findsOneWidget,
+          );
+
+          expect(tester.takeException(), isNull, reason: 'inline host group in $mode');
+        }
+
+        // 1-tap 등록 + 1-tap CLI add (single pass on the final tree).
+        final scrollable = find.byType(Scrollable).first;
+        final registerBeta = find.byKey(
+          const ValueKey('peers-host-agent-register-host-mac-agent2'),
+        );
+        await tester.scrollUntilVisible(
+          registerBeta,
+          -140,
+          scrollable: scrollable,
+        );
+        await tester.pumpAndSettle();
+        expect(registerBeta, findsOneWidget);
+
+        final beforeFetches = harness.snapshotFetchCount;
+        await tester.tap(registerBeta);
+        await tester.pumpAndSettle();
+        expect(harness.createdPeers, hasLength(1));
+        expect(harness.createdPeers.single['host_id'], 'host-mac');
+        expect(harness.createdPeers.single['agent_id'], 'agent2');
+        expect(harness.createdPeers.single['kind'], 'openbot');
+        expect(harness.createdPeers.single['alias'], 'MacStudio-Host-Beta-Agent');
+        expect(harness.snapshotFetchCount, greaterThan(beforeFetches));
+        expect(
+          find.byKey(
+            const ValueKey('peers-host-agent-register-host-mac-agent2'),
+          ),
+          findsNothing,
+        );
+
+        // Installed CLIs 1-tap add keeps existing daemons intact.
+        final claudeChip = find.byKey(
+          const ValueKey('peers-host-cli-add-host-mac-claude'),
+        );
+        await tester.scrollUntilVisible(
+          claudeChip,
+          120,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(claudeChip);
+        await tester.pumpAndSettle();
+        expect(harness.cliBotsUpdates, hasLength(1));
+        final bots =
+            (harness.cliBotsUpdates.single['body'] as Map)['bots'] as List;
+        expect(bots, hasLength(1));
+        expect((bots.single as Map)['cli'], 'claude');
+        expect((bots.single as Map)['alias'], 'Claude Code-Daemon');
+        expect((bots.single as Map)['cwd'], '~');
+      },
+    );
+
+    testWidgets(
+      'offline host shows unregistered agents without a 등록 button and hides CLI chips',
+      (tester) async {
+        final harness = _R4ShellHarness(allOnline: false);
+        final controller = await harness.createController();
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildLightTheme(),
+            home: ListenableBuilder(
+              listenable: controller,
+              builder: (_, _) => PeersTab(controller: controller),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final scrollable = find.byType(Scrollable).first;
+        final gpuRow = find.byKey(
+          const ValueKey('peers-host-agent-row-host-gpu-gpu-agent-1'),
+        );
+        await tester.scrollUntilVisible(gpuRow, 160, scrollable: scrollable);
+        await tester.pumpAndSettle();
+        expect(gpuRow, findsOneWidget);
+        expect(
+          find.byKey(
+            const ValueKey('peers-host-agent-register-host-gpu-gpu-agent-1'),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: gpuRow, matching: find.text('Offline')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('peers-host-cli-add-host-gpu-claude')),
+          findsNothing,
+        );
+      },
+    );
+  });
+
   group('Issue #44 — HubController Workspace Preferences, HomeShell Default Tab & HubsTab Card', () {
     test('HubController persists defaultTab, chatDensity, soundEnabled, and hapticsEnabled across init', () async {
       SharedPreferences.setMockInitialValues({});
@@ -956,6 +1201,44 @@ Summary line
           await tester.pumpAndSettle();
           expect(find.byKey(const ValueKey('peers-host-header-host-mac')), findsOneWidget);
           expect(tester.takeException(), isNull, reason: 'PeersTab host-tree in $mode');
+
+          // Inline host sub-bot rows + CLI 1-tap chips must also stay
+          // overflow-free at 360x640 @ 1.3x (KO + EN).
+          final peersScrollable = find.descendant(
+            of: find.byType(PeersTab),
+            matching: find.byType(Scrollable),
+          ).first;
+          final inlineRegister = find.byKey(
+            const ValueKey('peers-host-agent-register-host-mac-agent2'),
+          );
+          await tester.scrollUntilVisible(
+            inlineRegister,
+            140,
+            scrollable: peersScrollable,
+          );
+          await tester.pumpAndSettle();
+          expect(inlineRegister, findsOneWidget);
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: 'PeersTab inline host sub-bot rows in $mode',
+          );
+
+          final inlineCliChip = find.byKey(
+            const ValueKey('peers-host-cli-add-host-mac-claude'),
+          );
+          await tester.scrollUntilVisible(
+            inlineCliChip,
+            140,
+            scrollable: peersScrollable,
+          );
+          await tester.pumpAndSettle();
+          expect(inlineCliChip, findsOneWidget);
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: 'PeersTab inline CLI 1-tap chips in $mode',
+          );
 
           // 3) HubsTab scrolled through Workspace Preferences card.
           await tester.tap(find.byIcon(Icons.hub_outlined));
