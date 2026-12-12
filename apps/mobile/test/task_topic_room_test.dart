@@ -178,6 +178,17 @@ class _TaskTopicFakeHub {
         return _jsonResp({'task': created}, statusCode: 201);
       }
       final deleteTaskMatch = RegExp(r'^/api/tasks/(\d+)$').firstMatch(p);
+      if (deleteTaskMatch != null && req.method == 'PATCH') {
+        final tid = int.parse(deleteTaskMatch.group(1)!);
+        for (final t in tasks) {
+          if (t['id'] == tid) {
+            final next = decoded['status'];
+            if (next is String && next.isNotEmpty) t['status'] = next;
+          }
+        }
+        final updated = tasks.firstWhere((t) => t['id'] == tid);
+        return _jsonResp({'task': updated});
+      }
       if (deleteTaskMatch != null && req.method == 'DELETE') {
         final tid = int.parse(deleteTaskMatch.group(1)!);
         tasks.removeWhere((t) => t['id'] == tid);
@@ -393,8 +404,66 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Deploy checklist audit'), findsOneWidget);
-      expect(find.text('업무 주제방'), findsOneWidget);
-      expect(find.byIcon(Icons.assignment_outlined), findsWidgets);
+      // Compact one-word status chip replaces the wide `업무 주제방` badge and
+      // does not repeat the clipboard icon already shown by the row avatar.
+      expect(find.text('진행 중'), findsOneWidget);
+      expect(find.text('업무 주제방'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('task-topic-badge-task:42')),
+          matching: find.byIcon(Icons.assignment_outlined),
+        ),
+        findsNothing,
+      );
+      expect(find.byIcon(Icons.assignment_outlined), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'ChatRoomScreen task header appends status and 1-tap 완료 확인 PATCHes status=done',
+    (tester) async {
+      final hub = _TaskTopicFakeHub();
+      hub.rooms.add({
+        'id': 'task:42',
+        'name': 'Deploy checklist audit',
+        'members': ['scout', 'builder'],
+        'updated_at': '2026-12-06T00:06:00Z',
+        'bot_relay': true,
+      });
+      final controller = await _connectController(hub);
+      addTearDown(() {
+        controller.dispose();
+        hub.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChatRoomScreen(controller: controller, roomId: 'task:42'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Existing `업무 주제방 #42` prefix is preserved, status appended.
+      expect(find.textContaining('업무 주제방 #42'), findsOneWidget);
+      expect(find.textContaining('진행 중'), findsWidgets);
+
+      final confirmBtn = find.byKey(
+        const ValueKey('chat-room-confirm-done-btn'),
+      );
+      expect(confirmBtn, findsOneWidget);
+
+      await tester.tap(confirmBtn);
+      await tester.pumpAndSettle();
+
+      final patches = hub.requests
+          .where((r) => r.method == 'PATCH' && r.path == '/api/tasks/42')
+          .toList();
+      expect(patches.length, 1);
+      expect(patches.first.body['status'], 'done');
+      expect(controller.taskForRoom('task:42')?.status, 'done');
+      // The 1-tap confirm button disappears once the task is done.
+      expect(confirmBtn, findsNothing);
+      expect(find.textContaining('완료'), findsWidgets);
     },
   );
 

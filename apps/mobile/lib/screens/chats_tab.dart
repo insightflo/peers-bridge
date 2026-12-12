@@ -78,7 +78,6 @@ class _ChatsTabState extends State<ChatsTab> {
   Set<String> _userPinnedRooms = <String>{};
   Map<String, String> _roomFolders = <String, String>{};
   String? _selectedFolder;
-  bool _hiddenCompletedExpanded = false;
 
   HubController get controller => widget.controller;
 
@@ -369,6 +368,59 @@ class _ChatsTabState extends State<ChatsTab> {
       );
   }
 
+  /// Marks [task] as `done` (the 1-tap `완료 확인` confirmation).
+  Future<void> _confirmTaskDone(TaskItem task) async {
+    final s = AppStrings.of(context, controller);
+    final failed = s.t('완료 확인에 실패했습니다.', 'Failed to confirm done.');
+    try {
+      await controller.updateTaskStatus(task.id, 'done');
+      if (!mounted) return;
+      setState(() {});
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            content: Text(
+              s.t(
+                '${task.title} 업무를 완료로 확인했습니다.',
+                'Confirmed ${task.title} as done.',
+              ),
+            ),
+          ),
+        );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 3),
+            content: Text(failed),
+          ),
+        );
+    }
+  }
+
+  Future<void> _showCompletedTaskManageSheet(BuildContext context) async {
+    await showAppModalBottomSheet<void>(
+      context: context,
+      builder: (_) => _CompletedTaskRoomsSheet(
+        controller: controller,
+        onHideAll: _hideAllCompletedTaskRooms,
+        onRestoreAll: _restoreAllHiddenCompletedTaskRooms,
+        onToggleHidden: _toggleHiddenTaskRoom,
+        labelForRoom: _completedTaskRoomLabel,
+        // ChatsTab itself does not listen to the controller (the shell drives
+        // rebuilds), so sheet-driven mutations refresh the list explicitly.
+        onListRefresh: () {
+          if (mounted) setState(() {});
+        },
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
   Future<void> _restoreAllHiddenCompletedTaskRooms() async {
     final s = AppStrings.of(context, controller);
     await controller.restoreAllHiddenTaskRooms();
@@ -403,6 +455,10 @@ class _ChatsTabState extends State<ChatsTab> {
         ? controller.peerById(roomId.substring(7))
         : null;
     final canMute = peer != null && !peer.isHuman;
+    final task = controller.taskForRoom(roomId);
+    final taskStatus = task?.status.trim().toLowerCase() ?? '';
+    final canConfirmDone =
+        task != null && taskStatus != 'done' && taskStatus != 'completed';
 
     await showAppModalBottomSheet<void>(
       context: context,
@@ -490,9 +546,31 @@ class _ChatsTabState extends State<ChatsTab> {
                       );
                     },
                   ),
+                if (canConfirmDone)
+                  KubaiMenuRow(
+                    key: const ValueKey('quick-confirm-done-task-room'),
+                    icon: KubaiIconName.check,
+                    accentColor: isDark
+                        ? AppColors.emerald
+                        : AppColors.emeraldLightText,
+                    semanticLabel: s.t('업무 완료 확인', 'Confirm task done'),
+                    label: s.t('완료 확인', 'Confirm done'),
+                    subtitle: s.t(
+                      '사용자가 확인하면 완료로 표시합니다',
+                      'Marks the task done once you confirm',
+                    ),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      unawaited(_confirmTaskDone(task));
+                    },
+                  ),
                 if (controller.isCompletedTaskRoom(roomId))
                   KubaiMenuRow(
-                    key: const ValueKey('quick-hide-task-room'),
+                    key: ValueKey(
+                      controller.isTaskRoomHidden(roomId)
+                          ? 'quick-restore-task-room'
+                          : 'quick-hide-task-room',
+                    ),
                     icon: KubaiIconName.eye,
                     accentColor: accentFg,
                     selected: controller.isTaskRoomHidden(roomId),
@@ -645,6 +723,13 @@ class _ChatsTabState extends State<ChatsTab> {
   int _needsYouPriority(String roomId) {
     if (roomId == 'all' || roomId == 'history') return 0;
     if (controller.pendingApprovalCountForRoom(roomId) > 0) return 3;
+    // `review` means the bot finished and the user must explicitly confirm
+    // (`완료 확인`) before the room can be hidden.
+    if (roomId.startsWith('task:') &&
+        (controller.taskForRoom(roomId)?.status.trim().toLowerCase() ?? '') ==
+            'review') {
+      return 2;
+    }
     final peer = roomId.startsWith('direct:')
         ? controller.peerById(roomId.substring(7))
         : null;
@@ -914,9 +999,13 @@ class _ChatsTabState extends State<ChatsTab> {
     final visibleCompletedCount = completedTaskRoomIds
         .where((id) => !controller.isTaskRoomHidden(id))
         .length;
-    // Completed task rooms are hidden from the main feed; bulk/individual
-    // controls above and the disclosure row below surface them on demand.
+    // Completed task rooms are hidden from the main feed; a single compact
+    // manage button (plus the long-press action sheet) surfaces them on demand.
     baseRoomIds.removeWhere(controller.isTaskRoomHidden);
+    final showCompletedManage =
+        visibleCompletedCount > 0 ||
+        hiddenCompletedRooms.isNotEmpty ||
+        controller.autoHideCompletedTaskRooms;
 
     // Filter chip counts computed on full room list (excluding search so counts stay informative).
     final needsYouTotal = baseRoomIds
@@ -1078,24 +1167,41 @@ class _ChatsTabState extends State<ChatsTab> {
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 6, bottom: 2),
-            child: KubaiTabStrip<String>(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              minHeight: 40,
-              selectedValue: _filter,
-              onChanged: (value) => setState(() => _filter = value),
-              items: [
-                for (final f in filterOptions)
-                  KubaiTabItem<String>(
-                    itemKey: ValueKey('chats-filter-${f.$1}'),
-                    value: f.$1,
-                    label: f.$2,
-                    icon: switch (f.$1) {
-                      'needs_you' => KubaiIconName.bell,
-                      'online' => KubaiIconName.bot,
-                      'groups' => KubaiIconName.people,
-                      'tasks' => KubaiIconName.board,
-                      _ => KubaiIconName.chat,
-                    },
+            child: Row(
+              children: [
+                Expanded(
+                  child: KubaiTabStrip<String>(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    minHeight: 40,
+                    selectedValue: _filter,
+                    onChanged: (value) => setState(() => _filter = value),
+                    items: [
+                      for (final f in filterOptions)
+                        KubaiTabItem<String>(
+                          itemKey: ValueKey('chats-filter-${f.$1}'),
+                          value: f.$1,
+                          label: f.$2,
+                          icon: switch (f.$1) {
+                            'needs_you' => KubaiIconName.bell,
+                            'online' => KubaiIconName.bot,
+                            'groups' => KubaiIconName.people,
+                            'tasks' => KubaiIconName.board,
+                            _ => KubaiIconName.chat,
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+                if (showCompletedManage)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 2, right: 12),
+                    child: _buildCompletedManageButton(
+                      context,
+                      s,
+                      isDark,
+                      count:
+                          visibleCompletedCount + hiddenCompletedRooms.length,
+                    ),
                   ),
               ],
             ),
@@ -1269,16 +1375,6 @@ class _ChatsTabState extends State<ChatsTab> {
                   ],
                 ),
               ),
-            ),
-          if (visibleCompletedCount > 0 ||
-              hiddenCompletedRooms.isNotEmpty ||
-              controller.autoHideCompletedTaskRooms)
-            _buildCompletedTaskControls(
-              context,
-              s,
-              isDark,
-              visibleCompletedCount: visibleCompletedCount,
-              hiddenCompletedRooms: hiddenCompletedRooms,
             ),
           Expanded(
             child: RefreshIndicator(
@@ -2264,209 +2360,65 @@ class _ChatsTabState extends State<ChatsTab> {
     );
   }
 
-  Widget _buildCompletedTaskControls(
+  /// Single compact cleanup affordance that replaces the old always-expanded
+  /// `완료 숨기기 / 완료 자동숨김 / 숨긴 완료방` chrome above the chat list.
+  Widget _buildCompletedManageButton(
     BuildContext context,
     AppStrings s,
     bool isDark, {
-    required int visibleCompletedCount,
-    required List<String> hiddenCompletedRooms,
+    required int count,
   }) {
-    final auto = controller.autoHideCompletedTaskRooms;
     final accent = isDark ? AppColors.teal : AppColors.chatUnreadLight;
-    final chipStyle = OutlinedButton.styleFrom(
-      minimumSize: const Size(44, 40),
-      visualDensity: VisualDensity.compact,
-      tapTargetSize: MaterialTapTargetSize.padded,
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-    );
-    return Padding(
-      key: const ValueKey('chats-completed-task-controls'),
-      padding: const EdgeInsets.fromLTRB(14, 2, 14, 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (visibleCompletedCount > 0)
-                OutlinedButton.icon(
-                  key: const ValueKey('chats-bulk-hide-completed-btn'),
-                  style: chipStyle,
-                  onPressed: () => unawaited(_hideAllCompletedTaskRooms()),
-                  icon: const Icon(Icons.visibility_off_outlined, size: 16),
-                  label: Text(
-                    s.t(
-                      '완료 숨기기 ($visibleCompletedCount)',
-                      'Hide completed ($visibleCompletedCount)',
-                    ),
-                  ),
-                ),
-              OutlinedButton.icon(
-                key: const ValueKey('chats-auto-hide-completed-btn'),
-                style: chipStyle.copyWith(
-                  foregroundColor: WidgetStatePropertyAll(accent),
-                  side: WidgetStatePropertyAll(
-                    BorderSide(
-                      color: auto ? accent : accent.withValues(alpha: 0.45),
-                    ),
-                  ),
-                  backgroundColor: auto
-                      ? WidgetStatePropertyAll(accent.withValues(alpha: 0.12))
-                      : null,
-                ),
-                onPressed: () {
-                  unawaited(
-                    controller
-                        .setAutoHideCompletedTaskRooms(!auto)
-                        .then((_) {
-                          if (mounted) setState(() {});
-                        }),
-                  );
-                },
-                icon: Icon(
-                  auto ? Icons.visibility_off : Icons.auto_delete_outlined,
-                  size: 16,
-                ),
-                label: Text(s.t('완료 자동숨김', 'Auto-hide done')),
-              ),
-              if (hiddenCompletedRooms.isNotEmpty)
-                TextButton.icon(
-                  key: const ValueKey('chats-hidden-completed-toggle'),
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(44, 40),
-                    visualDensity: VisualDensity.compact,
-                    tapTargetSize: MaterialTapTargetSize.padded,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 6,
-                    ),
-                    foregroundColor: isDark
-                        ? AppColors.darkText
-                        : AppColors.lightText,
-                    textStyle: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  onPressed: () => setState(
-                    () => _hiddenCompletedExpanded = !_hiddenCompletedExpanded,
-                  ),
-                  icon: Icon(
-                    _hiddenCompletedExpanded
-                        ? Icons.keyboard_arrow_up_rounded
-                        : Icons.keyboard_arrow_down_rounded,
-                    size: 16,
-                  ),
-                  label: Text(
-                    s.t(
-                      '숨긴 완료방 (${hiddenCompletedRooms.length})',
-                      'Hidden completed (${hiddenCompletedRooms.length})',
-                    ),
-                  ),
-                ),
-            ],
-          ),
-          if (hiddenCompletedRooms.isNotEmpty && _hiddenCompletedExpanded)
-            Container(
-              key: const ValueKey('chats-hidden-completed-panel'),
-              margin: const EdgeInsets.only(top: 6),
-              padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+    final label = s.t('완료된 업무방 정리', 'Manage completed task rooms');
+    return Semantics(
+      button: true,
+      label: label,
+      child: Tooltip(
+        message: label,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: const ValueKey('chats-completed-manage-btn'),
+            borderRadius: BorderRadius.circular(13),
+            onTap: () => unawaited(_showCompletedTaskManageSheet(context)),
+            child: Container(
+              height: 40,
+              padding: EdgeInsets.symmetric(horizontal: count > 0 ? 9 : 8),
               decoration: BoxDecoration(
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.04)
-                    : const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(10),
+                color: isDark ? AppColors.darkPanel : AppColors.lightBg,
+                borderRadius: BorderRadius.circular(13),
                 border: Border.all(
-                  color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
+                  color: isDark
+                      ? AppColors.darkBorderSubtle
+                      : AppColors.lightBorder,
+                  width: 0.8,
                 ),
               ),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 200),
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          key: const ValueKey(
-                            'chats-restore-all-completed-btn',
-                          ),
-                          style: TextButton.styleFrom(
-                            minimumSize: const Size(44, 36),
-                            visualDensity: VisualDensity.compact,
-                            tapTargetSize: MaterialTapTargetSize.padded,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            foregroundColor: accent,
-                            textStyle: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          onPressed: () => unawaited(
-                            _restoreAllHiddenCompletedTaskRooms(),
-                          ),
-                          icon: const Icon(Icons.visibility_outlined, size: 16),
-                          label: Text(s.t('모두 다시 보이기', 'Show all again')),
-                        ),
-                      ),
-                      for (final roomId in hiddenCompletedRooms)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 2),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.assignment_outlined,
-                                size: 15,
-                                color: Color(0xFF4F46E5),
-                              ),
-                              const SizedBox(width: 7),
-                              Expanded(
-                                child: Text(
-                                  _completedTaskRoomLabel(roomId),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              TextButton(
-                                key: ValueKey('restore-task-room-$roomId'),
-                                style: TextButton.styleFrom(
-                                  minimumSize: const Size(44, 36),
-                                  visualDensity: VisualDensity.compact,
-                                  tapTargetSize: MaterialTapTargetSize.padded,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  textStyle: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                onPressed: () => unawaited(
-                                  _toggleHiddenTaskRoom(roomId),
-                                ),
-                                child: Text(s.t('복원', 'Restore')),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  KubaiDuoIcon(
+                    KubaiIconName.tune,
+                    size: 16,
+                    color: isDark ? AppColors.darkSoft : AppColors.slateLightText,
                   ),
-                ),
+                  if (count > 0) ...[
+                    const SizedBox(width: 4),
+                    Text(
+                      '$count',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: accent,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
-        ],
+          ),
+        ),
       ),
     );
   }
@@ -2480,7 +2432,14 @@ class _ChatsTabState extends State<ChatsTab> {
     double mutedAlpha,
     String roomId,
   ) {
-    final title = controller.roomTitle(roomId);
+    final isTaskTopic = roomId.startsWith('task:');
+    final rawTitle = controller.roomTitle(roomId);
+    // The purple assignment avatar already identifies task topic rooms, so the
+    // duplicated `📋` prefix is stripped to give the title more width.
+    final strippedTitle = isTaskTopic
+        ? rawTitle.replaceFirst(RegExp(r'^📋\s*'), '').trim()
+        : rawTitle;
+    final title = strippedTitle.isEmpty ? rawTitle : strippedTitle;
     final memberCount = controller.roomMemberCount(roomId);
     final latest = controller.latestMessageForRoom(roomId);
     final unread = controller.unreadCountForRoom(roomId);
@@ -2489,7 +2448,6 @@ class _ChatsTabState extends State<ChatsTab> {
     final isAll = roomId == 'all';
     final isHistory = roomId == 'history';
     final isDirect = roomId.startsWith('direct:');
-    final isTaskTopic = roomId.startsWith('task:');
     final isCompletedTask = controller.isCompletedTaskRoom(roomId);
     final peer = isDirect ? controller.peerById(roomId.substring(7)) : null;
     final roomInfo = (!isDirect && !isAll && !isHistory)
@@ -2585,36 +2543,55 @@ class _ChatsTabState extends State<ChatsTab> {
     }
 
     final isOfflinePeer = peer != null && !peer.isOnline;
-    final String? badgeLabel = peer != null
-        ? (peer.muted
-              ? s.t('일시정지', 'PAUSED')
-              : !peer.isOnline
-              ? s.t('오프라인', 'OFFLINE')
-              : peer.isWaiting
-              ? s.t('승인대기', 'WAITING')
-              : peer.isWorking
-              ? s.t('작업중', 'WORKING')
-              : null)
-        : (isCompletedTask
-              ? s.t('완료', 'Done')
-              : isTaskTopic
-              ? s.t('업무 주제방', 'Task topic')
-              : isBotRelayGroup
-              ? s.t('봇 단톡', 'Bot Group')
-              : null);
-    final Color badgeColor = peer != null
-        ? (peer.muted
-              ? (isDark ? AppColors.rose : AppColors.roseLightText)
-              : !peer.isOnline
-              ? (isDark ? AppColors.darkSoft : AppColors.slateLightText)
-              : peer.isWaiting
-              ? amberFg
-              : (isDark ? AppColors.cyan : AppColors.cyanLightText))
-        : (isCompletedTask
-              ? (isDark ? AppColors.emerald : AppColors.emeraldLightText)
-              : isTaskTopic
-              ? amberFg
-              : (isDark ? AppColors.violet : AppColors.violetLightText));
+    final taskStatus = isTaskTopic
+        ? (controller.taskForRoom(roomId)?.status.trim().toLowerCase() ?? '')
+        : '';
+    final String? badgeLabel;
+    final Color badgeColor;
+    if (peer != null) {
+      if (peer.muted) {
+        badgeLabel = s.t('일시정지', 'PAUSED');
+        badgeColor = isDark ? AppColors.rose : AppColors.roseLightText;
+      } else if (!peer.isOnline) {
+        badgeLabel = s.t('오프라인', 'OFFLINE');
+        badgeColor = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+      } else if (peer.isWaiting) {
+        badgeLabel = s.t('승인대기', 'WAITING');
+        badgeColor = amberFg;
+      } else if (peer.isWorking) {
+        badgeLabel = s.t('작업중', 'WORKING');
+        badgeColor = isDark ? AppColors.cyan : AppColors.cyanLightText;
+      } else {
+        badgeLabel = null;
+        badgeColor = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+      }
+    } else if (isTaskTopic) {
+      // Compact one-word status pill: the purple assignment avatar already
+      // marks the room, so no clipboard icon is repeated inside the chip.
+      switch (taskStatus) {
+        case 'review':
+          badgeLabel = s.t('확인 대기', 'Review');
+          badgeColor = amberFg;
+        case 'done' || 'completed':
+          badgeLabel = s.t('완료', 'Done');
+          badgeColor = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+        case 'in_progress':
+          badgeLabel = s.t('진행 중', 'In progress');
+          badgeColor = isDark ? AppColors.cyan : AppColors.cyanLightText;
+        case 'queued':
+          badgeLabel = s.t('대기', 'Queued');
+          badgeColor = isDark ? AppColors.violet : AppColors.violetLightText;
+        default:
+          badgeLabel = null;
+          badgeColor = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+      }
+    } else if (isBotRelayGroup) {
+      badgeLabel = s.t('봇 단톡', 'Bot Group');
+      badgeColor = isDark ? AppColors.violet : AppColors.violetLightText;
+    } else {
+      badgeLabel = null;
+      badgeColor = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+    }
     final List<Color> avatarGrad = isOfflinePeer
         ? (isDark
               ? const [Color(0xFF475569), Color(0xFF334155)]
@@ -2862,7 +2839,9 @@ class _ChatsTabState extends State<ChatsTab> {
                                   ),
                                 ),
                               ],
-                              if (!isDirect && memberCount > 0) ...[
+                              if (!isDirect &&
+                                  memberCount > 0 &&
+                                  !(isTaskTopic && memberCount <= 1)) ...[
                                 const SizedBox(width: 6),
                                 Text(
                                   '$memberCount',
@@ -2902,30 +2881,15 @@ class _ChatsTabState extends State<ChatsTab> {
                                         ),
                                       ),
                                     ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        if (isTaskTopic) ...[
-                                          Icon(
-                                            Icons.assignment_outlined,
-                                            size: 10.5,
-                                            color: badgeColor,
-                                          ),
-                                          const SizedBox(width: 3),
-                                        ],
-                                        Flexible(
-                                          child: Text(
-                                            badgeLabel,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              fontSize: 9.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: badgeColor,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
+                                    child: Text(
+                                      badgeLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: badgeColor,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -3050,24 +3014,6 @@ class _ChatsTabState extends State<ChatsTab> {
                   ],
                 ),
               ),
-              if (isCompletedTask)
-                Padding(
-                  padding: const EdgeInsets.only(left: 2),
-                  child: IconButton(
-                    key: ValueKey('hide-task-room-$roomId'),
-                    tooltip: s.t('목록에서 숨기기', 'Hide from list'),
-                    iconSize: 17,
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 34,
-                      minHeight: 34,
-                    ),
-                    color: cs.onSurface.withValues(alpha: mutedAlpha),
-                    onPressed: () => unawaited(_toggleHiddenTaskRoom(roomId)),
-                    icon: const Icon(Icons.visibility_off_outlined),
-                  ),
-                ),
             ],
           ),
         ),
@@ -3155,6 +3101,252 @@ class _ChatsTabState extends State<ChatsTab> {
         ),
       ),
       child: rowWidget,
+    );
+  }
+}
+
+/// Consolidated management sheet for completed task rooms.
+///
+/// Progressive disclosure keeps `완료 자동숨김`, bulk hiding and the hidden-room
+/// list out of the permanent Chats chrome. The sheet listens to the controller
+/// so toggling / hiding / restoring updates it live without closing it.
+class _CompletedTaskRoomsSheet extends StatefulWidget {
+  const _CompletedTaskRoomsSheet({
+    required this.controller,
+    required this.onHideAll,
+    required this.onRestoreAll,
+    required this.onToggleHidden,
+    required this.labelForRoom,
+    required this.onListRefresh,
+  });
+
+  final HubController controller;
+  final Future<void> Function() onHideAll;
+  final Future<void> Function() onRestoreAll;
+  final Future<void> Function(String roomId) onToggleHidden;
+  final String Function(String roomId) labelForRoom;
+  final VoidCallback onListRefresh;
+
+  @override
+  State<_CompletedTaskRoomsSheet> createState() =>
+      _CompletedTaskRoomsSheetState();
+}
+
+class _CompletedTaskRoomsSheetState extends State<_CompletedTaskRoomsSheet> {
+  bool _hiddenExpanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppStrings.of(context, widget.controller);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cs = Theme.of(context).colorScheme;
+    final accent = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final emeraldFg = isDark
+        ? AppColors.emerald
+        : AppColors.emeraldLightText;
+
+    return AnimatedBuilder(
+      animation: widget.controller,
+      builder: (context, _) {
+        final controller = widget.controller;
+        final completedRoomIds = <String>{
+          for (final id in controller.allRoomIds)
+            if (controller.isCompletedTaskRoom(id)) id,
+          for (final id in controller.hiddenTaskRoomIds)
+            if (controller.isCompletedTaskRoom(id)) id,
+        };
+        final hiddenRooms =
+            completedRoomIds.where(controller.isTaskRoomHidden).toList()..sort();
+        final visibleCount = completedRoomIds.length - hiddenRooms.length;
+        final auto = controller.autoHideCompletedTaskRooms;
+
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+          child: Column(
+            key: const ValueKey('chats-completed-task-controls'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              KubaiSheetHeader(
+                title: s.t('완료된 업무방 정리', 'Completed task rooms'),
+                icon: KubaiIconName.check,
+                accentColor: accent,
+                closeTooltip: s.t('닫기', 'Close'),
+                onClose: () => Navigator.of(context).pop(),
+              ),
+              const SizedBox(height: 8),
+              KubaiMenuCard(
+                children: [
+                  KubaiMenuRow(
+                    key: const ValueKey('chats-auto-hide-completed-btn'),
+                    icon: KubaiIconName.eye,
+                    accentColor: accent,
+                    selected: auto,
+                    semanticLabel: s.t('완료 자동숨김', 'Auto-hide done rooms'),
+                    label: s.t('완료 자동숨김', 'Auto-hide done rooms'),
+                    subtitle: s.t(
+                      '사용자가 완료 확인한 방만 자동으로 숨깁니다',
+                      'Only auto-hide rooms you confirmed done',
+                    ),
+                    trailing: Switch(
+                      value: auto,
+                      onChanged: (value) => unawaited(
+                        controller
+                            .setAutoHideCompletedTaskRooms(value)
+                            .then((_) => widget.onListRefresh()),
+                      ),
+                    ),
+                    onTap: () => unawaited(
+                      controller
+                          .setAutoHideCompletedTaskRooms(!auto)
+                          .then((_) => widget.onListRefresh()),
+                    ),
+                  ),
+                  KubaiMenuRow(
+                    key: const ValueKey('chats-bulk-hide-completed-btn'),
+                    icon: KubaiIconName.trash,
+                    accentColor: accent,
+                    semanticLabel: s.t(
+                      '완료 숨기기 ($visibleCount)',
+                      'Hide completed ($visibleCount)',
+                    ),
+                    label: s.t(
+                      '완료 숨기기 ($visibleCount)',
+                      'Hide completed ($visibleCount)',
+                    ),
+                    subtitle: s.t(
+                      '완료된 업무방을 목록에서 숨깁니다',
+                      'Hide completed task rooms from the list',
+                    ),
+                    onTap: visibleCount > 0
+                        ? () => unawaited(widget.onHideAll())
+                        : null,
+                  ),
+                  if (hiddenRooms.isNotEmpty)
+                    KubaiMenuRow(
+                      key: const ValueKey('chats-hidden-completed-toggle'),
+                      icon: KubaiIconName.list,
+                      accentColor: accent,
+                      semanticLabel: s.t(
+                        '숨긴 완료방 (${hiddenRooms.length})',
+                        'Hidden completed (${hiddenRooms.length})',
+                      ),
+                      label: s.t(
+                        '숨긴 완료방 (${hiddenRooms.length})',
+                        'Hidden completed (${hiddenRooms.length})',
+                      ),
+                      trailing: Icon(
+                        _hiddenExpanded
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
+                        size: 20,
+                        color: cs.onSurface.withValues(alpha: 0.7),
+                      ),
+                      onTap: () =>
+                          setState(() => _hiddenExpanded = !_hiddenExpanded),
+                    ),
+                ],
+              ),
+              if (hiddenRooms.isNotEmpty && _hiddenExpanded)
+                Container(
+                  key: const ValueKey('chats-hidden-completed-panel'),
+                  margin: const EdgeInsets.only(top: 8),
+                  padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.04)
+                        : const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isDark
+                          ? AppColors.darkBorder
+                          : AppColors.lightBorder,
+                    ),
+                  ),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 220),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              key: const ValueKey(
+                                'chats-restore-all-completed-btn',
+                              ),
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(44, 44),
+                                visualDensity: VisualDensity.compact,
+                                tapTargetSize: MaterialTapTargetSize.padded,
+                                foregroundColor: accent,
+                                textStyle: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              onPressed: () =>
+                                  unawaited(widget.onRestoreAll()),
+                              icon: const Icon(
+                                Icons.visibility_outlined,
+                                size: 16,
+                              ),
+                              label: Text(s.t('모두 다시 보이기', 'Show all again')),
+                            ),
+                          ),
+                          for (final roomId in hiddenRooms)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.assignment_outlined,
+                                    size: 15,
+                                    color: emeraldFg,
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Expanded(
+                                    child: Text(
+                                      widget.labelForRoom(roomId),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                  TextButton(
+                                    key: ValueKey(
+                                      'restore-task-room-$roomId',
+                                    ),
+                                    style: TextButton.styleFrom(
+                                      minimumSize: const Size(44, 40),
+                                      visualDensity: VisualDensity.compact,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.padded,
+                                      textStyle: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    onPressed: () => unawaited(
+                                      widget.onToggleHidden(roomId),
+                                    ),
+                                    child: Text(s.t('복원', 'Restore')),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

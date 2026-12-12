@@ -552,6 +552,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   bool _isSelectionMode = false;
   final Set<int> _selectedMsgIds = {};
 
+  // Task-room 1-tap `완료 확인` confirmation in flight.
+  bool _taskConfirmBusy = false;
+
   // Round-5 UX state: per-room goal / pinned note banner.
   String _roomGoal = '';
   String _loadedRoomGoalStorageKey = '';
@@ -6699,6 +6702,43 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       );
   }
 
+  /// Marks the current task room's task as `done` (`완료`) in one tap.
+  Future<void> _confirmTaskDone(TaskItem task, AppStrings s) async {
+    if (_taskConfirmBusy) return;
+    setState(() => _taskConfirmBusy = true);
+    try {
+      await widget.controller.updateTaskStatus(task.id, 'done');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            content: Text(
+              s.t(
+                '#${task.id} 업무를 완료로 확인했습니다.',
+                'Confirmed #${task.id} as done.',
+              ),
+            ),
+          ),
+        );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 3),
+            content: Text(
+              s.t('완료 확인에 실패했습니다.', 'Failed to confirm done.'),
+            ),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _taskConfirmBusy = false);
+    }
+  }
+
   PreferredSizeWidget _buildSelectionAppBar({
     required AppStrings s,
     required bool isDark,
@@ -6972,6 +7012,28 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final isAll = widget.roomId == 'all';
     final isGroup = widget.roomId.startsWith('grp:');
     final isTaskTopic = widget.roomId.startsWith('task:');
+    final taskTopic = isTaskTopic
+        ? widget.controller.taskForRoom(widget.roomId)
+        : null;
+    final taskStatus = taskTopic?.status.trim().toLowerCase() ?? '';
+    final isTaskDone = taskStatus == 'done' || taskStatus == 'completed';
+    final taskStatusLabel = switch (taskStatus) {
+      'review' => s.t('확인 대기', 'Review'),
+      'in_progress' => s.t('진행 중', 'In progress'),
+      'queued' => s.t('대기', 'Queued'),
+      'done' || 'completed' => s.t('완료', 'Done'),
+      'blocked' => s.t('보류', 'Blocked'),
+      _ => '',
+    };
+    final rawRoomTitle = widget.controller.roomTitle(widget.roomId);
+    // The assignment glyph in the AppBar already marks task topic rooms, so the
+    // duplicated `📋` prefix is stripped from the title.
+    final strippedRoomTitle = isTaskTopic
+        ? rawRoomTitle.replaceFirst(RegExp(r'^📋\s*'), '').trim()
+        : rawRoomTitle;
+    final appBarTitle = strippedRoomTitle.isEmpty
+        ? rawRoomTitle
+        : strippedRoomTitle;
     final isHubBot = widget.roomId == 'direct:hubbot';
     final hubbot = isHubBot ? widget.controller.hubbot : null;
     final isMulti = isGroup || isTaskTopic || isAll;
@@ -7016,7 +7078,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           : busyMembers > 0
           ? ' · ${s.t('온라인 $onlineMembers명 · 활동중 $busyMembers명', '$onlineMembers online · $busyMembers active')}'
           : ' · ${s.t('담당 봇 ${members.length}명 (온라인 $onlineMembers)', '${members.length} assigned ($onlineMembers online)')}';
-      subtitleText = '$topicTag$statusPart';
+      final statusSuffix = taskStatusLabel.isEmpty
+          ? ''
+          : ' · $taskStatusLabel';
+      subtitleText = '$topicTag$statusSuffix$statusPart';
       subtitleColor = busyMembers > 0
           ? (isDark ? AppColors.cyan : const Color(0xFF075985))
           : (isDark ? AppColors.amber : const Color(0xFFB45309));
@@ -7278,7 +7343,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       ],
                       Flexible(
                         child: Text(
-                          widget.controller.roomTitle(widget.roomId),
+                          appBarTitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -7355,6 +7420,60 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           ],
         ),
         actions: [
+          if (taskTopic != null && !isTaskDone)
+            Padding(
+              padding: const EdgeInsets.only(right: 2),
+              child: Semantics(
+                button: true,
+                label: s.t(
+                  '#${taskTopic.id} 업무 완료 확인',
+                  'Confirm task #${taskTopic.id} done',
+                ),
+                child: Tooltip(
+                  message: s.t('완료 확인', 'Confirm done'),
+                  child: TextButton(
+                    key: const ValueKey('chat-room-confirm-done-btn'),
+                    onPressed: _taskConfirmBusy
+                        ? null
+                        : () => unawaited(_confirmTaskDone(taskTopic, s)),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(44, 40),
+                      visualDensity: VisualDensity.compact,
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      foregroundColor: isDark
+                          ? AppColors.teal
+                          : AppColors.chatUnreadLight,
+                      textStyle: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    child: _taskConfirmBusy
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        // Narrow phones keep the 1-tap confirm icon-only (with
+                        // tooltip + semantics) so the AppBar never overflows.
+                        : isNarrow
+                        ? const Icon(Icons.check_circle_outline_rounded, size: 20)
+                        : Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.check_circle_outline_rounded,
+                                size: 16,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(s.t('완료 확인', 'Confirm done')),
+                            ],
+                          ),
+                  ),
+                ),
+              ),
+            ),
           if (isHubBot)
             IconButton(
               key: const ValueKey('chat-hubbot-ops-btn'),
