@@ -20,10 +20,17 @@ if str(REPO_ROOT) not in sys.path:
 
 from tests import test_hubbot_broker as hub_broker  # noqa: E402
 
-SPOKEN_KO_DIRECTIVE = (
-    "음성 통화 중입니다: 마크다운·표·코드블록·특수기호 없이 1~3문장의 자연스러운 한국어 구어체로 "
-    "짧고 즉시 답하세요. 오래 걸리는 작업은 적합한 봇이나 미션에 바로 위임한 뒤 구두로 간결히 안내하세요."
+# Upgraded (natural voice-call) prompt: spoken-Korean answer first, and an explicit
+# ban on structured chat affordances that a voice call cannot render.
+SPOKEN_KO_DIRECTIVE = "지금은 음성 통화 중입니다. 핵심 답을 먼저 1~3문장의 자연스러운 한국어 구어체로 말하세요."
+SPOKEN_KO_STYLE = "1~3문장의 자연스러운 한국어 구어체"
+SPOKEN_KO_STRUCTURE_BAN = (
+    "음성 통화 중에는 ```hubbot-card 코드블록, '[선택지]' 메뉴, 마크다운 표, 굵게(**), 제목(#), "
+    "코드펜스(```)를 절대 쓰지 마세요. 장식용 이모지도 쓰지 마세요."
 )
+SPOKEN_KO_DELEGATION = "오래 걸리는 작업은 적합한 봇이나 미션에 바로 위임한 뒤 구두로 간결히 안내하세요."
+# Non-voice turns keep the structured-card guidance instead.
+CARD_GUIDANCE_MARKER = "```hubbot-card 코드블록에 title·subtitle·items·callout·actions JSON으로 담아 보내고"
 
 # Force turn mode deterministically even if the developer shell exports LiveKit env.
 VOICE_ENV_OVERRIDES = {
@@ -141,8 +148,20 @@ class HubBotVoiceCallTests(hub_broker.HubBotBrokerTestCase):
         plain_system = mock.requests[1]["body"]["messages"][0]["content"]
         self.assertEqual(mock.requests[0]["body"]["messages"][0]["role"], "system")
         self.assertEqual(mock.requests[1]["body"]["messages"][0]["role"], "system")
+        # Voice-call turns carry the upgraded spoken prompt: natural spoken Korean,
+        # no ``hubbot-card`` / ``[선택지]`` / Markdown / emoji during a call.
         self.assertIn(SPOKEN_KO_DIRECTIVE, voice_system)
+        self.assertIn(SPOKEN_KO_STYLE, voice_system)
+        self.assertIn(SPOKEN_KO_STRUCTURE_BAN, voice_system)
+        self.assertIn("이모지", voice_system)
+        self.assertIn(SPOKEN_KO_DELEGATION, voice_system)
+        self.assertNotIn(CARD_GUIDANCE_MARKER, voice_system)
+
+        # Plain turns get the opposite: no spoken-call directive, structured cards kept.
         self.assertNotIn(SPOKEN_KO_DIRECTIVE, plain_system)
+        self.assertNotIn(SPOKEN_KO_STRUCTURE_BAN, plain_system)
+        self.assertNotIn(SPOKEN_KO_DELEGATION, plain_system)
+        self.assertIn(CARD_GUIDANCE_MARKER, plain_system)
         self.assertIn("허브봇", plain_system)
 
         # The voice marker is internal only: it never adds a key to the snapshot contract.

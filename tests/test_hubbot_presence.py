@@ -145,21 +145,34 @@ class ChatTurnPresenceTests(HubBotPresenceTestCase):
 
     def test_nested_work_stays_working_until_last_finishes(self) -> None:
         human = self.create_peer("Owner", "human")
-        mock = self.start_slow_llm([0.25, 0.9])
+        # The first turn is still in flight when the second arrives, so single-flight
+        # superseding (not a completed reply) is what ends it.
+        mock = self.start_slow_llm([1.0, 0.5])
         self.configure_autonomous(mock)
 
         first = self.send_to_hubbot(human, "첫 번째 요청")
         self.wait_activity("working")
         _wait_for(lambda: mock.requests >= 1, timeout=10.0, description="first LLM request")
+
+        # A newer turn in the same room supersedes (aborts) the first one.
         second = self.send_to_hubbot(human, "두 번째 요청")
         _wait_for(lambda: mock.requests >= 2, timeout=10.0, description="second LLM request")
 
-        # Ref-counting: the first turn finishing must not clear the second turn.
-        self.wait_hub_reply(first, timeout=15.0)
+        # Ref-counting: the superseded first turn must not clear the second turn.
         self.assertEqual(self.hubbot()["activity"], "working")
 
+        # The second turn gets its reply, then presence settles back to idle.
         self.wait_hub_reply(second, timeout=15.0)
-        self.wait_activity("idle")
+        idle = self.wait_activity("idle")
+        self.assertEqual(idle["activity_detail"], "AI 자율 운영 대기 중")
+
+        # The superseded turn exits silently: it must never post a stale reply.
+        stale = [
+            message
+            for message in self.messages()
+            if message.get("from_id") == "hubbot" and message.get("reply_to_id") == first
+        ]
+        self.assertEqual(stale, [])
 
 
 class StalePresenceTests(HubBotPresenceTestCase):
