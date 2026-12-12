@@ -18,6 +18,20 @@ import {
   redactSecrets,
 } from "./hubbot_auth";
 
+import {
+  buildDecisionEvent,
+  buildHubBotDecisionContext,
+  computeHubBotDecisionVerdict,
+  estimateDecisionTokensSaved,
+  evaluateTier0LocalSkip,
+  filterHubBotContextByDecision,
+  newDecisionRequestId,
+  resolveEffectiveDecisionMode,
+  runHubBotDecision,
+  type HubBotDecisionEventInput,
+  type HubBotDecisionResult,
+} from "./hubbot_decision";
+
 export const HUBBOT_ID = "hubbot";
 export const HUBBOT_ROOM_ID = "direct:hubbot";
 export const HUBBOT_NAME = "허브봇";
@@ -744,6 +758,18 @@ export interface HubBotTurnInput {
   voiceCall?: boolean;
   /** Optional granular progress callback for live "working" presence labels. */
   onProgress?: (detail: string) => void;
+  /**
+   * Optional 2-tier decision runtime (telemetry sink). Injected by the broker so
+   * the engine stays storage-agnostic and privacy-safe telemetry is opt-in.
+   */
+  decision?: HubBotDecisionRuntime | null;
+  /** Compressed decision-tier facts injected into the main-LLM system prompt. */
+  decisionContext?: string;
+}
+
+/** Telemetry sink for decision events (never receives raw user text). */
+export interface HubBotDecisionRuntime {
+  recordEvent(event: HubBotDecisionEventInput): void;
 }
 
 const HUBBOT_TOOL_PROGRESS_LABELS: Record<string, string> = {
@@ -1505,7 +1531,7 @@ export class HubBotEngine {
     };
   }
 
-  private systemPrompt(config: HubBotConfig, voiceCall = false): string {
+  private systemPrompt(config: HubBotConfig, voiceCall = false, decisionContext = ""): string {
     let skillSection = "";
     try {
       skillSection = this.host.getActiveSkillPromptSection?.() ?? "";
@@ -1534,6 +1560,9 @@ export class HubBotEngine {
       ...(skillSection ? ["", skillSection] : []),
       "",
       `현재 상태: ${this.fleetSummaryLine()}`,
+      ...(decisionContext
+        ? ["", "[디시전 모델 컨텍스트 — 아래 사실만 근거로 사용]", decisionContext]
+        : []),
       ...(config.system_prompt_extra ? ["", `추가 지시사항: ${config.system_prompt_extra}`] : []),
     ].filter((line, index, all) => line !== "" || (index > 0 && all[index - 1] !== "")).join("\n");
   }
@@ -1552,7 +1581,7 @@ export class HubBotEngine {
 
   private async runAutonomous(input: HubBotTurnInput): Promise<HubBotTurnResult> {
     const messages: HubBotLLMMessage[] = [
-      { role: "system", content: this.systemPrompt(input.config, input.voiceCall === true) },
+      { role: "system", content: this.systemPrompt(input.config, input.voiceCall === true, input.decisionContext ?? "") },
       ...this.historyMessages(16),
       { role: "user", content: input.text },
     ];
@@ -1627,24 +1656,173 @@ export class HubBotEngine {
     return output.text;
   }
 
+  // -- 2-tier decision model (Tier-0 local skip + Tier-1 classifier) ---------
+
+  /** Deterministic DB facts for the decision tier, marker-delimited for filtering. */
+  private decisionContextSections(): Record<string, string> {
+    const peers = this.externalPeers();
+    const tasks = this.host.listTasks().slice(0, 20);
+    return {
+      fleet: this.fleetSummaryLine(),
+      peers: peers.length
+        ? peers
+          .map((peer) => `${peerLabel(peer)} (${peer.id}) · ${peer.status} · 업무 ${peer.active_tasks ?? 0}개 · 미응답 ${peer.unanswered_count ?? 0}`)
+          .join("\n")
+        : "연결된 외부 봇 없음",
+      tasks: tasks.length
+        ? tasks
+          .map((task) => `#${task.id} ${clip(task.title, 60)} [${task.status}] → ${(task.assignees ?? []).join(", ") || "미지정"}`)
+          .join("\n")
+        : "진행 중인 작업 없음",
+      approvals: this.decisionApprovalsFact(),
+    };
+  }
+
+  private decisionApprovalsFact(): string {
+    const pending = this.host.listPendingApprovals(50).filter((item) => item.status === "pending");
+    const unanswered = this.externalPeers().reduce((sum, peer) => sum + (peer.unanswered_count ?? 0), 0);
+    return pending.length
+      ? `대기 승인 ${pending.length}건: ${pending.slice(0, 5).map((item) => `#${item.id} ${clip(item.title, 40)}`).join(", ")} · 미응답 ${unanswered}건`
+      : `대기 승인 0건 · 미응답 ${unanswered}건`;
+  }
+
+  /**
+   * Decision tier entry point. Returns a zero-token fast-path turn, a compressed
+   * context for the main LLM, or `null` (unknown/off/abstain → normal flow).
+   * Every failure is swallowed on purpose: the decision model is an accelerator,
+   * never a dependency, so it can never surface a user-facing error.
+   */
+  private async runDecisionTier(input: HubBotTurnInput): Promise<{
+    fastPathTurn?: HubBotTurnResult;
+    compressedContext?: string;
+  } | null> {
+    const runtime = input.decision ?? null;
+    const mode = resolveEffectiveDecisionMode(input.config);
+    if (mode === "off") return null;
+    // Voice calls keep their spoken-Korean contract completely untouched.
+    if (input.voiceCall === true) return null;
+    const requestId = newDecisionRequestId();
+    try {
+      const tier0 = evaluateTier0LocalSkip(input.text, { peers: this.host.listPeers() });
+      if (tier0.skip) {
+        runtime?.recordEvent(buildDecisionEvent({
+          request_id: requestId,
+          mode,
+          provider: "none",
+          model: "",
+          api_style: "tier0",
+          intent: "unsure",
+          verdict: "local_skip",
+          local_prob: 0.01,
+          confidence: 1,
+          latency_ms: 0,
+          estimated_tokens_saved: 0,
+          user_text: input.text,
+          error_code: "",
+        }));
+        return null;
+      }
+      const fullContext = buildHubBotDecisionContext(this.decisionContextSections());
+      const result = await runHubBotDecision({
+        userText: input.text,
+        config: input.config,
+        requestId,
+      });
+      const guards = tier0.hardGuards;
+      const verdict = computeHubBotDecisionVerdict(result, input.config.decision_confidence_threshold, guards);
+      const filteredContext = verdict === "compressed_llm"
+        ? filterHubBotContextByDecision(fullContext, result.intent, guards)
+        : "";
+      const savedTokens = estimateDecisionTokensSaved(
+        fullContext.length,
+        verdict === "fast_path" ? 0 : filteredContext.length,
+      );
+      const baseEvent = {
+        request_id: requestId,
+        provider: result.provider,
+        model: result.model,
+        api_style: result.api_style,
+        intent: result.intent,
+        local_prob: result.local_prob,
+        confidence: result.confidence,
+        latency_ms: result.latency_ms,
+        user_text: input.text,
+        error_code: result.error_code,
+      };
+      if (mode === "shadow") {
+        // Measure everything, change nothing: the reply path below is identical.
+        runtime?.recordEvent(buildDecisionEvent({
+          ...baseEvent,
+          mode: "shadow",
+          verdict: verdict === "insufficient_evidence" ? "abstain" : verdict,
+          estimated_tokens_saved: savedTokens,
+        }));
+        return null;
+      }
+      if (verdict === "fast_path") {
+        runtime?.recordEvent(buildDecisionEvent({
+          ...baseEvent,
+          mode,
+          verdict: "fast_path",
+          estimated_tokens_saved: savedTokens,
+        }));
+        return { fastPathTurn: await this.decisionFastPathTurn(input, result) };
+      }
+      if (verdict === "compressed_llm") {
+        runtime?.recordEvent(buildDecisionEvent({
+          ...baseEvent,
+          mode,
+          verdict: "compressed_llm",
+          estimated_tokens_saved: savedTokens,
+        }));
+        return { compressedContext: filteredContext };
+      }
+      runtime?.recordEvent(buildDecisionEvent({
+        ...baseEvent,
+        mode,
+        verdict: result.ok ? "abstain" : "fallback_error",
+        estimated_tokens_saved: 0,
+      }));
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Zero-main-LLM fast path: deterministic facts only. */
+  private async decisionFastPathTurn(input: HubBotTurnInput, result: HubBotDecisionResult): Promise<HubBotTurnResult> {
+    if (result.intent === "find_status" || result.intent === "bot_status") {
+      return { text: this.formatFleetStatus() };
+    }
+    // triage_clean / recover_bots stay deterministic and zero-token while the
+    // normal confirmation staging for any mutation is preserved.
+    return this.runStage1(input.sender_id, input.text, input.config);
+  }
+
   async handleMessage(input: HubBotTurnInput): Promise<HubBotTurnResult> {
     const pendingResult = await this.handlePending(input.sender_id, input.text, input.config);
     if (pendingResult) return pendingResult;
-    if (input.mode === "autonomous") {
+    const decisionTurn = await this.runDecisionTier(input);
+    if (decisionTurn?.fastPathTurn) return decisionTurn.fastPathTurn;
+    const turnInput: HubBotTurnInput = decisionTurn?.compressedContext
+      ? { ...input, decisionContext: decisionTurn.compressedContext }
+      : input;
+    if (turnInput.mode === "autonomous") {
       try {
-        return await this.runAutonomous(input);
+        return await this.runAutonomous(turnInput);
       } catch (error) {
         const redacted = redactSecrets(error instanceof Error ? error.message : String(error), [
-          input.config.api_key,
-          input.config.oauth_token,
-          input.config.oauth_refresh_token,
+          turnInput.config.api_key,
+          turnInput.config.oauth_token,
+          turnInput.config.oauth_refresh_token,
+          turnInput.config.decision_api_key,
         ]);
-        const fallback = await this.runStage1(input.sender_id, input.text, input.config);
+        const fallback = await this.runStage1(turnInput.sender_id, turnInput.text, turnInput.config);
         const notice = `⚠️ AI 두뇌 연결에 실패해 1단계 기본 모드로 응답합니다. (${clip(redacted, 140)})`;
         return { text: `${notice}\n\n${fallback.text}`, fallback: true };
       }
     }
-    const stage1 = await this.runStage1(input.sender_id, input.text, input.config);
+    const stage1 = await this.runStage1(turnInput.sender_id, turnInput.text, turnInput.config);
     return { text: stage1.text };
   }
 }
