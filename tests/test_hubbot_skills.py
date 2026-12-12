@@ -1,22 +1,84 @@
-"""End-to-end tests for the built-in HubBot 5-skill operating pack.
+"""End-to-end tests for the built-in HubBot 8-skill operating pack.
 
-Covers the skill registry/toggles, NeverStuck diagnosis, MISTOLOGY supersede +
-compact preflight, Dreaming consolidation, RRSI evolution guards, non-/api
-route parity and Stage-1 deterministic chat commands. Everything runs against
-a real local broker subprocess with no external network access.
+Covers the skill registry/toggles (5 engineering/memory + 3 COO skills),
+NeverStuck diagnosis, MISTOLOGY supersede + compact preflight, Dreaming
+consolidation, RRSI evolution guards, non-/api route parity and Stage-1
+deterministic chat commands. Everything runs against a real local broker
+subprocess with no external network access.
 """
 
 from __future__ import annotations
 
+import json
+import unittest
 from typing import Any
 
-from tests.test_hubbot_ops import HubBotOpsTestCase
+from tests.test_hubbot_ops import (
+    REPO_ROOT,
+    HubBotOpsTestCase,
+    MockLLMServer,
+    _openai_text,
+    _run_bun_script,
+    _wait_for,
+)
 
-DEFAULT_SKILLS = {"pstack", "neverstuck", "mistology", "dreaming", "rrsi"}
+DEFAULT_SKILLS = {
+    "pstack",
+    "neverstuck",
+    "mistology",
+    "dreaming",
+    "rrsi",
+    "room_intel",
+    "fleet_guard",
+    "deadline_loop",
+}
+
+COO_SKILLS = {"room_intel", "fleet_guard", "deadline_loop"}
+
+# One distinctive marker per built-in skill: the marker must appear inside the
+# generated prompt section, otherwise the skill was silently truncated away.
+SKILL_PROMPT_MARKERS = {
+    "pstack": "pstack: 근본원인 먼저",
+    "neverstuck": "neverstuck: 2회 이상 실패/정체",
+    "mistology": "mistology: 검증된 교훈만",
+    "dreaming": "dreaming: 유휴 시 중복 기억 병합",
+    "rrsi": "rrsi: 자기개선 제안은 라운드당 최대 2개",
+    "room_intel": "list_rooms·read_room_messages·search_messages",
+    "fleet_guard": "fleet_health_audit",
+    "deadline_loop": "create_routine",
+}
+
+SKILL_SECTION_HEADER = "[활성 운영 스킬]"
+
+PROMPT_SECTION_SCRIPT = """
+import {{ Database }} from "bun:sqlite";
+import {{
+  HUBBOT_BUILTIN_SKILLS,
+  HubBotSkillsManager,
+  PROMPT_SECTION_MAX_CHARS,
+}} from {skills_path};
+
+const store = {{
+  getSetting: (_key: string) => null as string | null,
+  setSetting: (_key: string, _value: string) => {{}},
+}};
+const db = new Database(":memory:");
+const manager = new HubBotSkillsManager(db, store);
+const section = manager.buildActiveSkillPromptSection();
+console.log(JSON.stringify({{
+  ids: HUBBOT_BUILTIN_SKILLS.map((skill) => skill.id),
+  prompts: HUBBOT_BUILTIN_SKILLS.map((skill) => skill.prompt),
+  categories: HUBBOT_BUILTIN_SKILLS.map((skill) => skill.category),
+  max: PROMPT_SECTION_MAX_CHARS,
+  enabled: manager.getEnabledSkillIds(),
+  length: section.length,
+  section,
+}}));
+"""
 
 
 class SkillsRegistryTests(HubBotOpsTestCase):
-    def test_default_five_skills_enabled_and_toggle_persists(self) -> None:
+    def test_default_eight_skills_enabled_and_toggle_persists(self) -> None:
         status, payload = self.request("GET", "/api/hubbot/skills")
         self.assertEqual(status, 200, payload)
         self.assertEqual({skill["id"] for skill in payload["skills"]}, DEFAULT_SKILLS)
@@ -24,6 +86,23 @@ class SkillsRegistryTests(HubBotOpsTestCase):
         self.assertEqual(set(payload["enabled_skills"]), DEFAULT_SKILLS)
         self.assertTrue(all(skill.get("license") for skill in payload["skills"]))
         self.assertTrue(all(skill.get("source_url") for skill in payload["skills"]))
+
+        # The three COO skills ship enabled by default with ordinary metadata.
+        by_id = {skill["id"]: skill for skill in payload["skills"]}
+        expected_categories = {
+            "room_intel": "coordination",
+            "fleet_guard": "operations",
+            "deadline_loop": "governance",
+        }
+        for skill_id, category in expected_categories.items():
+            with self.subTest(skill_id=skill_id):
+                skill = by_id[skill_id]
+                self.assertEqual(skill["category"], category)
+                self.assertEqual(skill["license"], "Apache-2.0")
+                self.assertEqual(skill["source_url"], "https://github.com/insightflo/peers-bridge")
+                self.assertTrue(skill["summary"])
+                self.assertTrue(skill["prompt"])
+                self.assertTrue(skill["enabled"])
 
         # Cold snapshot keeps its legacy field contract until the pack has state.
         cold = self.snapshot()["hubbot"]
@@ -55,6 +134,22 @@ class SkillsRegistryTests(HubBotOpsTestCase):
 
         status, payload = self.request("PUT", "/api/hubbot/skills", {"enabled_skills": "pstack"})
         self.assertEqual(status, 400, payload)
+
+    def test_coo_skills_toggle_independently(self) -> None:
+        # The COO pack alone must be a valid, fully toggleable skill set.
+        status, payload = self.request("PUT", "/api/hubbot/skills", {"enabled_skills": sorted(COO_SKILLS)})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(set(payload["enabled_skills"]), COO_SKILLS)
+        enabled = {skill["id"]: skill["enabled"] for skill in payload["skills"]}
+        self.assertFalse(enabled["pstack"])
+        for skill_id in COO_SKILLS:
+            with self.subTest(skill_id=skill_id):
+                self.assertTrue(enabled[skill_id])
+
+        status, payload = self.request("GET", "/api/hubbot/skills")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(set(payload["enabled_skills"]), COO_SKILLS)
+        self.assertIn("enabled_skills", self.snapshot()["hubbot"])
 
     def test_non_api_parity_json_401_and_200(self) -> None:
         for method, path in (
@@ -385,3 +480,79 @@ class Stage1SkillCommandTests(HubBotOpsTestCase):
         human = self.create_peer("Owner", "human")
         reply = self.ask_hubbot(human, "봇 현황 보여줘")
         self.assertTrue(reply["text"])
+
+
+class PromptSectionBudgetTests(unittest.TestCase):
+    """All 8 built-in skills must render inside `PROMPT_SECTION_MAX_CHARS`.
+
+    `buildActiveSkillPromptSection()` used to `break` silently once the budget ran
+    out, so adding skills dropped the tail of the pack with no error. This is the
+    regression guard: every default skill's prompt must appear verbatim.
+    """
+
+    def _section(self) -> dict[str, Any]:
+        script = PROMPT_SECTION_SCRIPT.format(
+            skills_path=json.dumps(str(REPO_ROOT / "hubbot_skills.ts")),
+        )
+        return _run_bun_script(script)
+
+    def test_all_eight_default_skills_fit_without_silent_truncation(self) -> None:
+        out = self._section()
+        self.assertEqual(set(out["ids"]), DEFAULT_SKILLS)
+        self.assertEqual(set(out["enabled"]), DEFAULT_SKILLS)
+        self.assertGreaterEqual(out["max"], 2400)
+        self.assertEqual(
+            sorted(out["categories"][-3:]),
+            ["coordination", "governance", "operations"],
+        )
+
+        section = out["section"]
+        self.assertTrue(section.startswith(SKILL_SECTION_HEADER), section)
+        # Verbatim containment == zero silent truncation for every default skill.
+        for skill_id, prompt in zip(out["ids"], out["prompts"]):
+            with self.subTest(skill_id=skill_id):
+                self.assertIn(f"- {prompt}", section)
+        for skill_id, marker in SKILL_PROMPT_MARKERS.items():
+            with self.subTest(marker=skill_id):
+                self.assertIn(marker, section)
+        self.assertEqual(section.count("\n- "), len(DEFAULT_SKILLS), section)
+        self.assertLessEqual(len(section), out["max"], section)
+
+    def test_default_budget_has_headroom_for_future_skills(self) -> None:
+        out = self._section()
+        self.assertLess(len(out["section"]), out["max"] * 0.6, out["length"])
+
+
+class SkillPromptInjectionTests(HubBotOpsTestCase):
+    """The engine must ship the full 8-skill section to the model prompt."""
+
+    def test_engine_system_prompt_carries_all_eight_skills(self) -> None:
+        status, listed = self.request("GET", "/api/hubbot/skills")
+        self.assertEqual(status, 200, listed)
+        prompts = {skill["id"]: skill["prompt"] for skill in listed["skills"]}
+        self.assertEqual(set(prompts), DEFAULT_SKILLS)
+
+        mock = MockLLMServer(responses=[_openai_text("확인했습니다.")])
+        self.mock_servers.append(mock)
+        status, payload = self.put_config(
+            {
+                "provider": "openai",
+                "api_key": "sk-test-hubbot-skill-budget-123456",
+                "base_url": mock.base_url,
+                "model": "gpt-test",
+                "confirm_before_action": False,
+            }
+        )
+        self.assertEqual(status, 200, payload)
+
+        human = self.create_peer("Owner", "human")
+        reply = self.ask_hubbot(human, "지금 어떤 봇부터 챙기면 좋을지 조언해줘", timeout=20.0)
+        self.assertTrue(reply["text"])
+        _wait_for(lambda: mock.requests, timeout=10.0, description="HubBot LLM call")
+        system_prompt = str(mock.requests[0]["messages"][0]["content"])
+        self.assertIn(SKILL_SECTION_HEADER, system_prompt)
+        block = system_prompt[system_prompt.index(SKILL_SECTION_HEADER):].split("\n\n현재 상태:", 1)[0]
+        for skill_id in sorted(DEFAULT_SKILLS):
+            with self.subTest(skill_id=skill_id):
+                self.assertIn(prompts[skill_id], block)
+        self.assertLessEqual(len(block), 2400, block)
