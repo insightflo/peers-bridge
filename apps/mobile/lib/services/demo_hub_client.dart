@@ -176,12 +176,15 @@ class DemoHubApiClient extends HubApiClient {
   late HubBotBriefing _hubBotBriefing;
   final List<HubBotMemory> _hubBotMemories = <HubBotMemory>[];
   final List<HubBotMission> _hubBotMissions = <HubBotMission>[];
+  final List<HubBotRoutine> _hubBotRoutines = <HubBotRoutine>[];
   final List<HubBotSkill> _hubBotSkills = <HubBotSkill>[];
   final List<HubBotEvolution> _hubBotEvolutions = <HubBotEvolution>[];
   HubBotDreamResult? _lastHubBotDream;
   int _nextEvolutionId = 1;
   int _nextMemoryId = 1;
   int _nextMissionId = 1;
+  int _nextRoutineId = 1;
+  int _nextRoutineRunId = 1;
   String? _telephonySecret;
   int _telephonySecretSeq = 0;
   int _telephonyTestSeq = 0;
@@ -2417,6 +2420,162 @@ class DemoHubApiClient extends HubApiClient {
   @override
   Future<HubBotMission> cancelHubBotMission(int id) async {
     return _setMissionStatus(id, 'cancelled');
+  }
+
+  // ---- HubBot routines (in-memory preview parity with the broker store) ----
+
+  @override
+  Future<List<HubBotRoutine>> fetchHubBotRoutines() async =>
+      List<HubBotRoutine>.unmodifiable(_hubBotRoutines);
+
+  @override
+  Future<HubBotRoutine> createHubBotRoutine(
+    Map<String, dynamic> payload,
+  ) async {
+    final spec = HubBotRoutine.fromJson(payload);
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final routine = HubBotRoutine(
+      id: _nextRoutineId++,
+      title: spec.title.trim().isEmpty
+          ? _t('새 루틴', 'New routine')
+          : spec.title.trim(),
+      prompt: spec.prompt,
+      scheduleKind: spec.scheduleKind,
+      intervalMinutes: spec.intervalMinutes,
+      timeOfDay: spec.timeOfDay,
+      daysOfWeek: spec.daysOfWeek,
+      timezone: spec.timezone,
+      notifyPolicy: spec.notifyPolicy,
+      allowBotOutreach: spec.allowBotOutreach,
+      quietHoursStart: spec.quietHoursStart,
+      quietHoursEnd: spec.quietHoursEnd,
+      enabled: true,
+      nextRunAt: _demoNextRunAt(spec, now),
+      lastRunAt: 0,
+      lastStatus: 'idle',
+      lastSummary: '',
+      runCount: 0,
+      consecutiveFailures: 0,
+      createdAt: now,
+      updatedAt: now,
+    );
+    _hubBotRoutines.insert(0, routine);
+    _emitSnapshot();
+    return routine;
+  }
+
+  @override
+  Future<HubBotRoutine> updateHubBotRoutine(
+    int id,
+    Map<String, dynamic> patch,
+  ) async {
+    final index = _hubBotRoutines.indexWhere((r) => r.id == id);
+    if (index < 0) {
+      throw HubApiException(_t('루틴을 찾을 수 없습니다.', 'Routine not found.'));
+    }
+    final current = _hubBotRoutines[index];
+    final spec = HubBotRoutine.fromJson(patch);
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final enabled = patch.containsKey('enabled') ? spec.enabled : current.enabled;
+    final scheduleChanged =
+        patch.containsKey('schedule_kind') ||
+        patch.containsKey('interval_minutes') ||
+        patch.containsKey('time_of_day') ||
+        patch.containsKey('days_of_week');
+    final updated = current.copyWith(
+      title: patch.containsKey('title') ? spec.title : null,
+      prompt: patch.containsKey('prompt') ? spec.prompt : null,
+      scheduleKind: patch.containsKey('schedule_kind')
+          ? spec.scheduleKind
+          : null,
+      intervalMinutes: patch.containsKey('interval_minutes')
+          ? spec.intervalMinutes
+          : null,
+      timeOfDay: patch.containsKey('time_of_day') ? spec.timeOfDay : null,
+      daysOfWeek: patch.containsKey('days_of_week') ? spec.daysOfWeek : null,
+      timezone: patch.containsKey('timezone') ? spec.timezone : null,
+      notifyPolicy: patch.containsKey('notify_policy')
+          ? spec.notifyPolicy
+          : null,
+      allowBotOutreach: patch.containsKey('allow_bot_outreach')
+          ? spec.allowBotOutreach
+          : null,
+      enabled: enabled,
+      updatedAt: now,
+    );
+    final rescheduled = enabled
+        ? (scheduleChanged || (patch.containsKey('enabled') && enabled))
+              ? updated.copyWith(nextRunAt: _demoNextRunAt(updated, now))
+              : updated
+        : updated.copyWith(nextRunAt: 0);
+    _hubBotRoutines[index] = rescheduled;
+    _emitSnapshot();
+    return rescheduled;
+  }
+
+  @override
+  Future<void> deleteHubBotRoutine(int id) async {
+    final before = _hubBotRoutines.length;
+    _hubBotRoutines.removeWhere((r) => r.id == id);
+    if (_hubBotRoutines.length == before) {
+      throw HubApiException(_t('루틴을 찾을 수 없습니다.', 'Routine not found.'));
+    }
+    _emitSnapshot();
+  }
+
+  @override
+  Future<HubBotRoutine> runHubBotRoutineNow(int id) async {
+    final index = _hubBotRoutines.indexWhere((r) => r.id == id);
+    if (index < 0) {
+      throw HubApiException(_t('루틴을 찾을 수 없습니다.', 'Routine not found.'));
+    }
+    final current = _hubBotRoutines[index];
+    final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final summary = _t(
+      '봇 3대 온라인 · 대기 중인 승인 없음.',
+      '3 bots online · no pending approvals.',
+    );
+    final run = HubBotRoutineRun(
+      id: _nextRoutineRunId++,
+      routineId: current.id,
+      trigger: 'manual',
+      status: 'ok',
+      notified: true,
+      actions: const <String>['get_fleet_status', 'list_pending_approvals'],
+      summary: summary,
+      startedAt: now,
+      finishedAt: now + 800,
+    );
+    final updated = current.copyWith(
+      lastRunAt: now,
+      lastStatus: 'ok',
+      lastSummary: summary,
+      runCount: current.runCount + 1,
+      consecutiveFailures: 0,
+      nextRunAt: current.enabled ? _demoNextRunAt(current, now) : 0,
+      updatedAt: now,
+      recentRuns: List<HubBotRoutineRun>.unmodifiable([
+        run,
+        ...current.recentRuns,
+      ].take(20).toList()),
+    );
+    _hubBotRoutines[index] = updated;
+    _emitSnapshot();
+    return updated;
+  }
+
+  /// Next-run estimate for the demo preview (real math lives in the broker).
+  int _demoNextRunAt(HubBotRoutine routine, int nowMs) {
+    if (!routine.enabled) return 0;
+    final minutes = routine.intervalMinutes <= 0
+        ? 120
+        : routine.intervalMinutes;
+    final delta = switch (routine.normalizedScheduleKind) {
+      'daily' => const Duration(days: 1),
+      'weekly' => const Duration(days: 7),
+      _ => Duration(minutes: minutes),
+    };
+    return nowMs + delta.inMilliseconds;
   }
 
   Set<String> _completedTaskRoomIds() => <String>{

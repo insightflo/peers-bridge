@@ -360,6 +360,12 @@ class HubController extends ChangeNotifier {
   List<HubBotMission> _hubBotMissions = const <HubBotMission>[];
   List<HubBotMission> get hubBotMissions => _hubBotMissions;
 
+  List<HubBotRoutine> _hubBotRoutines = const <HubBotRoutine>[];
+
+  /// Scheduled autonomous routines; empty on hubs that predate
+  /// `/hubbot/routines`.
+  List<HubBotRoutine> get hubBotRoutines => _hubBotRoutines;
+
   List<HubBotSkill> _hubBotSkills = const <HubBotSkill>[];
 
   /// Built-in 5-skill operating pack; empty on older hubs.
@@ -2753,6 +2759,95 @@ class HubController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Loads scheduled routines (`GET /hubbot/routines`).
+  ///
+  /// Legacy hubs answer 404/405/501: the list collapses to empty quietly so the
+  /// routines tab renders its empty state instead of an error banner.
+  Future<List<HubBotRoutine>> fetchHubBotRoutines() async {
+    final c = _client;
+    if (c == null) return _hubBotRoutines;
+    final epoch = _connectionEpoch;
+    try {
+      final routines = await c.fetchHubBotRoutines();
+      if (epoch != _connectionEpoch) return routines;
+      _hubBotRoutines = routines;
+      notifyListeners();
+      return routines;
+    } on HubApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 405 || e.statusCode == 501) {
+        if (epoch == _connectionEpoch) {
+          _hubBotRoutines = const <HubBotRoutine>[];
+          notifyListeners();
+        }
+        return _hubBotRoutines;
+      }
+      rethrow;
+    }
+  }
+
+  Future<HubBotRoutine> createHubBotRoutine(
+    Map<String, dynamic> payload,
+  ) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final routine = await c.createHubBotRoutine(payload);
+    _hubBotRoutines = List<HubBotRoutine>.unmodifiable([
+      routine,
+      ..._hubBotRoutines,
+    ]);
+    notifyListeners();
+    return routine;
+  }
+
+  Future<HubBotRoutine> updateHubBotRoutine(
+    int id,
+    Map<String, dynamic> patch,
+  ) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final routine = await c.updateHubBotRoutine(id, patch);
+    _replaceHubBotRoutine(routine);
+    return routine;
+  }
+
+  Future<void> deleteHubBotRoutine(int id) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    await c.deleteHubBotRoutine(id);
+    _hubBotRoutines = List<HubBotRoutine>.unmodifiable(
+      _hubBotRoutines.where((r) => r.id != id),
+    );
+    notifyListeners();
+  }
+
+  /// Runs one routine immediately (`POST /hubbot/routines/:id/run`).
+  ///
+  /// Always sends an explicit `{}` body via the API client. Other failures
+  /// (HTTP/network) rethrow so the sheet can show one inline message.
+  Future<HubBotRoutine> runHubBotRoutineNow(int id) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    final routine = await c.runHubBotRoutineNow(id);
+    _replaceHubBotRoutine(routine);
+    return routine;
+  }
+
+  void _replaceHubBotRoutine(HubBotRoutine routine) {
+    _hubBotRoutines = List<HubBotRoutine>.unmodifiable([
+      for (final r in _hubBotRoutines)
+        if (r.id == routine.id) routine else r,
+    ]);
+    notifyListeners();
+  }
+
   /// Loads the built-in skill pack.
   ///
   /// Older hubs without `/hubbot/skills` return an empty list, so this never
@@ -3600,6 +3695,7 @@ class HubController extends ChangeNotifier {
     _hubBotBriefing = const HubBotBriefing.empty();
     _hubBotMemories = const <HubBotMemory>[];
     _hubBotMissions = const <HubBotMission>[];
+    _hubBotRoutines = const <HubBotRoutine>[];
     _hubBotSkills = const <HubBotSkill>[];
     _hubBotEvolutions = const <HubBotEvolution>[];
     _lastHubBotDream = null;
