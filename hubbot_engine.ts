@@ -14,6 +14,7 @@ import {
   callHubBotLLM,
   type HubBotConfig,
   type HubBotLLMMessage,
+  type HubBotToolCall,
   type HubBotToolSpec,
   redactSecrets,
 } from "./hubbot_auth";
@@ -294,6 +295,106 @@ export function hostAssignmentRejectionMessage(host: HubBotPeerView, peers: HubB
   return lines.join("\n");
 }
 
+export type HubBotBroadcastTarget = "online_bots" | "all_bots" | "room_all";
+
+export const HUBBOT_BROADCAST_TARGETS: readonly HubBotBroadcastTarget[] = Object.freeze([
+  "online_bots",
+  "all_bots",
+  "room_all",
+]);
+
+export interface HubBotBroadcastInput {
+  text: string;
+  target?: HubBotBroadcastTarget;
+  bot_ids?: string[];
+}
+
+export interface HubBotBroadcastResult extends HubBotActionResult {
+  /** Number of recipients the message was actually delivered to. */
+  sent_count: number;
+  /** Recipient peer ids (`["all"]` for a single `room_all` post). */
+  targets: string[];
+}
+
+/** True for server·host runtimes (`openbot-host` etc): never a message recipient. */
+export function isHubBotHostPeer(peer: HubBotPeerView | null | undefined): boolean {
+  return classifyHubBotPeerCategory(peer) === "host";
+}
+
+/** Normalizes a model-supplied broadcast target; anything unknown is online-only. */
+export function normalizeHubBotBroadcastTarget(value: unknown): HubBotBroadcastTarget {
+  const raw = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return (HUBBOT_BROADCAST_TARGETS as readonly string[]).includes(raw)
+    ? raw as HubBotBroadcastTarget
+    : "online_bots";
+}
+
+/** Human-facing label for a broadcast target mode. */
+export function hubBotBroadcastTargetLabel(target: HubBotBroadcastTarget): string {
+  if (target === "all_bots") return "전체 에이전트 봇";
+  if (target === "room_all") return "전체 방(all)";
+  return "온라인 에이전트 봇";
+}
+
+export interface HubBotBroadcastPlan {
+  /** True when the message is posted once into the shared `all` room. */
+  room_all: boolean;
+  target: HubBotBroadcastTarget;
+  /** Deduplicated recipients: hosts, humans and HubBot itself are filtered out. */
+  bot_ids: string[];
+}
+
+/**
+ * Resolve a `broadcast_message` action into concrete recipients.
+ *
+ * Safety invariants (never relaxed):
+ *  - HubBot itself, human peers and server·host runtimes are never recipients.
+ *  - Explicit `bot_ids` are filtered (invalid/host/hubbot/human) and deduped.
+ *  - `room_all` posts ONE message into the shared `all` room.
+ *  - `all_bots` resolves every non-host agent bot, while the default
+ *    `online_bots` only resolves currently online non-host agent bots.
+ */
+export function resolveHubBotBroadcast(
+  action: { bot_ids?: string[] | null; target?: string | null },
+  peers: readonly HubBotPeerView[],
+): HubBotBroadcastPlan {
+  const target = normalizeHubBotBroadcastTarget(action.target);
+  const explicit = (Array.isArray(action.bot_ids) ? action.bot_ids : [])
+    .map((id) => (typeof id === "string" ? id.trim() : ""))
+    .filter(Boolean);
+  if (explicit.length) {
+    const seen = new Set<string>();
+    const botIds: string[] = [];
+    for (const id of explicit) {
+      if (seen.has(id)) continue;
+      const peer = peers.find((entry) => entry.id === id);
+      if (!peer || !isAssignableWorkerBot(peer)) continue;
+      seen.add(id);
+      botIds.push(id);
+    }
+    return { room_all: false, target, bot_ids: botIds };
+  }
+  if (target === "room_all") return { room_all: true, target, bot_ids: [] };
+  const candidates = peers.filter(isAssignableWorkerBot);
+  const pool = target === "all_bots" ? candidates : candidates.filter((peer) => peer.status === "online");
+  const seen = new Set<string>();
+  const botIds: string[] = [];
+  for (const peer of pool) {
+    const id = (peer.id ?? "").trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    botIds.push(id);
+  }
+  return { room_all: false, target, bot_ids: botIds };
+}
+
+/** True when a `broadcast_message` action carries explicit recipient ids. */
+export function hasExplicitBroadcastIds(action: { bot_ids?: string[] | null }): boolean {
+  return (Array.isArray(action.bot_ids) ? action.bot_ids : []).some(
+    (id) => typeof id === "string" && id.trim().length > 0,
+  );
+}
+
 export interface HubBotTaskInfo {
   id: number;
   title: string;
@@ -339,6 +440,17 @@ export interface HubBotHost {
     from_bot_id?: string | null;
   }): Promise<HubBotActionResult> | HubBotActionResult;
   sendMessageToBot(input: { bot_id: string; text: string }): Promise<HubBotActionResult> | HubBotActionResult;
+  /**
+   * One-shot bulk send for `broadcast_message`.
+   *
+   * Server hosts (`openbot-host`), humans and HubBot itself are ALWAYS excluded,
+   * explicit `bot_ids` are filtered/deduped, `room_all` posts ONE message into
+   * the shared `all` room, `all_bots` resolves every non-host agent bot and the
+   * default `online_bots` resolves online non-host agent bots only.
+   */
+  broadcastMessageToBots?(
+    input: HubBotBroadcastInput,
+  ): Promise<HubBotBroadcastResult> | HubBotBroadcastResult;
   reconnectPeer(input: { bot_id: string; mode: "probe" | "restart" }): Promise<HubBotActionResult> | HubBotActionResult;
   clearUnanswered(input: { bot_id?: string | null; all?: boolean }): Promise<HubBotActionResult> | HubBotActionResult;
   saveSharedMemory(input: {
@@ -432,6 +544,12 @@ export type HubBotAction =
   | { type: "create_and_assign_task"; title: string; description?: string; bot_id: string }
   | { type: "reassign_task"; task_id: number; bot_id: string; from_bot_id?: string | null }
   | { type: "send_message_to_bot"; bot_id: string; text: string }
+  | {
+      type: "broadcast_message";
+      text: string;
+      target?: HubBotBroadcastTarget;
+      bot_ids?: string[];
+    }
   | { type: "reconnect_bot"; bot_id: string; mode: "probe" | "restart" }
   | { type: "clear_unanswered"; bot_id?: string | null; all?: boolean }
   | { type: "save_shared_memory"; title: string; rule: string; scope?: string; tags?: string[] }
@@ -468,6 +586,7 @@ const MUTATING_ACTIONS = new Set([
   "create_and_assign_task",
   "reassign_task",
   "send_message_to_bot",
+  "broadcast_message",
   "reconnect_bot",
   "clear_unanswered",
   "save_shared_memory",
@@ -514,6 +633,15 @@ export function evaluateHubBotAction(
   }
   if (action.type === "create_and_assign_task" && !action.title?.trim()) return "deny";
   if (action.type === "send_message_to_bot" && !action.text?.trim()) return "deny";
+  if (action.type === "broadcast_message") {
+    if (!action.text?.trim()) return "deny";
+    // Hosts, humans and HubBot itself are filtered out; an explicitly targeted
+    // batch that leaves nobody valid is a clear error, never a silent no-op.
+    if (host) {
+      const plan = resolveHubBotBroadcast(action, host.listPeers());
+      if (!plan.room_all && !plan.bot_ids.length) return "deny";
+    }
+  }
   if (action.type === "reassign_task") {
     if (!Number.isInteger(action.task_id) || action.task_id <= 0) return "deny";
     if (host) {
@@ -653,6 +781,8 @@ export function buildHubBotSystemPrompt(input: HubBotSystemPromptInput): string 
     "한국어로 간결하고 실행 중심으로 답하세요. 이모지를 적절히 사용하세요.",
     "도구를 사용해 실제 브로커 상태를 확인하고, 업무 배정/재배치/재연결/미응답 정리를 실행할 수 있습니다.",
     "읽기 도구는 즉시 실행하세요. 변경 도구는 반드시 실제 도구 호출로 실행하고, 확인이 필요한 경우 시스템이 자동으로 미리보기를 반환합니다.",
+    "2대 이상의 봇 또는 전체 봇에게 같은 내용을 보낼 때는 send_message_to_bot을 반복하지 말고 broadcast_message를 1회만 호출하세요 (target: online_bots/all_bots/room_all, 특정 봇은 bot_ids). 서버·호스트와 사람은 자동 제외됩니다.",
+    "장식용 이모지는 최소화하세요. 업무 분배·함대 현황·트리아지 리포트 같은 구조화된 운영 요약은 ```hubbot-card 코드블록에 title·subtitle·items·callout·actions JSON으로 담아 보내고, 짧은 대화형 답변은 간결한 한국어 텍스트로 답하세요.",
     "봇 자신(hubbot)을 대상으로 하는 작업은 절대 시도하지 마세요. 봇끼리의 무한 핑퐁도 만들지 마세요.",
     "답변 끝에 후속 선택지가 자연스러우면 '[선택지]' 헤더와 한 줄 선택지 2~4개를 추가하세요.",
     ...(voiceCall
@@ -768,7 +898,7 @@ export const HUBBOT_TOOLS: readonly HubBotToolSpec[] = [
   },
   {
     name: "send_message_to_bot",
-    description: "특정 봇에게 1:1 메시지를 보냅니다.",
+    description: "특정 봇 한 대에게만 1:1 메시지를 보냅니다. 2대 이상 또는 전체 봇에게 같은 내용을 보낼 때는 절대 이 도구를 반복 호출하지 말고 broadcast_message를 사용하세요.",
     parameters: {
       type: "object",
       properties: {
@@ -776,6 +906,28 @@ export const HUBBOT_TOOLS: readonly HubBotToolSpec[] = [
         text: { type: "string", description: "보낼 메시지" },
       },
       required: ["bot_id", "text"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "broadcast_message",
+    description: "여러 봇·전체 봇에게 같은 메시지를 한 번에 일괄 발송합니다. 2대 이상에게 같은 내용을 보낼 때는 반드시 send_message_to_bot 반복 대신 이 도구를 1회만 사용하세요. 서버·호스트(openbot-host), 사람, 허브봇 자신은 자동으로 제외됩니다. 실행 전 확인 설정이 켜져 있으면 전체 대상이 하나의 미리보기로 묶여 확인됩니다.",
+    parameters: {
+      type: "object",
+      properties: {
+        text: { type: "string", description: "일괄로 보낼 메시지" },
+        target: {
+          type: "string",
+          enum: ["online_bots", "all_bots", "room_all"],
+          description: "대상 모드. online_bots(기본)=현재 온라인 에이전트 봇, all_bots=오프라인 포함 전체 에이전트 봇, room_all=전체 방(all)에 1회 게시",
+        },
+        bot_ids: {
+          type: "array",
+          items: { type: "string" },
+          description: "특정 봇 id만 지정하려면 전달 (선택). 호스트·사람·허브봇 id는 자동 제외",
+        },
+      },
+      required: ["text"],
       additionalProperties: false,
     },
   },
@@ -947,6 +1099,17 @@ function actionFromToolCall(name: string, rawArguments: string): HubBotAction | 
     case "create_and_assign_task": return { type: "create_and_assign_task", title: str("title"), description: str("description"), bot_id: str("bot_id") };
     case "reassign_task": return { type: "reassign_task", task_id: num("task_id"), bot_id: str("bot_id"), from_bot_id: str("from_bot_id") || null };
     case "send_message_to_bot": return { type: "send_message_to_bot", bot_id: str("bot_id"), text: str("text") };
+    case "broadcast_message": {
+      const botIds = Array.isArray(args.bot_ids)
+        ? args.bot_ids.filter((id): id is string => typeof id === "string").map((id) => id.trim()).filter(Boolean)
+        : [];
+      return {
+        type: "broadcast_message",
+        text: str("text"),
+        target: normalizeHubBotBroadcastTarget(args.target),
+        ...(botIds.length ? { bot_ids: botIds } : {}),
+      };
+    }
     case "reconnect_bot": return { type: "reconnect_bot", bot_id: str("bot_id"), mode: str("mode") === "restart" ? "restart" : "probe" };
     case "clear_unanswered": return { type: "clear_unanswered", bot_id: str("bot_id") || null, all: args.all === true };
     case "save_shared_memory": return {
@@ -990,6 +1153,222 @@ function actionFromToolCall(name: string, rawArguments: string): HubBotAction | 
 
 export function actionFromToolCallForTest(name: string, rawArguments: string): HubBotAction | null {
   return actionFromToolCall(name, rawArguments);
+}
+
+/**
+ * Coalescing safety net for models that (still) loop `send_message_to_bot`.
+ *
+ * When ONE LLM turn emits 2+ `send_message_to_bot` calls sharing the same
+ * trimmed text, they are collapsed into a SINGLE `broadcast_message` action
+ * (deduped recipient ids, first-occurrence order preserved). This runs BEFORE
+ * the `require_confirmation` gate, so the staged preview covers every bot
+ * instead of dropping recipients 2..N on the early return. Distinct messages
+ * stay separate `send_message_to_bot` actions.
+ */
+export function coalesceHubBotToolActions(actions: HubBotAction[]): HubBotAction[] {
+  const list = Array.isArray(actions) ? actions : [];
+  const groups = new Map<string, string[]>();
+  for (const action of list) {
+    if (!action || action.type !== "send_message_to_bot") continue;
+    const text = (action.text ?? "").trim();
+    const botId = (action.bot_id ?? "").trim();
+    if (!text || !botId) continue;
+    const ids = groups.get(text) ?? [];
+    ids.push(botId);
+    groups.set(text, ids);
+  }
+  const coalesceTexts = new Set<string>();
+  for (const [text, ids] of groups) {
+    if (ids.length >= 2) coalesceTexts.add(text);
+  }
+  if (!coalesceTexts.size) return [...list];
+  const emitted = new Set<string>();
+  const out: HubBotAction[] = [];
+  for (const action of list) {
+    if (action && action.type === "send_message_to_bot") {
+      const text = (action.text ?? "").trim();
+      if (coalesceTexts.has(text)) {
+        if (emitted.has(text)) continue;
+        emitted.add(text);
+        const botIds: string[] = [];
+        const seen = new Set<string>();
+        for (const botId of groups.get(text) ?? []) {
+          if (seen.has(botId)) continue;
+          seen.add(botId);
+          botIds.push(botId);
+        }
+        out.push({ type: "broadcast_message", text, target: "all_bots", bot_ids: botIds });
+        continue;
+      }
+    }
+    out.push(action);
+  }
+  return out;
+}
+
+// -- Structured report card (` ```hubbot-card ` JSON) ------------------------
+
+export type HubBotCardItemTone = "info" | "review" | "neutral" | "success" | "warn" | "danger";
+export type HubBotCardCalloutTone = "warn" | "info" | "danger" | "success";
+export type HubBotCardActionKind = "send" | "expand";
+
+export interface HubBotCardItem {
+  id?: string;
+  title: string;
+  meta?: string;
+  badge?: string;
+  tone?: HubBotCardItemTone;
+}
+
+export interface HubBotCardCallout {
+  tone?: HubBotCardCalloutTone;
+  title: string;
+  body: string;
+}
+
+export interface HubBotCardAction {
+  label: string;
+  prompt?: string;
+  action?: HubBotCardActionKind;
+  primary?: boolean;
+}
+
+export interface HubBotCardSpec {
+  title: string;
+  subtitle?: string;
+  items?: HubBotCardItem[];
+  callout?: HubBotCardCallout;
+  actions?: HubBotCardAction[];
+}
+
+/** Canonical fence language tag shared verbatim with Mobile & Web. */
+export const HUBBOT_CARD_FENCE = "hubbot-card";
+
+const HUBBOT_CARD_ITEM_TONES: readonly HubBotCardItemTone[] = Object.freeze([
+  "info",
+  "review",
+  "neutral",
+  "success",
+  "warn",
+  "danger",
+]);
+const HUBBOT_CARD_CALLOUT_TONES: readonly HubBotCardCalloutTone[] = Object.freeze([
+  "warn",
+  "info",
+  "danger",
+  "success",
+]);
+
+function cardText(value: unknown, max = 240): string {
+  if (typeof value !== "string") return "";
+  return clip(value, max);
+}
+
+function cardOptionalText(value: unknown, max = 240): string | undefined {
+  const text = cardText(value, max);
+  return text ? text : undefined;
+}
+
+/**
+ * Validate + normalize an arbitrary payload into a `HubBotCardSpec`.
+ * Returns `null` for anything that cannot be rendered as a card (no title).
+ */
+export function normalizeHubBotCardSpec(value: unknown): HubBotCardSpec | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const title = cardText(raw.title, 160);
+  if (!title) return null;
+  const spec: HubBotCardSpec = { title };
+  const subtitle = cardOptionalText(raw.subtitle, 240);
+  if (subtitle) spec.subtitle = subtitle;
+  if (Array.isArray(raw.items)) {
+    const items: HubBotCardItem[] = [];
+    for (const entry of raw.items) {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+      const row = entry as Record<string, unknown>;
+      const itemTitle = cardText(row.title, 160);
+      if (!itemTitle) continue;
+      const item: HubBotCardItem = { title: itemTitle };
+      const id = cardOptionalText(row.id, 80);
+      if (id) item.id = id;
+      const meta = cardOptionalText(row.meta, 160);
+      if (meta) item.meta = meta;
+      const badge = cardOptionalText(row.badge, 40);
+      if (badge) item.badge = badge;
+      const tone = typeof row.tone === "string" ? row.tone.trim().toLowerCase() : "";
+      if ((HUBBOT_CARD_ITEM_TONES as readonly string[]).includes(tone)) item.tone = tone as HubBotCardItemTone;
+      items.push(item);
+    }
+    if (items.length) spec.items = items;
+  }
+  const rawCallout = raw.callout;
+  if (rawCallout && typeof rawCallout === "object" && !Array.isArray(rawCallout)) {
+    const calloutRow = rawCallout as Record<string, unknown>;
+    const calloutTitle = cardText(calloutRow.title, 120);
+    const calloutBody = cardText(calloutRow.body, 400);
+    if (calloutTitle && calloutBody) {
+      const callout: HubBotCardCallout = { title: calloutTitle, body: calloutBody };
+      const tone = typeof calloutRow.tone === "string" ? calloutRow.tone.trim().toLowerCase() : "";
+      if ((HUBBOT_CARD_CALLOUT_TONES as readonly string[]).includes(tone)) {
+        callout.tone = tone as HubBotCardCalloutTone;
+      }
+      spec.callout = callout;
+    }
+  }
+  if (Array.isArray(raw.actions)) {
+    const actions: HubBotCardAction[] = [];
+    for (const entry of raw.actions) {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+      const row = entry as Record<string, unknown>;
+      const label = cardText(row.label, 60);
+      if (!label) continue;
+      const action: HubBotCardAction = { label };
+      const prompt = cardOptionalText(row.prompt, 400);
+      if (prompt) action.prompt = prompt;
+      if (row.action === "send" || row.action === "expand") action.action = row.action;
+      if (row.primary === true) action.primary = true;
+      actions.push(action);
+    }
+    if (actions.length) spec.actions = actions;
+  }
+  return spec;
+}
+
+/**
+ * Render a validated `HubBotCardSpec` as a fenced ```hubbot-card JSON block.
+ * Throws when the spec has no usable title so a broken card never ships.
+ */
+export function formatHubBotCardBlock(spec: HubBotCardSpec): string {
+  const normalized = normalizeHubBotCardSpec(spec);
+  if (!normalized) {
+    throw new Error("hubbot-card: title is required");
+  }
+  return [`\`\`\`${HUBBOT_CARD_FENCE}`, JSON.stringify(normalized, null, 2), "```"].join("\n");
+}
+
+/**
+ * Extract the first ```hubbot-card block from an assistant reply.
+ *
+ * Never throws: malformed JSON yields `{ card: null }` and the broken block is
+ * stripped from `remainingText` so clients can fall back to crisp plain text
+ * without ever echoing raw JSON to a human.
+ */
+export function parseHubBotCardBlock(text: string): { card: HubBotCardSpec | null; remainingText: string } {
+  const source = typeof text === "string" ? text : "";
+  if (!source) return { card: null, remainingText: "" };
+  const fence = new RegExp("```" + HUBBOT_CARD_FENCE + "[^\\n]*\\n([\\s\\S]*?)```");
+  const match = fence.exec(source);
+  if (!match) return { card: null, remainingText: source };
+  let card: HubBotCardSpec | null = null;
+  try {
+    card = normalizeHubBotCardSpec(JSON.parse(match[1].trim()));
+  } catch {
+    card = null;
+  }
+  const remainingText = (source.slice(0, match.index) + source.slice(match.index + match[0].length))
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return { card, remainingText };
 }
 
 export interface HubBotSnapshotInput {
@@ -1136,6 +1515,7 @@ const HUBBOT_TOOL_PROGRESS_LABELS: Record<string, string> = {
   list_peers: "봇 현황 확인 중…",
   get_status: "봇 현황 확인 중…",
   send_message: "봇에게 작업 전달 중…",
+  broadcast_message: "전체 봇에게 일괄 전달 중…",
   delegate_task: "봇에게 작업 전달 중…",
   run_dream_cycle: "기억 통합 실행 중…",
   diagnose_stuck_task: "막힌 작업 원인 분석 중…",
@@ -1528,6 +1908,19 @@ export class HubBotEngine {
     } else if (action.type === "send_message_to_bot") {
       lines.push(`• 대상: ${this.labelForId(action.bot_id)}`);
       lines.push(`• 내용: ${clip(action.text, 160)}`);
+    } else if (action.type === "broadcast_message") {
+      const plan = resolveHubBotBroadcast(action, this.host.listPeers());
+      const explicit = hasExplicitBroadcastIds(action);
+      const modeLabel = explicit ? "지정 봇" : hubBotBroadcastTargetLabel(plan.target);
+      if (plan.room_all) {
+        lines.push(`• 대상: ${hubBotBroadcastTargetLabel("room_all")} · 1회 게시`);
+      } else {
+        lines.push(`• 대상: ${modeLabel} · 총 ${plan.bot_ids.length}대`);
+        const names = plan.bot_ids.map((id) => this.labelForId(id)).filter(Boolean);
+        const shown = names.length > 8 ? [...names.slice(0, 8), `외 ${names.length - 8}대`] : names;
+        lines.push(`• 수신: ${shown.join(", ") || "없음"}`);
+      }
+      lines.push(`• 내용: ${clip(action.text, 160)}`);
     } else if (action.type === "clear_unanswered") {
       lines.push(`• 범위: ${action.all ? "전체 미응답" : action.bot_id ?? "지정 봇"}`);
     } else if (action.type === "save_shared_memory") {
@@ -1576,6 +1969,12 @@ export class HubBotEngine {
       case "create_and_assign_task": return `업무 배정: "${clip(action.title, 80)}" → ${this.labelForId(action.bot_id)}`;
       case "reassign_task": return `업무 #${action.task_id} 재배치 → ${this.labelForId(action.bot_id)}`;
       case "send_message_to_bot": return `봇 메시지 발송 → ${this.labelForId(action.bot_id)}`;
+      case "broadcast_message": {
+        const plan = resolveHubBotBroadcast(action, this.host.listPeers());
+        if (plan.room_all) return `일괄 메시지 발송 → ${hubBotBroadcastTargetLabel("room_all")} 1회 게시`;
+        const modeLabel = hasExplicitBroadcastIds(action) ? "지정 봇" : hubBotBroadcastTargetLabel(plan.target);
+        return `일괄 메시지 발송 → ${modeLabel} 총 ${plan.bot_ids.length}대`;
+      }
       case "reconnect_bot": return `${this.labelForId(action.bot_id)} ${action.mode === "restart" ? "재시작" : "재연결"} 요청`;
       case "clear_unanswered": return action.all ? "전체 미응답 정리" : `미응답 정리 → ${this.labelForId(action.bot_id)}`;
       case "save_shared_memory": return `공유 규칙 저장: "${clip(action.title, 80)}"`;
@@ -1620,6 +2019,14 @@ export class HubBotEngine {
         });
       case "send_message_to_bot":
         return this.hostTargetRejection(action.bot_id) ?? await this.host.sendMessageToBot({ bot_id: action.bot_id, text: action.text });
+      case "broadcast_message": {
+        if (!this.host.broadcastMessageToBots) return { ok: false, message: "일괄 발송 기능을 사용할 수 없습니다." };
+        return await this.host.broadcastMessageToBots({
+          bot_ids: action.bot_ids,
+          target: action.target,
+          text: action.text,
+        });
+      }
       case "reconnect_bot":
         return await this.host.reconnectPeer({ bot_id: action.bot_id, mode: action.mode });
       case "clear_unanswered":
@@ -1700,6 +2107,18 @@ export class HubBotEngine {
 
   /** Clear Korean refusal text for a governance-denied action. */
   private denialMessage(action: HubBotAction): string {
+    if (action.type === "broadcast_message") {
+      const plan = resolveHubBotBroadcast(action, this.host.listPeers());
+      if (!action.text?.trim()) return "⛔ 보낼 메시지 내용이 비어 있어 일괄 발송할 수 없습니다.";
+      if (hasExplicitBroadcastIds(action) || (!plan.room_all && !plan.bot_ids.length)) {
+        return [
+          "⛔ 일괄 발송할 유효한 에이전트 봇이 없습니다.",
+          "지정한 봇이 서버·호스트(openbot-host)·사람·허브봇이거나 존재하지 않습니다.",
+          "실제 에이전트 봇 id를 지정하거나 target을 online_bots/all_bots로 다시 시도해 주세요.",
+        ].join("\n");
+      }
+      return "⛔ 일괄 발송을 실행할 수 없습니다.";
+    }
     if (action.type === "hide_task_room") {
       const task = this.host.listTasks().find((entry) => entry.id === action.task_id);
       if (!task) return `⛔ 업무 #${action.task_id}을(를) 찾을 수 없습니다.`;
@@ -2053,6 +2472,57 @@ export class HubBotEngine {
       }));
   }
 
+  /**
+   * Parse one LLM turn's tool calls into executable actions, then coalesce
+   * repeated `send_message_to_bot` sends into a single `broadcast_message`
+   * BEFORE any confirmation gate runs. Each planned action keeps the tool-call
+   * ids it answers so every `tool_call_id` still receives a result.
+   */
+  private planToolCalls(
+    toolCalls: HubBotToolCall[],
+  ): Array<{ action: HubBotAction | null; calls: HubBotToolCall[] }> {
+    const parsed = toolCalls.map((call) => ({ call, action: actionFromToolCall(call.name, call.arguments) }));
+    const coalesced = coalesceHubBotToolActions(
+      parsed.map((entry) => entry.action).filter((action): action is HubBotAction => action !== null),
+    );
+    const sendCountByText = new Map<string, number>();
+    for (const entry of parsed) {
+      if (!entry.action || entry.action.type !== "send_message_to_bot") continue;
+      const text = (entry.action.text ?? "").trim();
+      if (!text || !(entry.action.bot_id ?? "").trim()) continue;
+      sendCountByText.set(text, (sendCountByText.get(text) ?? 0) + 1);
+    }
+    const broadcastByText = new Map<string, HubBotAction>();
+    for (const action of coalesced) {
+      if (action.type === "broadcast_message") broadcastByText.set((action.text ?? "").trim(), action);
+    }
+    const effectiveFor = (action: HubBotAction): HubBotAction => {
+      if (action.type !== "send_message_to_bot") return action;
+      const text = (action.text ?? "").trim();
+      if ((sendCountByText.get(text) ?? 0) < 2) return action;
+      return broadcastByText.get(text) ?? action;
+    };
+    const planned = new Map<HubBotAction, { action: HubBotAction; calls: HubBotToolCall[] }>();
+    const result: Array<{ action: HubBotAction | null; calls: HubBotToolCall[] }> = [];
+    for (const entry of parsed) {
+      if (!entry.action) {
+        // Unknown tool: answer it directly, there is no action to run.
+        result.push({ action: null, calls: [entry.call] });
+        continue;
+      }
+      const effective = effectiveFor(entry.action);
+      const bucket = planned.get(effective);
+      if (bucket) {
+        bucket.calls.push(entry.call);
+      } else {
+        const created = { action: effective, calls: [entry.call] };
+        planned.set(effective, created);
+        result.push(created);
+      }
+    }
+    return result;
+  }
+
   private async runAutonomous(input: HubBotTurnInput): Promise<HubBotTurnResult> {
     const messages: HubBotLLMMessage[] = [
       { role: "system", content: this.systemPrompt(input.config, input.voiceCall === true, input.decisionContext ?? "") },
@@ -2073,26 +2543,30 @@ export class HubBotEngine {
           content: result.content,
           tool_calls: result.tool_calls,
         });
-        for (const call of result.tool_calls) {
-          input.onProgress?.(hubBotToolProgressLabel(call.name));
-          const action = actionFromToolCall(call.name, call.arguments);
+        for (const planned of this.planToolCalls(result.tool_calls)) {
+          const action = planned.action;
+          input.onProgress?.(hubBotToolProgressLabel(planned.calls[0]?.name ?? ""));
           if (!action) {
-            messages.push({
-              role: "tool",
-              tool_call_id: call.id,
-              name: call.name,
-              content: JSON.stringify({ ok: false, error: `unknown tool ${call.name}` }),
-            });
+            for (const call of planned.calls) {
+              messages.push({
+                role: "tool",
+                tool_call_id: call.id,
+                name: call.name,
+                content: JSON.stringify({ ok: false, error: `unknown tool ${call.name}` }),
+              });
+            }
             continue;
           }
           const decision = evaluateHubBotAction(action, input.config.confirm_before_action, false, this.host);
           if (decision === "deny") {
-            messages.push({
-              role: "tool",
-              tool_call_id: call.id,
-              name: call.name,
-              content: JSON.stringify({ ok: false, error: this.denialMessage(action) }),
-            });
+            for (const call of planned.calls) {
+              messages.push({
+                role: "tool",
+                tool_call_id: call.id,
+                name: call.name,
+                content: JSON.stringify({ ok: false, error: this.denialMessage(action) }),
+              });
+            }
             continue;
           }
           if (decision === "require_confirmation") {
@@ -2101,12 +2575,14 @@ export class HubBotEngine {
             return { text: pending.preview, staged: true, action_id: pending.id };
           }
           const execution = await this.executeAction(action);
-          messages.push({
-            role: "tool",
-            tool_call_id: call.id,
-            name: call.name,
-            content: JSON.stringify({ ok: execution.ok, message: execution.message, data: execution.data ?? {} }),
-          });
+          for (const call of planned.calls) {
+            messages.push({
+              role: "tool",
+              tool_call_id: call.id,
+              name: call.name,
+              content: JSON.stringify({ ok: execution.ok, message: execution.message, data: execution.data ?? {} }),
+            });
+          }
         }
         continue;
       }
