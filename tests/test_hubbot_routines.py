@@ -904,6 +904,10 @@ class RoutineSourceContractsTests(unittest.TestCase):
         cls.broker_source = BROKER_PATH.read_text(encoding="utf-8")
         cls.routines_source = ROUTINES_PATH.read_text(encoding="utf-8")
 
+    def test_dockerfile_copies_hubbot_routines_module(self) -> None:
+        lines = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8").splitlines()
+        self.assertIn("hubbot_routines.ts", lines[4])
+
     def test_engine_documents_the_routine_scheduler_over_memory(self) -> None:
         self.assertIn("루틴 스케줄러", self.engine_source)
         self.assertIn("create_routine", self.engine_source)
