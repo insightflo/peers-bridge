@@ -256,6 +256,62 @@ class HubBotBrokerTestCase(unittest.TestCase):
         finally:
             conn.close()
 
+    # -- OpenBot host + child agent fixtures -------------------------------
+    HOST_AGENTS = [{"id": "e7d1e4c4", "name": "헌터"}, {"id": "b2c3d4e5", "name": "비서"}]
+
+    def register_host(self, alias: str = "OpenBot-Mac", agents: list[dict[str, Any]] | None = None) -> str:
+        status, payload = self.request(
+            "POST",
+            "/register",
+            {
+                "pid": os.getpid(),
+                "parent_pid": 1,
+                "logical_name": alias,
+                "cwd": f"/host/{alias}",
+                "git_root": None,
+                "tty": None,
+                "summary": "OpenBot host runtime",
+                "kind": "openbot-host",
+                "agents": self.HOST_AGENTS if agents is None else agents,
+            },
+        )
+        self.assertEqual(status, 200, payload)
+        return str(payload["id"])
+
+    def create_host_agent(self, host_id: str, agent_id: str, host_alias: str = "OpenBot-Mac") -> str:
+        status, payload = self.request(
+            "POST",
+            "/api/peers",
+            {
+                "alias": f"{host_alias}-agent-{agent_id}",
+                "kind": "openbot",
+                "host_id": host_id,
+                "agent_id": agent_id,
+                "summary": f"managed openbot agent {agent_id}",
+            },
+        )
+        self.assertEqual(status, 201, payload)
+        return str(payload["id"])
+
+    def host_fleet(self, host_alias: str = "OpenBot-Mac") -> dict[str, str]:
+        host_id = self.register_host(host_alias)
+        hunter = self.create_host_agent(host_id, "e7d1e4c4", host_alias)
+        assistant = self.create_host_agent(host_id, "b2c3d4e5", host_alias)
+        return {"host": host_id, "hunter": hunter, "assistant": assistant}
+
+    def use_mock_llm(self, mock: MockLLMServer, *, confirm_before_action: bool = False) -> None:
+        status, payload = self.put_config(
+            {
+                "provider": "openai-compat",
+                "base_url": f"{mock.base_url}/v1",
+                "model": "mock-model",
+                "api_key": "sk-local-test-key-123456",
+                "confirm_before_action": confirm_before_action,
+            }
+        )
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["config"]["mode"], "autonomous")
+
     def snapshot(self) -> dict[str, Any]:
         status, payload = self.request("GET", "/api/snapshot")
         self.assertEqual(status, 200, payload)
@@ -341,7 +397,8 @@ class SnapshotAndWelcomeTests(HubBotBrokerTestCase):
             "proactive_watchdog": True,
             "stall_threshold_minutes": 15,
             "needs_you_count": 0,
-            "active_memories_count": 0,
+            # The public default operating guidelines are auto-seeded once at startup.
+            "active_memories_count": 8,
             "running_missions_count": 0,
         }
         for key, value in expected.items():
@@ -646,6 +703,122 @@ class AutonomousLLMTests(HubBotBrokerTestCase):
         roles = [message.get("role") for message in second.get("messages", [])]
         self.assertIn("assistant", roles)
         self.assertIn("user", roles)
+
+
+class HostEnvironmentSeparationTests(HubBotBrokerTestCase):
+    """Stage-1 + prompt must separate server·host runtimes from agent bots."""
+
+    def test_fleet_status_separates_agent_bots_from_server_hosts(self) -> None:
+        human = self.create_peer("Owner", "human")
+        fleet = self.host_fleet()
+        reply = self.ask_hubbot(human, "봇 현황 보여줘")
+        text = reply["text"]
+        # Two clearly separated sections.
+        self.assertIn("🤖 **에이전트 봇**", text)
+        self.assertIn("🖥️ **서버·호스트 환경 (업무 배정 제외)**", text)
+        self.assertIn("업무 배정 불가", text)
+        self.assertIn("하위 에이전트 2대", text)
+        # Real bot names, never raw internal aliases.
+        self.assertIn("헌터", text)
+        self.assertIn("비서", text)
+        self.assertNotIn("OpenBot-Mac-agent-e7d1e4c4", text)
+        self.assertNotIn("OpenBot-Mac-agent-b2c3d4e5", text)
+        self.assertNotIn(fleet["hunter"], text)
+        # Only the two child agent bots are idle/assignable candidates.
+        self.assertIn("유휴 · 바로 투입 가능 (2)", text)
+        self.assertIn("[선택지]", text)
+
+    def test_host_only_hub_never_recommends_the_host(self) -> None:
+        human = self.create_peer("Owner", "human")
+        self.register_host("OpenBot-Mac", agents=[])
+        reply = self.ask_hubbot(human, "유휴 봇 추천해줘")
+        text = reply["text"]
+        self.assertIn("유휴 봇이 없습니다", text)
+        self.assertIn("OpenBot-Mac", text)
+        self.assertNotIn("새 업무를 배정하세요", text)
+
+    def test_snapshot_propagates_display_names_and_categories(self) -> None:
+        human = self.create_peer("Owner", "human")
+        fleet = self.host_fleet()
+        peers = self.request("GET", "/api/snapshot")[1]["peers"]
+        host = next(peer for peer in peers if peer["kind"] == "openbot-host")
+        self.assertEqual(host["display_name"], "OpenBot-Mac")
+        self.assertEqual(host["id"], fleet["host"])
+        child = next(peer for peer in peers if peer.get("host_id") == host["id"])
+        self.assertEqual(child["display_name"], "헌터")
+        self.assertEqual(child["agent_name"], "헌터")
+        reply = self.ask_hubbot(human, "봇 상태 알려줘")
+        # Human-facing text never leaks the raw `*-agent-<uuid>` alias.
+        self.assertNotIn(child["alias"], reply["text"])
+        self.assertIn("헌터", reply["text"])
+
+    def test_assign_task_to_host_is_rejected_with_child_bot_names(self) -> None:
+        human = self.create_peer("Owner", "human")
+        fleet = self.host_fleet()
+        mock = self.start_mock(
+            "openai",
+            responses=[
+                _openai_tool_call("call_task", "create_and_assign_task", {"title": "호스트에 배정", "bot_id": fleet["host"]}),
+                _openai_text("호스트 환경에는 업무를 배정할 수 없습니다."),
+            ],
+        )
+        self.use_mock_llm(mock)
+        reply = self.ask_hubbot(human, "OpenBot-Mac에 업무를 배정해줘", timeout=15.0)
+        self.assertIn("호스트 환경", reply["text"])
+        # The tool result handed back to the LLM explains why and names the real bots.
+        self.assertEqual(len(mock.requests), 2)
+        tool_messages = [
+            message for message in mock.requests[1]["body"]["messages"]
+            if message.get("role") == "tool"
+        ]
+        self.assertTrue(tool_messages, mock.requests[1]["body"]["messages"])
+        tool_text = " ".join(str(message.get("content") or "") for message in tool_messages)
+        self.assertIn('"ok":false', tool_text)
+        self.assertIn("서버·호스트", tool_text)
+        self.assertIn("헌터", tool_text)
+        self.assertIn("비서", tool_text)
+        # No real task was created for the host runtime.
+        status, tasks = self.request("GET", "/api/tasks")
+        self.assertEqual(status, 200, tasks)
+        self.assertEqual(tasks["tasks"], [])
+
+    def test_llm_prompt_splits_agent_bots_and_hosts_and_keeps_ops_guidance(self) -> None:
+        human = self.create_peer("Owner", "human")
+        fleet = self.host_fleet()
+        mock = self.start_mock("openai", responses=[_openai_text("확인했습니다.")] * 2)
+        self.use_mock_llm(mock)
+        self.ask_hubbot(human, "봇 현황 보여줘", timeout=15.0)
+        system_prompt = mock.requests[0]["body"]["messages"][0]["content"]
+        self.assertIn("[실제 에이전트 봇 목록 (업무 배정·대화 가능)]", system_prompt)
+        self.assertIn("[서버·호스트 환경 목록 (모니터링·복구 전용 — 업무 배정 절대 금지)]", system_prompt)
+        self.assertIn("헌터", system_prompt)
+        self.assertIn("OpenBot-Mac", system_prompt)
+        self.assertIn("업무 배정 불가", system_prompt)
+        self.assertIn("display_name", system_prompt)
+        self.assertNotIn("OpenBot-Mac-agent-e7d1e4c4", system_prompt)
+        # Built-in public ops knowledge is ALWAYS embedded.
+        self.assertIn("[peers-bridge 운영 핵심 지식", system_prompt)
+        self.assertIn("[허브 기본 운영 원칙]", system_prompt)
+        # Internal ids are present ONLY for tool calls, alongside a rule that forbids saying them.
+        self.assertIn(f"id: {fleet['host']}", system_prompt)
+        self.assertIn("내부 코드를 절대 말하지 마세요", system_prompt)
+
+    def test_ops_guidance_survives_deleted_memories(self) -> None:
+        human = self.create_peer("Owner", "human")
+        self.host_fleet()
+        status, listed = self.request("GET", "/api/hubbot/memories")
+        self.assertEqual(status, 200, listed)
+        for memory in listed["memories"]:
+            self.request("DELETE", f"/api/hubbot/memories/{memory['id']}")
+        self.assertEqual(self.request("GET", "/api/hubbot/memories")[1]["memories"], [])
+        mock = self.start_mock("openai", responses=[_openai_text("확인했습니다.")] * 2)
+        self.use_mock_llm(mock)
+        self.ask_hubbot(human, "봇 현황 보여줘", timeout=15.0)
+        system_prompt = mock.requests[0]["body"]["messages"][0]["content"]
+        self.assertIn("[peers-bridge 운영 핵심 지식", system_prompt)
+        self.assertIn("[허브 기본 운영 원칙]", system_prompt)
+        self.assertIn("호스트/서버 환경", system_prompt)
+        self.assertIn("표시 이름", system_prompt)
 
 
 class DualAuthAndSecurityTests(HubBotBrokerTestCase):

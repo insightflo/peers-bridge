@@ -740,6 +740,35 @@ class ActiveModeDecisionTests(HubBotDecisionTestCase):
         self.assertGreaterEqual(stats["compressed_llm_hits"], 1)
         self.assertGreater(stats["estimated_tokens_saved"], 0)
 
+    def test_compressed_context_keeps_peer_block_for_bot_questions(self) -> None:
+        main = self.start_mock(responses=[hub_broker._openai_text("담당 봇은 헌터입니다.")] * 2)
+        decider = self.start_mock(responses=[_openai_decision(intent="free_chat", local_prob=0.55)] * 4)
+        status, payload = self.request(
+            "PUT",
+            "/api/hubbot/config",
+            {
+                "provider": "openai",
+                "api_key": "sk-main-brain-key-123456",
+                "base_url": main.base_url,
+                "model": "gpt-4.1-mini",
+            },
+        )
+        self.assertEqual(status, 200, payload)
+        self._configure_custom(decider)
+        human = self.create_peer("ceo", role="human")
+        fleet = self.host_fleet()
+        reply = self.ask_hubbot(human, "담당 봇 목록 보여줘")
+        self.assertIn("헌터", reply["text"])
+        system_prompt = main.requests[0]["body"]["messages"][0]["content"]
+        # A bot question keeps the (compressed) peer section, with the fleet split
+        # into agent bots vs host environments and display names only.
+        self.assertIn("[peers]", system_prompt)
+        self.assertIn("[실제 에이전트 봇 목록 (업무 배정·대화 가능)]", system_prompt)
+        self.assertIn("[서버·호스트 환경 목록 (모니터링·복구 전용 — 업무 배정 절대 금지)]", system_prompt)
+        self.assertIn("헌터", system_prompt)
+        self.assertNotIn("OpenBot-Mac-agent-e7d1e4c4", system_prompt)
+        self.assertIn(fleet["hunter"], system_prompt)
+
 
 # ---------------------------------------------------------------------------
 # 6. Approval-gated local Ollama install (fail-closed)
@@ -898,6 +927,27 @@ out.modeOff = resolveEffectiveDecisionMode({ decision_mode: "off", decision_prov
 out.modeNoProvider = resolveEffectiveDecisionMode({ decision_mode: "on", decision_provider: "none" });
 out.modeNeedsKey = resolveEffectiveDecisionMode({ decision_mode: "on", decision_provider: "openai-nano", decision_api_key: "" });
 out.modeThrows = resolveEffectiveDecisionMode(null);
+const fleetPeers = [
+  { id: "host-mac", alias: "OpenBot-Mac", display_name: "OpenBot-Mac", kind: "openbot-host" },
+  { id: "peer-hunter", alias: "OpenBot-Mac-agent-e7d1e4c4", display_name: "헌터", agent_name: "헌터", host_name: "OpenBot-Mac" },
+  { id: "peer-assistant", alias: "OpenBot-Mac-agent-b2c3d4e5", display_name: "비서", agent_name: "비서", host_name: "OpenBot-Mac" },
+];
+out.atDisplayName = evaluateTier0LocalSkip("@헌터 상태 알려줘", { peers: fleetPeers });
+out.namedDisplayName = evaluateTier0LocalSkip("비서 지금 뭐 해?", { peers: fleetPeers });
+out.namedAgentName = evaluateTier0LocalSkip("헌터 상태", { peers: [{ id: "peer-hunter", alias: "OpenBot-Mac-agent-e7d1e4c4", agent_name: "헌터" }] });
+out.namedHostName = evaluateTier0LocalSkip("OpenBot-Mac 상태", { peers: fleetPeers });
+out.peerHint = evaluateTier0LocalSkip("봇 목록 보여줘", { peers: fleetPeers });
+out.peerHintDefault = evaluateTier0LocalSkip("이번 주 분위기 어때?", { peers: fleetPeers });
+out.filteredBotQuestion = filterHubBotContextByDecision(
+  fullContext, "free_chat",
+  { explicitPeerTarget: null, explicitMutatingAction: false, peerContextHint: true, reasons: ["peer_context_hint"] },
+  "담당 봇이 누구야?",
+);
+out.filteredChatNoPeers = filterHubBotContextByDecision(
+  fullContext, "free_chat",
+  { explicitPeerTarget: null, explicitMutatingAction: false, peerContextHint: false, reasons: [] },
+  "오늘 기분 어때?",
+);
 out.alias = normalizeDecisionProviderId("JEV");
 out.timeoutClamp = [clampDecisionTimeout(1), clampDecisionTimeout(999999), clampDecisionTimeout(1200)];
 console.log(JSON.stringify(out));
@@ -993,6 +1043,18 @@ class DecisionModuleContractTests(unittest.TestCase):
         self.assertEqual(self.out["eventHashLength"], 64)
         self.assertTrue(self.out["hashStable"])
         self.assertTrue(self.out["hashDiffers"])
+
+    def test_peer_candidates_match_display_names_and_hosts(self) -> None:
+        self.assertEqual(self.out["atDisplayName"]["hardGuards"]["explicitPeerTarget"], "헌터")
+        self.assertEqual(self.out["namedDisplayName"]["hardGuards"]["explicitPeerTarget"], "peer-assistant")
+        self.assertEqual(self.out["namedAgentName"]["hardGuards"]["explicitPeerTarget"], "peer-hunter")
+        self.assertEqual(self.out["namedHostName"]["hardGuards"]["explicitPeerTarget"], "host-mac")
+
+    def test_bot_questions_always_keep_the_peer_context(self) -> None:
+        self.assertTrue(self.out["peerHint"]["hardGuards"]["peerContextHint"])
+        self.assertFalse(self.out["peerHintDefault"]["hardGuards"]["peerContextHint"])
+        self.assertIn("[peers]", self.out["filteredBotQuestion"])
+        self.assertNotIn("[peers]", self.out["filteredChatNoPeers"])
 
     def test_mode_resolution_is_fail_closed(self) -> None:
         self.assertEqual(self.out["modeOn"], "on")
