@@ -505,8 +505,11 @@ func TestAsyncDispatcherAutoSplitTaskAndLoopGuards(t *testing.T) {
 	}
 
 	updates := broker.updateSnapshot()
-	if len(updates) != 1 || updates[0]["status"] != "done" || int64(updates[0]["id"].(float64)) != 77 {
-		t.Fatalf("expected UpdateTask(77, done) on completion, got %+v", updates)
+	if len(updates) != 1 || updates[0]["status"] != "review" || int64(updates[0]["id"].(float64)) != 77 {
+		t.Fatalf("expected UpdateTask(77, review) on completion, got %+v", updates)
+	}
+	if note := fmt.Sprint(updates[0]["latest_update"]); !strings.Contains(note, "확인 대기") {
+		t.Fatalf("expected review note waiting for human confirmation, got %q", note)
 	}
 
 	foundTaskPhase := false
@@ -1196,8 +1199,11 @@ func TestAsyncDispatcherSilentAckAutoSplitSplitsQuietlyAndCompletesTask(t *testi
 		t.Fatal("silent split must mark AsyncAckWasSent so duplicate ⏳ notices are suppressed")
 	}
 	updates := broker.updateSnapshot()
-	if len(updates) != 1 || updates[0]["status"] != "done" || int64(updates[0]["id"].(float64)) != 55 {
-		t.Fatalf("expected UpdateTask(55, done) on completion, got %+v", updates)
+	if len(updates) != 1 || updates[0]["status"] != "review" || int64(updates[0]["id"].(float64)) != 55 {
+		t.Fatalf("expected UpdateTask(55, review) on completion, got %+v", updates)
+	}
+	if note := fmt.Sprint(updates[0]["latest_update"]); !strings.Contains(note, "확인 대기") {
+		t.Fatalf("expected review note waiting for human confirmation, got %q", note)
 	}
 	foundTaskPhase := false
 	for _, c := range sender.snapshot() {
