@@ -626,20 +626,36 @@ class HubBotDecisionWebTests(unittest.TestCase):
         result = self._run_helpers(
             """
 const fallback = hubBotDecisionProviderCatalog({});
-const broker = hubBotDecisionProviderCatalog({ decision_providers: [{ id: 'local-ollama', label: 'Local Ollama', default_model: 'qwen3:4b' }] });
+const broker = hubBotDecisionProviderCatalog({ decision_providers: [{ id: 'local-ollama', label: 'Local Ollama', default_model: 'tev1:0.8b' }] });
 const out = {
  fallbackIds: fallback.map(p => p.id),
+ jevTypesafeModel: hubBotDecisionProviderDefaultsFor({}, 'jev-typesafe').model,
+ jevTypesafeBaseUrl: hubBotDecisionProviderDefaultsFor({}, 'jev-typesafe').baseUrl,
+ jevOpenrouterBaseUrl: hubBotDecisionProviderDefaultsFor({}, 'jev-openrouter').baseUrl,
  jevModel: hubBotDecisionProviderDefaultsFor({}, 'jev-openrouter').model,
  googleModel: hubBotDecisionProviderDefaultsFor({}, 'google-decision').model,
+ googleBaseUrl: hubBotDecisionProviderDefaultsFor({}, 'google-decision').baseUrl,
  nanoModel: hubBotDecisionProviderDefaultsFor({}, 'openai-nano').model,
+ zaiModel: hubBotDecisionProviderDefaultsFor({}, 'zai-flash').model,
+ ocxModel: hubBotDecisionProviderDefaultsFor({}, 'ocx-proxy').model,
  localModel: hubBotDecisionProviderDefaultsFor({}, 'local-ollama').model,
  localBaseUrl: hubBotDecisionProviderDefaultsFor({}, 'local-ollama').baseUrl,
  localNeedsKey: hubBotDecisionProviderNeedsKey({}, 'local-ollama'),
+ ollayaModel: hubBotDecisionProviderDefaultsFor({}, 'local-ollaya').model,
+ ollayaBaseUrl: hubBotDecisionProviderDefaultsFor({}, 'local-ollaya').baseUrl,
+ ollayaNeedsKey: hubBotDecisionProviderNeedsKey({}, 'local-ollaya'),
  jevNeedsKey: hubBotDecisionProviderNeedsKey({}, 'jev-openrouter'),
+ customNeedsKey: hubBotDecisionProviderNeedsKey({}, 'custom-openai'),
  brokerIds: broker.map(p => p.id),
- brokerModel: hubBotDecisionProviderDefaultsFor({ decision_providers: [{ id: 'local-ollama', default_model: 'qwen3:4b' }] }, 'local-ollama').model,
+ brokerModel: hubBotDecisionProviderDefaultsFor({ decision_providers: [{ id: 'local-ollama', default_model: 'tev1:0.8b' }] }, 'local-ollama').model,
  jevDescription: hubBotDecisionProviderDescription({}, 'jev-openrouter'),
  localDescription: hubBotDecisionProviderDescription({}, 'local-ollama'),
+ ollayaDescription: hubBotDecisionProviderDescription({}, 'local-ollaya'),
+ isLocal: ['local-ollaya', ' Local-Ollama ', 'local-ollama', 'jev-openrouter', ''].map(isHubBotLocalDecisionProvider),
+ ollayaModels: hubBotDecisionLocalModelCatalog('local-ollaya').map(m => m.model),
+ ollamaModels: hubBotDecisionLocalModelCatalog('local-ollama').map(m => m.model),
+ ollayaSizes: hubBotDecisionLocalModelCatalog('local-ollaya').map(m => m.size),
+ noLocalCatalog: [hubBotDecisionLocalModelCatalog('jev-openrouter').length, hubBotDecisionLocalModelCatalog(null).length],
  modes: ['off', 'shadow', 'on', '', null, 'SHADOW'].map(m => hubBotDecisionMode(m)),
  legacyOff: hubBotDecisionModeFromConfig({ decision_enabled: false }),
  legacyOn: hubBotDecisionModeFromConfig({ decision_enabled: true }),
@@ -652,6 +668,7 @@ console.log(JSON.stringify(out));
         self.assertEqual(
             result["fallbackIds"],
             [
+                "jev-typesafe",
                 "jev-openrouter",
                 "google-decision",
                 "google-flash-lite",
@@ -659,32 +676,100 @@ console.log(JSON.stringify(out));
                 "anthropic-haiku",
                 "zai-flash",
                 "ocx-proxy",
+                "local-ollaya",
                 "local-ollama",
                 "custom-openai",
             ],
         )
+        self.assertEqual(len(result["fallbackIds"]), 11)
+        self.assertEqual(result["jevTypesafeModel"], "jev-1.13.0")
+        self.assertEqual(result["jevTypesafeBaseUrl"], "https://api.typesafe.ai/v1/systemone")
+        self.assertEqual(result["jevOpenrouterBaseUrl"], "https://openrouter.ai/api/alpha/decisions")
         self.assertEqual(result["jevModel"], "typesafe/jev-1.14")
         self.assertEqual(result["googleModel"], "gemini-decision-1")
+        self.assertEqual(
+            result["googleBaseUrl"],
+            "https://generativelanguage.googleapis.com/v1beta/decisions",
+        )
         self.assertEqual(result["nanoModel"], "gpt-5-nano")
-        self.assertEqual(result["localModel"], "qwen3:1.7b")
-        self.assertEqual(result["localBaseUrl"], "http://127.0.0.1:11434/v1")
+        self.assertEqual(result["zaiModel"], "glm-5.3-flash")
+        self.assertEqual(result["ocxModel"], "google/gemini-decision-1")
+        self.assertEqual(result["localModel"], "tev1:0.8b")
+        self.assertEqual(result["localBaseUrl"], "http://127.0.0.1:11434/v1/systemone")
         self.assertFalse(result["localNeedsKey"])
+        self.assertEqual(result["ollayaModel"], "laya:multilingual")
+        self.assertEqual(result["ollayaBaseUrl"], "http://127.0.0.1:11435/v1/systemone")
+        self.assertFalse(result["ollayaNeedsKey"])
         self.assertTrue(result["jevNeedsKey"])
+        self.assertFalse(result["customNeedsKey"])
         self.assertEqual(result["brokerIds"], ["local-ollama"])
-        self.assertEqual(result["brokerModel"], "qwen3:4b")
+        self.assertEqual(result["brokerModel"], "tev1:0.8b")
         self.assertEqual(result["jevDescription"], "출력 토큰 0 · 네이티브 디시전")
-        self.assertEqual(result["localDescription"], "로컬 실행")
+        self.assertEqual(result["localDescription"], "출력 토큰 0 · 로컬 Ollama /v1/systemone")
+        self.assertEqual(
+            result["ollayaDescription"],
+            "출력 토큰 0 · 로컬 System-1 (Laya/Decima/Largha)",
+        )
+        self.assertEqual(result["isLocal"], [True, True, True, False, False])
+        self.assertEqual(
+            result["ollayaModels"],
+            [
+                "laya:multilingual",
+                "decima:agent",
+                "largha",
+                "decima:small",
+                "winnow:e4b",
+                "clef",
+            ],
+        )
+        self.assertEqual(
+            result["ollamaModels"],
+            [
+                "tev1:0.8b",
+                "tev1:4b",
+                "pplx-decider:flash",
+                "d1-omni",
+                "nimble",
+                "clef-flash",
+            ],
+        )
+        self.assertEqual(result["ollayaSizes"][0], "~680MB")
+        self.assertEqual(result["noLocalCatalog"], [0, 0])
         self.assertEqual(result["modes"], ["off", "shadow", "on", "off", "off", "shadow"])
         self.assertEqual(result["legacyOff"], "off")
         self.assertEqual(result["legacyOn"], "on")
         self.assertEqual(result["explicitShadow"], "shadow")
         self.assertEqual(result["enabledForMode"], [False, True, True])
+        # Generative leftovers from the pre-System-1 local catalog are gone.
+        self.assertNotIn("qwen3:1.7b", self.html)
+        self.assertNotIn("qwen3:4b", self.html)
+        self.assertNotIn("gemma3:4b", self.html)
+        self.assertNotIn("llama3.2:3b", self.html)
+        # The static first-paint select mirrors all 11 providers.
+        select_start = self.html.index('id="hubbotDecisionProvider"')
+        select_block = self.html[select_start : self.html.index("</select>", select_start)]
+        for provider_id in (
+            "jev-typesafe",
+            "jev-openrouter",
+            "google-decision",
+            "google-flash-lite",
+            "openai-nano",
+            "anthropic-haiku",
+            "zai-flash",
+            "ocx-proxy",
+            "local-ollaya",
+            "local-ollama",
+            "custom-openai",
+        ):
+            with self.subTest(option=provider_id):
+                self.assertEqual(select_block.count(f'<option value="{provider_id}"'), 1)
+        self.assertIn("<option value=\"local-ollaya\">", select_block)
 
     def test_decision_payload_matches_shared_api_contract(self) -> None:
         result = self._run_helpers(
             """
 const out = {
- shadow: buildHubBotDecisionPayload({ mode: 'shadow', provider: 'local-ollama', model: 'qwen3:1.7b', baseUrl: 'http://127.0.0.1:11434/v1', threshold: '0.82', apiKey: '  sk-dec  ' }),
+ shadow: buildHubBotDecisionPayload({ mode: 'shadow', provider: 'local-ollama', model: 'tev1:0.8b', baseUrl: 'http://127.0.0.1:11434/v1/systemone', threshold: '0.82', apiKey: '  sk-dec  ' }),
  off: buildHubBotDecisionPayload({ mode: 'off', provider: 'jev-openrouter', model: 'typesafe/jev-1.14' }),
  legacy: buildHubBotDecisionPayload({ enabled: true, provider: 'openai-nano' }),
  clear: buildHubBotDecisionPayload({ mode: 'on', provider: 'openai-nano', clearApiKey: true }),
@@ -697,8 +782,8 @@ console.log(JSON.stringify(out));
         self.assertEqual(shadow["decision_mode"], "shadow")
         self.assertTrue(shadow["decision_enabled"])
         self.assertEqual(shadow["decision_provider"], "local-ollama")
-        self.assertEqual(shadow["decision_model"], "qwen3:1.7b")
-        self.assertEqual(shadow["decision_base_url"], "http://127.0.0.1:11434/v1")
+        self.assertEqual(shadow["decision_model"], "tev1:0.8b")
+        self.assertEqual(shadow["decision_base_url"], "http://127.0.0.1:11434/v1/systemone")
         self.assertEqual(shadow["decision_confidence_threshold"], 0.82)
         self.assertEqual(shadow["decision_api_key"], "sk-dec")
         self.assertEqual(result["off"]["decision_mode"], "off")
@@ -721,10 +806,25 @@ console.log(JSON.stringify({
  items: hubBotDecisionStatsItems(stats).map(item => item.label + '=' + item.value),
  summary: hubBotDecisionTestSummary({ verdict: 'fast', local_prob: 0.87, latency_ms: 41.4 }),
  failed: [hubBotDecisionTestFailed({ ok: false }), hubBotDecisionTestFailed({ verdict: 'fast' }), hubBotDecisionTestFailed({ error: 'boom' })],
- localStatus: hubBotDecisionLocalStatus({ installed: true, running: true, models: [{ model: 'qwen3:1.7b' }, 'gemma3:4b'] }),
- localMissing: hubBotDecisionLocalStatus({}),
- installed: hubBotDecisionLocalModelInstalled({ models: ['qwen3:1.7b'] }, 'qwen3:1.7b'),
- notInstalled: hubBotDecisionLocalModelInstalled({ models: ['gemma3:4b'] }, 'qwen3:1.7b'),
+ localStatus: hubBotDecisionLocalStatus({ installed: true, running: true, models: [{ model: 'tev1:0.8b' }, 'laya:multilingual'] }, 'local-ollama'),
+ localMissing: hubBotDecisionLocalStatus({}, 'local-ollama'),
+ serverStatus: hubBotDecisionLocalStatus({
+  runtime_installed: true,
+  runtime_running: true,
+  installed_models: ['largha:latest', 'tev1:0.8b'],
+  recommended_models: [
+   { id: 'largha', label: 'Largha 144M · 초경량 CPU', size_hint: '~330MB' },
+   { model: 'laya:preview', size: '~700MB' },
+  ],
+ }, 'local-ollaya'),
+ legacyShape: hubBotDecisionLocalStatus({ ollama_installed: true, ollama_running: false, installed_models: ['decima:agent'] }),
+ fallbackRecommended: hubBotDecisionLocalStatus({ installed_models: ['tev1:0.8b'] }, 'local-ollama').recommended.map(m => m.model),
+ ollayaFallbackRecommended: hubBotDecisionLocalStatus({}, 'local-ollaya').recommended.map(m => m.model),
+ noProviderRecommended: hubBotDecisionLocalStatus({}).recommended.length,
+ installed: hubBotDecisionLocalModelInstalled({ models: ['tev1:0.8b'] }, 'tev1:0.8b', 'local-ollama'),
+ latestMatch: hubBotDecisionLocalModelInstalled({ installed_models: ['largha:latest'] }, 'largha', 'local-ollaya'),
+ notInstalled: hubBotDecisionLocalModelInstalled({ models: ['laya:multilingual'] }, 'decima:agent', 'local-ollaya'),
+ jevSpec: hubBotDecisionModelSpec('jev-1.13.0', 'local-ollaya'),
 }));
 """
         )
@@ -746,40 +846,89 @@ console.log(JSON.stringify({
         self.assertIn("0.87", result["summary"])
         self.assertIn("41ms", result["summary"])
         self.assertEqual(result["failed"], [True, False, True])
-        self.assertEqual(result["localStatus"]["models"], ["qwen3:1.7b", "gemma3:4b"])
+        self.assertEqual(result["localStatus"]["models"], ["tev1:0.8b", "laya:multilingual"])
         self.assertIn("설치됨", result["localStatus"]["label"])
         self.assertEqual(result["localStatus"]["tone"], "is-ok")
         self.assertEqual(result["localMissing"]["label"], "미설치")
+        # Server recommended_models wins over the provider fallback list.
+        self.assertEqual(
+            result["serverStatus"]["recommended"],
+            [
+                {"model": "largha", "label": "Largha 144M · 초경량 CPU", "size": "~330MB"},
+                {"model": "laya:preview", "label": "laya:preview", "size": "~700MB"},
+            ],
+        )
+        self.assertTrue(result["serverStatus"]["installed"])
+        self.assertTrue(result["serverStatus"]["running"])
+        self.assertEqual(result["serverStatus"]["models"], ["largha:latest", "tev1:0.8b"])
+        # Legacy runtime_*/ollama_* aliases still resolve.
+        self.assertEqual(result["legacyShape"]["models"], ["decima:agent"])
+        self.assertTrue(result["legacyShape"]["installed"])
+        self.assertFalse(result["legacyShape"]["running"])
+        # Per-provider fallback catalogs when the server omits recommended_models.
+        self.assertEqual(
+            result["fallbackRecommended"],
+            ["tev1:0.8b", "tev1:4b", "pplx-decider:flash", "d1-omni", "nimble", "clef-flash"],
+        )
+        self.assertEqual(
+            result["ollayaFallbackRecommended"],
+            ["laya:multilingual", "decima:agent", "largha", "decima:small", "winnow:e4b", "clef"],
+        )
+        self.assertEqual(result["noProviderRecommended"], 0)
         self.assertTrue(result["installed"])
+        self.assertTrue(result["latestMatch"])
         self.assertFalse(result["notInstalled"])
+        self.assertEqual(result["jevSpec"]["label"], "jev-1.13.0")
 
     def test_local_install_requires_explicit_user_confirmation(self) -> None:
         start = self.html.index("async function installHubBotDecisionLocalModel(")
         end = self.html.index("async function resetHubBotConfig(", start)
         install_fn = self.html[start:end]
-        self.assertIn("window.confirm(hubBotDecisionInstallConfirmText(name))", install_fn)
+        self.assertIn("async function installHubBotDecisionLocalModel(model, providerId)", install_fn)
+        self.assertIn("window.confirm(hubBotDecisionInstallConfirmText(name, pid))", install_fn)
         self.assertIn("if (!confirmed) {", install_fn)
-        self.assertIn("hubBotDecisionInstallBody(name)", install_fn)
+        self.assertIn("hubBotDecisionInstallBody(name, pid)", install_fn)
         post_index = install_fn.index("/api/hubbot/decision/local-install")
         self.assertLess(install_fn.index("window.confirm("), post_index)
         self.assertLess(install_fn.index("if (!confirmed) {"), post_index)
         self.assertIn("return;", install_fn[install_fn.index("if (!confirmed) {") : post_index])
         # The confirmed flag is only produced by the helper invoked after the prompt.
         self.assertNotIn("confirmed: true", install_fn)
-        self.assertIn("function hubBotDecisionInstallBody(model)", self.helpers)
+        self.assertIn("function hubBotDecisionInstallBody(model, providerId)", self.helpers)
         result = self._run_helpers(
             """
 console.log(JSON.stringify({
- body: hubBotDecisionInstallBody(' qwen3:1.7b '),
- confirm: hubBotDecisionInstallConfirmText('qwen3:1.7b'),
+ body: hubBotDecisionInstallBody(' tev1:0.8b ', 'local-ollama'),
+ ollayaBody: hubBotDecisionInstallBody('laya:multilingual', 'local-ollaya'),
+ legacyBody: hubBotDecisionInstallBody('largha'),
+ confirm: hubBotDecisionInstallConfirmText('tev1:0.8b', 'local-ollama'),
+ ollayaConfirm: hubBotDecisionInstallConfirmText('largha', 'local-ollaya'),
  unknown: hubBotDecisionInstallConfirmText('mystery:1b'),
- spec: hubBotDecisionModelSpec('qwen3:1.7b'),
+ spec: hubBotDecisionModelSpec('tev1:0.8b', 'local-ollama'),
+ ollayaSpec: hubBotDecisionModelSpec('laya:multilingual', 'local-ollaya'),
 }));
 """
         )
-        self.assertEqual(result["body"], {"model": "qwen3:1.7b", "confirmed": True})
-        self.assertEqual(result["confirm"], "Qwen 3 1.7B (~1.4 GB) 로컬 모델을 서버에 다운로드·설치할까요?")
-        self.assertEqual(result["spec"]["model"], "qwen3:1.7b")
+        self.assertEqual(
+            result["body"],
+            {"provider": "local-ollama", "model": "tev1:0.8b", "confirmed": True},
+        )
+        self.assertEqual(
+            result["ollayaBody"],
+            {"provider": "local-ollaya", "model": "laya:multilingual", "confirmed": True},
+        )
+        self.assertEqual(result["legacyBody"], {"model": "largha", "confirmed": True})
+        self.assertEqual(
+            result["confirm"],
+            "Tev1 0.8B · 초경량 라우팅 (~600MB) 로컬 모델을 서버에 다운로드·설치할까요?",
+        )
+        self.assertEqual(
+            result["ollayaConfirm"],
+            "Largha 144M · 초경량 CPU (~330MB) 로컬 모델을 서버에 다운로드·설치할까요?",
+        )
+        self.assertEqual(result["spec"]["model"], "tev1:0.8b")
+        self.assertEqual(result["spec"]["size"], "~600MB")
+        self.assertEqual(result["ollayaSpec"]["model"], "laya:multilingual")
         self.assertIn("mystery:1b", result["unknown"])
 
     def test_decision_endpoints_and_dom_wiring(self) -> None:
@@ -808,14 +957,38 @@ console.log(JSON.stringify({
             "function renderHubBotDecisionStats()",
             "function renderHubBotDecisionLocalPanel()",
             "function testHubBotDecision()",
-            "function installHubBotDecisionLocalModel(model)",
+            "function installHubBotDecisionLocalModel(model, providerId)",
+            "function isHubBotLocalDecisionProvider(providerId)",
+            "function hubBotDecisionLocalModelCatalog(providerId)",
             "hubBotDecisionProviderCatalog(hubBotConfigCache)",
             "renderHubBotDecisionSection();",
             "buildHubBotDecisionPayload(collectHubBotDecisionFormValues())",
-            "hubBotOptionalGet('/api/hubbot/decision/local-status')",
+            "hubBotOptionalGet('/api/hubbot/decision/local-status?provider=' + encodeURIComponent(pid))",
         ):
             with self.subTest(token=token):
                 self.assertIn(token, self.html)
+        # Both local System-1 providers page the same provider-scoped local panel.
+        panel_start = self.html.index("function renderHubBotDecisionLocalPanel()")
+        panel_fn = self.html[panel_start : self.html.index("async function loadHubBotDecisionLocalStatus(", panel_start)]
+        self.assertIn("isHubBotLocalDecisionProvider(provider)", panel_fn)
+        self.assertIn("로컬 Ollaya (System-1 · 승인 후 설치)", panel_fn)
+        self.assertIn("로컬 Ollama (/v1/systemone · 승인 후 설치)", panel_fn)
+        self.assertIn("hubBotDecisionLocalStatusCache.provider === pid", panel_fn)
+        self.assertIn("cache.recommended", panel_fn)
+        self.assertIn("hubBotDecisionLocalModelCatalog(pid)", panel_fn)
+        self.assertIn("installHubBotDecisionLocalModel(spec.model, pid)", panel_fn)
+        self.assertNotIn("provider !== 'local-ollama'", panel_fn)
+        load_start = self.html.index("async function loadHubBotDecisionLocalStatus(")
+        load_fn = self.html[load_start : self.html.index("function applyHubBotDecisionProviderDefaults(", load_start)]
+        self.assertIn("encodeURIComponent(pid)", load_fn)
+        self.assertIn("hubBotDecisionLocalStatus(res, pid)", load_fn)
+        self.assertIn("provider: pid", load_fn)
+        for forbidden in FORBIDDEN_HTML_WRITERS:
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, panel_fn)
+                self.assertNotIn(forbidden, load_fn)
+        self.assertIn("textContent", panel_fn)
+        self.assertIn("isHubBotLocalDecisionProvider(provider)", self.html)
         # Options and telemetry rows are built with DOM APIs only.
         stats_start = self.html.index("function renderHubBotDecisionStats()")
         stats_fn = self.html[stats_start : self.html.index("function renderHubBotDecisionLocalPanel(", stats_start)]

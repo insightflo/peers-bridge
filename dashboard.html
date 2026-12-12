@@ -3606,14 +3606,16 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
      <div class="hubbot-field-grid">
       <label for="hubbotDecisionProvider">판단 모델 제공자</label>
       <select id="hubbotDecisionProvider" name="decision_provider" aria-describedby="hubbotDecisionProviderHint">
+       <option value="jev-typesafe">TypeSafe Jev (Direct · System One)</option>
        <option value="jev-openrouter">TypeSafe Jev (typesafe/jev-1.14)</option>
        <option value="google-decision">Google Gemini Decision 1 (gemini-decision-1)</option>
        <option value="google-flash-lite">Google Gemini Flash-Lite</option>
        <option value="openai-nano">OpenAI GPT-5 nano (gpt-5-nano)</option>
        <option value="anthropic-haiku">Anthropic Claude Haiku</option>
-       <option value="zai-flash">Z.AI GLM Flash</option>
+       <option value="zai-flash">Z.AI GLM Flash (glm-5.3-flash)</option>
        <option value="ocx-proxy">OpenCodex 게이트웨이 (ocx)</option>
-       <option value="local-ollama">로컬 Ollama (사용자 승인 후 설치)</option>
+       <option value="local-ollaya">로컬 Ollaya (System-1)</option>
+       <option value="local-ollama">로컬 Ollama (/v1/systemone)</option>
        <option value="custom-openai">직접 입력 (OpenAI 호환)</option>
       </select>
       <span id="hubbotDecisionProviderHint" class="hubbot-key-hint">선택하면 기본 모델과 Base URL이 자동으로 채워집니다.</span>
@@ -29550,22 +29552,81 @@ function hubBotSettingsSummaryText(cfg, hb) {
 const HUBBOT_DECISION_MODES = Object.freeze(['off', 'shadow', 'on']);
 const HUBBOT_DECISION_DEFAULT_THRESHOLD = 0.7;
 const HUBBOT_DECISION_PROVIDER_FALLBACK = Object.freeze([
- { id: 'jev-openrouter', label: 'TypeSafe Jev (typesafe/jev-1.14)', baseUrl: 'https://openrouter.ai/api/v1', model: 'typesafe/jev-1.14', needsKey: true, descKo: '출력 토큰 0 · 네이티브 디시전', descEn: 'Zero output tokens · native decision' },
- { id: 'google-decision', label: 'Google Gemini Decision 1', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-decision-1', needsKey: true, descKo: '출력 토큰 0 · 네이티브 디시전', descEn: 'Zero output tokens · native decision' },
+ { id: 'jev-typesafe', label: 'TypeSafe Jev (Direct · System One)', baseUrl: 'https://api.typesafe.ai/v1/systemone', model: 'jev-1.13.0', needsKey: true, descKo: '출력 토큰 0 · 네이티브 디시전', descEn: 'Zero output tokens · native decision' },
+ { id: 'jev-openrouter', label: 'TypeSafe Jev (typesafe/jev-1.14)', baseUrl: 'https://openrouter.ai/api/alpha/decisions', model: 'typesafe/jev-1.14', needsKey: true, descKo: '출력 토큰 0 · 네이티브 디시전', descEn: 'Zero output tokens · native decision' },
+ { id: 'google-decision', label: 'Google Gemini Decision 1', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/decisions', model: 'gemini-decision-1', needsKey: true, descKo: '출력 토큰 0 · 네이티브 디시전', descEn: 'Zero output tokens · native decision' },
  { id: 'google-flash-lite', label: 'Google Gemini Flash-Lite', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash-lite', needsKey: true, descKo: '초경량 분류', descEn: 'Ultra-light classifier' },
  { id: 'openai-nano', label: 'OpenAI GPT-5 nano', baseUrl: 'https://api.openai.com/v1', model: 'gpt-5-nano', needsKey: true, descKo: '초경량 분류', descEn: 'Ultra-light classifier' },
  { id: 'anthropic-haiku', label: 'Anthropic Claude Haiku', baseUrl: 'https://api.anthropic.com', model: 'claude-haiku-4-5', needsKey: true, descKo: '초경량 분류', descEn: 'Ultra-light classifier' },
- { id: 'zai-flash', label: 'Z.AI GLM Flash', baseUrl: 'https://api.z.ai/api/coding/paas/v4', model: 'glm-4.5-flash', needsKey: true, descKo: '초경량 분류', descEn: 'Ultra-light classifier' },
- { id: 'ocx-proxy', label: 'OpenCodex 게이트웨이 (ocx)', baseUrl: 'http://127.0.0.1:8080/v1', model: 'glm-zcode/glm-5.3', needsKey: false, descKo: '출력 토큰 0 · 로컬 게이트웨이', descEn: 'Zero output tokens · local gateway' },
- { id: 'local-ollama', label: '로컬 Ollama (사용자 승인 후 설치)', baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen3:1.7b', needsKey: false, descKo: '로컬 실행', descEn: 'Runs locally' },
- { id: 'custom-openai', label: '직접 입력 (OpenAI 호환)', baseUrl: '', model: '', needsKey: true, descKo: '직접 설정', descEn: 'Custom setup' },
+ { id: 'zai-flash', label: 'Z.AI GLM Flash', baseUrl: 'https://api.z.ai/api/coding/paas/v4', model: 'glm-5.3-flash', needsKey: true, descKo: '초경량 분류', descEn: 'Ultra-light classifier' },
+ { id: 'ocx-proxy', label: 'OpenCodex 게이트웨이 (ocx)', baseUrl: 'http://127.0.0.1:8080/v1', model: 'google/gemini-decision-1', needsKey: false, descKo: '출력 토큰 0 · 로컬 게이트웨이', descEn: 'Zero output tokens · local gateway' },
+ { id: 'local-ollaya', label: '로컬 Ollaya (System-1)', baseUrl: 'http://127.0.0.1:11435/v1/systemone', model: 'laya:multilingual', needsKey: false, descKo: '출력 토큰 0 · 로컬 System-1 (Laya/Decima/Largha)', descEn: 'Zero output tokens · local System-1 (Ollaya)' },
+ { id: 'local-ollama', label: '로컬 Ollama (/v1/systemone)', baseUrl: 'http://127.0.0.1:11434/v1/systemone', model: 'tev1:0.8b', needsKey: false, descKo: '출력 토큰 0 · 로컬 Ollama /v1/systemone', descEn: 'Zero output tokens · local Ollama /v1/systemone' },
+ { id: 'custom-openai', label: '직접 입력 (OpenAI 호환)', baseUrl: '', model: '', needsKey: false, descKo: '직접 설정', descEn: 'Custom setup' },
 ]);
-const HUBBOT_DECISION_LOCAL_MODELS = Object.freeze([
- { model: 'qwen3:1.7b', label: 'Qwen 3 1.7B', size: '~1.4 GB' },
- { model: 'qwen3:4b', label: 'Qwen 3 4B', size: '~2.6 GB' },
- { model: 'gemma3:4b', label: 'Gemma 3 4B', size: '~3.3 GB' },
- { model: 'llama3.2:3b', label: 'Llama 3.2 3B', size: '~2.0 GB' },
-]);
+// Per-provider System-1 model catalogs (fallback only; the hub server owns recommended_models).
+const HUBBOT_DECISION_LOCAL_MODELS = Object.freeze({
+ 'local-ollaya': Object.freeze([
+  { model: 'laya:multilingual', label: 'Laya Multilingual 322M · 한국어/다국어 기본', size: '~680MB' },
+  { model: 'decima:agent', label: 'Decima Agent 321M · 에이전트 의사결정', size: '~1.3GB' },
+  { model: 'largha', label: 'Largha 144M · 초경량 CPU', size: '~330MB' },
+  { model: 'decima:small', label: 'Decima Small 122M · 초경량 다국어', size: '~500MB' },
+  { model: 'winnow:e4b', label: 'Winnow E4B · 고정확도(GPU/Apple Silicon)', size: '~4.5GB' },
+  { model: 'clef', label: 'Clef-Flash 9B · Cloudflare(GPU)', size: '~5.8GB' },
+ ]),
+ 'local-ollama': Object.freeze([
+  { model: 'tev1:0.8b', label: 'Tev1 0.8B · 초경량 라우팅', size: '~600MB' },
+  { model: 'tev1:4b', label: 'Tev1 4B · 균형 라우팅', size: '~2.6GB' },
+  { model: 'pplx-decider:flash', label: 'Perplexity Decider Flash 4B · 고정확도', size: '~2.6GB' },
+  { model: 'd1-omni', label: 'Liquid d1-omni 600M · 경량 보정', size: '~500MB' },
+  { model: 'nimble', label: 'Nimble 9B · Bespoke(GPU)', size: '~5.5GB' },
+  { model: 'clef-flash', label: 'Clef-Flash 9B · Cloudflare(GPU)', size: '~5.8GB' },
+ ]),
+});
+function isHubBotLocalDecisionProvider(providerId) {
+ const id = text(providerId).trim().toLowerCase();
+ return id === 'local-ollaya' || id === 'local-ollama';
+}
+function hubBotDecisionLocalProviderId(providerId) {
+ const id = text(providerId).trim().toLowerCase();
+ return isHubBotLocalDecisionProvider(id) ? id : '';
+}
+function hubBotDecisionLocalModelCatalog(providerId) {
+ const pid = hubBotDecisionLocalProviderId(providerId);
+ const list = pid ? HUBBOT_DECISION_LOCAL_MODELS[pid] : null;
+ if (!Array.isArray(list)) return [];
+ return list.map(entry => ({ ...entry }));
+}
+function hubBotDecisionPick() {
+ for (let i = 0; i < arguments.length; i += 1) {
+  const value = arguments[i];
+  if (value !== undefined && value !== null) return value;
+ }
+ return undefined;
+}
+function hubBotDecisionLocalModelEntry(raw) {
+ if (typeof raw === 'string') {
+  const id = text(raw).trim();
+  return id ? { model: id, label: id, size: '' } : null;
+ }
+ const obj = hubBotPlainObject(raw);
+ if (!obj) return null;
+ const id = text(hubBotDecisionPick(obj.id, obj.model, obj.name, obj.tag)).trim();
+ if (!id) return null;
+ return {
+  model: id,
+  label: text(hubBotDecisionPick(obj.label, obj.title, obj.description)).trim() || id,
+  size: text(hubBotDecisionPick(obj.size_hint, obj.size, obj.download_size)).trim(),
+ };
+}
+function hubBotDecisionLocalModelName(value) {
+ return text(value).trim().toLowerCase().replace(/:latest$/, '');
+}
+function hubBotDecisionLocalModelMatches(installedName, wantedName) {
+ const left = hubBotDecisionLocalModelName(installedName);
+ const right = hubBotDecisionLocalModelName(wantedName);
+ return Boolean(left) && Boolean(right) && left === right;
+}
 function hubBotDecisionMode(value, legacyEnabled) {
  const raw = text(value).trim().toLowerCase();
  if (HUBBOT_DECISION_MODES.indexOf(raw) >= 0) return raw;
@@ -29692,37 +29753,55 @@ function hubBotDecisionTestFailed(res) {
  if (src.ok === false || src.success === false) return true;
  return Boolean(text(src.error).trim());
 }
-function hubBotDecisionModelSpec(model) {
+function hubBotDecisionModelSpec(model, providerId) {
  const id = text(model).trim();
- const found = HUBBOT_DECISION_LOCAL_MODELS.find(entry => entry.model === id);
- if (found) return { ...found };
+ const scopes = [];
+ if (providerId) scopes.push(hubBotDecisionLocalModelCatalog(providerId));
+ for (const pid of Object.keys(HUBBOT_DECISION_LOCAL_MODELS)) scopes.push(hubBotDecisionLocalModelCatalog(pid));
+ for (const list of scopes) {
+  const found = list.find(entry => entry.model === id);
+  if (found) return { ...found };
+ }
  return { model: id, label: id || t('로컬 모델', 'local model'), size: t('크기 미확인', 'size unknown') };
 }
-function hubBotDecisionInstallConfirmText(model) {
- const spec = hubBotDecisionModelSpec(model);
+function hubBotDecisionInstallConfirmText(model, providerId) {
+ const spec = hubBotDecisionModelSpec(model, providerId);
  const label = text(spec.label).trim() || spec.model;
  const size = text(spec.size).trim();
  return t(label + (size ? ' (' + size + ')' : '') + ' 로컬 모델을 서버에 다운로드·설치할까요?', 'Download and install ' + label + (size ? ' (' + size + ')' : '') + ' on the server now?');
 }
-function hubBotDecisionInstallBody(model) {
- return { model: text(model).trim(), confirmed: true };
+function hubBotDecisionInstallBody(model, providerId) {
+ const body = { model: text(model).trim(), confirmed: true };
+ const pid = text(providerId).trim();
+ if (pid) body.provider = pid;
+ return body;
 }
-function hubBotDecisionLocalStatus(raw) {
+function hubBotDecisionLocalStatus(raw, providerId) {
  const src = hubBotPlainObject(raw) || {};
- const installed = src.installed === true || src.ollama_installed === true || src.available === true;
- const running = src.running === true || src.ollama_running === true || (installed && src.running !== false);
- const listRaw = Array.isArray(src.models) ? src.models : (Array.isArray(src.installed_models) ? src.installed_models : []);
+ const installed = hubBotDecisionPick(src.runtime_installed, src.ollama_installed, src.installed, src.available) === true;
+ const runningRaw = hubBotDecisionPick(src.runtime_running, src.ollama_running, src.running);
+ const running = runningRaw === true || (installed && runningRaw !== false);
+ const listRaw = hubBotDecisionPick(src.installed_models, src.models);
  const models = [];
- for (const entry of listRaw) {
-  const obj = hubBotPlainObject(entry);
-  const name = typeof entry === 'string' ? entry.trim() : text(obj && (obj.model || obj.name)).trim();
-  if (name && models.indexOf(name) < 0) models.push(name);
+ for (const entry of Array.isArray(listRaw) ? listRaw : []) {
+  const parsed = hubBotDecisionLocalModelEntry(entry);
+  if (parsed && models.indexOf(parsed.model) < 0) models.push(parsed.model);
+ }
+ const recommended = [];
+ for (const entry of Array.isArray(src.recommended_models) ? src.recommended_models : []) {
+  const parsed = hubBotDecisionLocalModelEntry(entry);
+  if (parsed && !recommended.some(existing => hubBotDecisionLocalModelMatches(existing.model, parsed.model))) recommended.push(parsed);
+ }
+ if (!recommended.length) {
+  for (const spec of hubBotDecisionLocalModelCatalog(providerId)) recommended.push({ ...spec });
  }
  const label = installed ? (running ? t('설치됨 · 실행 중', 'Installed · running') : t('설치됨', 'Installed')) : t('미설치', 'Not installed');
- return { installed, running, models, label, tone: installed ? 'is-ok' : 'is-off' };
+ return { installed, running, models, recommended, label, tone: installed ? 'is-ok' : 'is-off' };
 }
-function hubBotDecisionLocalModelInstalled(raw, model) {
- return hubBotDecisionLocalStatus(raw).models.indexOf(text(model).trim()) >= 0;
+function hubBotDecisionLocalModelInstalled(raw, model, providerId) {
+ const wanted = text(model).trim();
+ if (!wanted) return false;
+ return hubBotDecisionLocalStatus(raw, providerId).models.some(entry => hubBotDecisionLocalModelMatches(entry, wanted));
 }
 function buildHubBotDecisionPayload(values = {}) {
  const v = hubBotPlainObject(values) || {};
@@ -30423,7 +30502,7 @@ async function testHubBotConnection() {
  }
 }
 let hubBotDecisionLocalStatusCache = null;
-let hubBotDecisionLocalLoading = false;
+let hubBotDecisionLocalLoading = '';
 let hubBotDecisionInstalling = false;
 
 function collectHubBotDecisionFormValues() {
@@ -30483,12 +30562,27 @@ function renderHubBotDecisionLocalPanel() {
  if (!panel) return;
  const sel = $('hubbotDecisionProvider');
  const provider = text(sel ? sel.value : '').trim();
- if (provider !== 'local-ollama') {
+ if (!isHubBotLocalDecisionProvider(provider)) {
   panel.hidden = true;
   return;
  }
  panel.hidden = false;
- const cache = hubBotDecisionLocalStatusCache;
+ const pid = hubBotDecisionLocalProviderId(provider);
+ const ollaya = pid === 'local-ollaya';
+ const titleEl = $('hubbotDecisionLocalTitle');
+ if (titleEl) {
+  titleEl.textContent = ollaya
+   ? t('로컬 Ollaya (System-1 · 승인 후 설치)', 'Local Ollaya (System-1 · install with approval)')
+   : t('로컬 Ollama (/v1/systemone · 승인 후 설치)', 'Local Ollama (/v1/systemone · install with approval)');
+ }
+ const hintEl = $('hubbotDecisionLocalHint');
+ if (hintEl) {
+  hintEl.textContent = t(
+   '서버에서 실행되는 출력 토큰 0 System-1 모델입니다. 설치 전에 모델 이름과 대략적인 다운로드 크기를 확인하고 한 번 더 승인해 주세요.',
+   'Zero-output-token System-1 models that run on the server. Check the model name and download size, then approve the install once more.'
+  );
+ }
+ const cache = hubBotDecisionLocalStatusCache && hubBotDecisionLocalStatusCache.provider === pid ? hubBotDecisionLocalStatusCache : null;
  const stateEl = $('hubbotDecisionLocalState');
  if (stateEl) {
   stateEl.textContent = cache ? cache.label : t('확인 중…', 'Checking…');
@@ -30498,50 +30592,61 @@ function renderHubBotDecisionLocalPanel() {
  if (!host) return;
  host.replaceChildren();
  if (!cache) {
-  host.append(el('p', 'hubbot-ops-empty', t('로컬 Ollama 상태를 확인하는 중입니다.', 'Checking the local Ollama status.')));
+  host.append(el('p', 'hubbot-ops-empty', ollaya
+   ? t('로컬 Ollaya 상태를 확인하는 중입니다.', 'Checking the local Ollaya status.')
+   : t('로컬 Ollama 상태를 확인하는 중입니다.', 'Checking the local Ollama status.')));
   return;
  }
  if (!cache.installed) {
-  host.append(el('p', 'hubbot-card-note', t('서버에 Ollama가 설치되어 있지 않습니다. 아래 모델을 설치하면 로컬에서 바로 판단합니다.', 'Ollama is not installed on the server. Install one of the models below to decide locally.')));
+  host.append(el('p', 'hubbot-card-note', ollaya
+   ? t('서버에 Ollaya System-1 런타임이 설치되어 있지 않습니다. 아래 모델을 설치하면 로컬에서 바로 판단합니다.', 'The Ollaya System-1 runtime is not installed on the server. Install one of the models below to decide locally.')
+   : t('서버에 Ollama /v1/systemone 런타임이 설치되어 있지 않습니다. 아래 모델을 설치하면 로컬에서 바로 판단합니다.', 'The Ollama /v1/systemone runtime is not installed on the server. Install one of the models below to decide locally.')));
  }
- for (const spec of HUBBOT_DECISION_LOCAL_MODELS) {
-  const installed = cache.models.indexOf(spec.model) >= 0;
+ const specs = Array.isArray(cache.recommended) && cache.recommended.length ? cache.recommended : hubBotDecisionLocalModelCatalog(pid);
+ for (const spec of specs) {
+  const installed = cache.models.some(entry => hubBotDecisionLocalModelMatches(entry, spec.model));
   const row = el('div', 'hubbot-decision-model');
   row.setAttribute('role', 'listitem');
   const body = el('span', 'hubbot-decision-model-body');
-  body.append(el('span', 'hubbot-decision-model-name', spec.label + ' · ' + spec.model));
-  body.append(el('span', 'hubbot-decision-model-size', spec.size));
+  const label = text(spec.label).trim() || spec.model;
+  const size = text(spec.size).trim();
+  body.append(el('span', 'hubbot-decision-model-name', label.indexOf(spec.model) >= 0 ? label : label + ' · ' + spec.model));
+  if (size) body.append(el('span', 'hubbot-decision-model-size', size));
   row.append(body);
   const acts = el('div', 'hubbot-decision-model-acts');
   const btn = el('button', installed ? 'hubbot-ops-badge is-active' : '', installed ? t('선택', 'Select') : t('승인 후 설치', 'Install with approval'));
   btn.type = 'button';
-  btn.setAttribute('aria-label', installed ? t(spec.label + ' 모델 선택', 'Select the ' + spec.label + ' model') : t(spec.label + ' 모델 승인 후 설치', 'Install the ' + spec.label + ' model after approval'));
+  btn.setAttribute('aria-label', installed ? t(label + ' 모델 선택', 'Select the ' + label + ' model') : t(label + ' 모델 승인 후 설치', 'Install the ' + label + ' model after approval'));
   if (installed) {
    btn.addEventListener('click', () => {
     if ($('hubbotDecisionModel')) $('hubbotDecisionModel').value = spec.model;
-    status('hubbotDecisionLocalStatus', t(spec.label + ' 모델을 선택했습니다.', 'Selected the ' + spec.label + ' model.'), 'success');
+    status('hubbotDecisionLocalStatus', t(label + ' 모델을 선택했습니다.', 'Selected the ' + label + ' model.'), 'success');
    });
   } else {
-   btn.addEventListener('click', () => { void installHubBotDecisionLocalModel(spec.model); });
+   btn.addEventListener('click', () => { void installHubBotDecisionLocalModel(spec.model, pid); });
   }
   acts.append(btn);
   row.append(acts);
   host.append(row);
  }
 }
-async function loadHubBotDecisionLocalStatus(force = false) {
+async function loadHubBotDecisionLocalStatus(providerId, force = false) {
+ const pid = hubBotDecisionLocalProviderId(providerId);
+ if (!pid) return null;
  if (!hubBotSnapshot()) return null;
- if (hubBotDecisionLocalLoading) return hubBotDecisionLocalStatusCache;
- if (!force && hubBotDecisionLocalStatusCache) return hubBotDecisionLocalStatusCache;
- hubBotDecisionLocalLoading = true;
- const unavailable = { installed: false, running: false, models: [], label: t('확인 불가', 'Unavailable'), tone: '' };
+ const cached = hubBotDecisionLocalStatusCache && hubBotDecisionLocalStatusCache.provider === pid ? hubBotDecisionLocalStatusCache : null;
+ if (hubBotDecisionLocalLoading === pid) return cached;
+ if (!force && cached) return cached;
+ hubBotDecisionLocalLoading = pid;
+ const unavailable = { provider: pid, installed: false, running: false, models: [], recommended: hubBotDecisionLocalModelCatalog(pid), label: t('확인 불가', 'Unavailable'), tone: '' };
  try {
-  const res = await hubBotOptionalGet('/api/hubbot/decision/local-status');
-  hubBotDecisionLocalStatusCache = res ? hubBotDecisionLocalStatus(res) : unavailable;
+  const res = await hubBotOptionalGet('/api/hubbot/decision/local-status?provider=' + encodeURIComponent(pid));
+  const status = res ? hubBotDecisionLocalStatus(res, pid) : null;
+  hubBotDecisionLocalStatusCache = status ? { provider: pid, ...status } : unavailable;
  } catch {
   hubBotDecisionLocalStatusCache = unavailable;
  } finally {
-  hubBotDecisionLocalLoading = false;
+  hubBotDecisionLocalLoading = '';
  }
  renderHubBotDecisionLocalPanel();
  return hubBotDecisionLocalStatusCache;
@@ -30567,7 +30672,7 @@ function applyHubBotDecisionProviderDefaults() {
    ? t('저장된 키는 다시 표시하지 않습니다. 비워두면 기존 키를 그대로 유지합니다.', 'Saved keys are never shown again. Leave blank to keep the existing key.')
    : t('이 제공자는 API 키가 필요 없습니다.', 'This provider does not need an API key.');
  }
- if (provider === 'local-ollama') void loadHubBotDecisionLocalStatus(false);
+ if (isHubBotLocalDecisionProvider(provider)) void loadHubBotDecisionLocalStatus(provider, false);
  syncHubBotDecisionModeUi();
 }
 function renderHubBotDecisionSection() {
@@ -30598,7 +30703,7 @@ function renderHubBotDecisionSection() {
  }
  renderHubBotDecisionStats();
  syncHubBotDecisionModeUi();
- if (provider === 'local-ollama' && !hubBotDecisionLocalStatusCache) void loadHubBotDecisionLocalStatus(false);
+ if (isHubBotLocalDecisionProvider(provider) && (!hubBotDecisionLocalStatusCache || hubBotDecisionLocalStatusCache.provider !== hubBotDecisionLocalProviderId(provider))) void loadHubBotDecisionLocalStatus(provider, false);
 }
 async function testHubBotDecision() {
  const btn = $('hubbotDecisionTestBtn');
@@ -30630,10 +30735,12 @@ async function testHubBotDecision() {
   if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
  }
 }
-async function installHubBotDecisionLocalModel(model) {
+async function installHubBotDecisionLocalModel(model, providerId) {
  const name = text(model).trim();
+ const sel = $('hubbotDecisionProvider');
+ const pid = hubBotDecisionLocalProviderId(text(providerId).trim() || text(sel ? sel.value : ''));
  if (!name || hubBotDecisionInstalling) return;
- const confirmed = window.confirm(hubBotDecisionInstallConfirmText(name));
+ const confirmed = window.confirm(hubBotDecisionInstallConfirmText(name, pid));
  if (!confirmed) {
   status('hubbotDecisionLocalStatus', t('설치를 취소했습니다.', 'Installation cancelled.'), 'success');
   return;
@@ -30641,9 +30748,9 @@ async function installHubBotDecisionLocalModel(model) {
  hubBotDecisionInstalling = true;
  status('hubbotDecisionLocalStatus', t(name + ' 모델을 설치하는 중… 다운로드에는 몇 분이 걸릴 수 있습니다.', 'Installing ' + name + '… the download can take a few minutes.'), 'success');
  try {
-  await api('/api/hubbot/decision/local-install', { method: 'POST', body: JSON.stringify(hubBotDecisionInstallBody(name)) });
+  await api('/api/hubbot/decision/local-install', { method: 'POST', body: JSON.stringify(hubBotDecisionInstallBody(name, pid)) });
   status('hubbotDecisionLocalStatus', t(name + ' 모델 설치를 요청했습니다.', 'Requested installation of ' + name + '.'), 'success');
-  await loadHubBotDecisionLocalStatus(true);
+  await loadHubBotDecisionLocalStatus(pid, true);
  } catch (error) {
   if (isHubBotEndpointMissing(error)) {
    status('hubbotDecisionLocalStatus', t('이 허브는 로컬 모델 설치를 지원하지 않습니다.', 'This hub does not support local model installation.'), 'error');
