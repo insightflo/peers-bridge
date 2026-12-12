@@ -1009,6 +1009,138 @@ class DirectAliasRouteTests(HubBotBrokerTestCase):
         self.assertIn("mode", test_result)
         self.assertEqual(test_result["mode"], "builtin_stage1")
 
+class EmptyChunkedBodyAndConfigHardeningTests(HubBotBrokerTestCase):
+    """Gate: Cloudflare-Tunnel bodyless POSTs (empty chunked) must never 500."""
+
+    def raw_post(self, path: str, *, body: bytes | None = None, chunked: bool = True) -> tuple[int, bytes]:
+        head = [
+            f"POST {path} HTTP/1.1",
+            f"Host: 127.0.0.1:{self.port}",
+            f"Authorization: Bearer {TOKEN}",
+            "Content-Type: application/json",
+            "Connection: close",
+        ]
+        if chunked:
+            head.append("Transfer-Encoding: chunked")
+            payload = b"0\r\n\r\n"
+        else:
+            data = body or b""
+            head.append(f"Content-Length: {len(data)}")
+            payload = data
+        request = ("\r\n".join(head) + "\r\n\r\n").encode("ascii") + payload
+        with socket.create_connection(("127.0.0.1", self.port), timeout=10) as conn:
+            conn.sendall(request)
+            buf = b""
+            while b"\r\n\r\n" not in buf:
+                chunk = conn.recv(65536)
+                if not chunk:
+                    break
+                buf += chunk
+            header_blob, _, rest = buf.partition(b"\r\n\r\n")
+            parts = header_blob.split(b" ", 2)
+            status = int(parts[1]) if len(parts) > 1 else 0
+            length = 0
+            for line in header_blob.split(b"\r\n")[1:]:
+                if line.lower().startswith(b"content-length:"):
+                    try:
+                        length = int(line.split(b":", 1)[1].strip())
+                    except ValueError:
+                        length = 0
+            body_bytes = rest
+            while len(body_bytes) < length:
+                chunk = conn.recv(65536)
+                if not chunk:
+                    break
+                body_bytes += chunk
+            return status, body_bytes
+
+    def test_empty_chunked_body_never_returns_500(self) -> None:
+        # Mobile sends a bodyless POST that Cloudflare Tunnel delivers as an empty
+        # chunked stream (`0\r\n\r\n`); Bun resolves `req.json()` to null there.
+        for path in (
+            "/hubbot/test",
+            "/api/hubbot/test",
+            "/hubbot/welcome",
+            "/api/hubbot/welcome",
+            "/hubbot/watchdog/scan",
+            "/api/hubbot/watchdog/scan",
+            "/hubbot/dream",
+            "/api/hubbot/dream",
+            "/api/hubbot/neverstuck/diagnose",
+            "/api/rooms/hide-completed",
+        ):
+            with self.subTest(path=path):
+                status, raw = self.raw_post(path)
+                self.assertNotIn(status, (400, 500), f"{path} -> {status} {raw[:200]!r}")
+                self.assertEqual(status, 200, f"{path} -> {status} {raw[:200]!r}")
+
+    def test_json_null_body_never_returns_500(self) -> None:
+        for path in ("/hubbot/test", "/api/hubbot/test", "/hubbot/watchdog/scan"):
+            with self.subTest(path=path):
+                status, raw = self.raw_post(path, body=b"null", chunked=False)
+                self.assertNotIn(status, (400, 500), f"{path} -> {status} {raw[:200]!r}")
+                self.assertEqual(status, 200, f"{path} -> {status} {raw[:200]!r}")
+
+    def test_invalid_json_body_on_optional_routes_degrades_to_empty_object(self) -> None:
+        status, raw = self.raw_post("/hubbot/test", body=b"{not-json", chunked=False)
+        self.assertEqual(status, 200, raw[:200])
+
+    def test_configured_requires_a_real_credential(self) -> None:
+        # zai autopopulates base_url, but without an api_key it is NOT connected.
+        status, payload = self.put_config({"provider": "zai"})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["config"]["mode"], "builtin_stage1")
+        self.assertFalse(payload["config"]["configured"])
+
+        status, payload = self.put_config({"provider": "zai", "api_key": "zai-live-key-123456"})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["config"]["mode"], "autonomous")
+        self.assertTrue(payload["config"]["configured"])
+
+        # Keyless local gateway (ocx-proxy): a base_url alone is enough.
+        status, payload = self.put_config(
+            {"provider": "ocx-proxy", "base_url": "http://127.0.0.1:8080/v1", "clear_api_key": True}
+        )
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["config"]["provider"], "ocx-proxy")
+        self.assertEqual(payload["config"]["mode"], "autonomous")
+        self.assertTrue(payload["config"]["configured"])
+        self.assertFalse(payload["config"]["has_oauth_token"])
+
+    def test_corrupted_non_string_config_fields_never_crash(self) -> None:
+        corrupted = {
+            "provider": 12345,
+            "auth_type": ["api_key"],
+            "model": {"nested": True},
+            "base_url": 42,
+            "api_key": ["not", "a", "string"],
+            "oauth_refresh_url": False,
+            "stall_threshold_minutes": "not-a-number",
+            "system_prompt_extra": 9,
+            "confirm_before_action": "yes",
+            "auto_welcome": 0,
+            "proactive_watchdog": {},
+        }
+        self.sqlite_exec(
+            "INSERT INTO hub_settings (key, value) VALUES ('hubbot_config', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (json.dumps(corrupted),),
+        )
+        status, payload = self.request("GET", "/api/hubbot/config")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["config"]["provider"], "none")
+        self.assertEqual(payload["config"]["mode"], "builtin_stage1")
+        self.assertFalse(payload["config"]["configured"])
+
+        status, payload = self.put_config({})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["config"]["provider"], "none")
+
+        status, payload = self.put_config({"provider": "zai", "api_key": "recovered-key-123456"})
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["config"]["provider"], "zai")
+        self.assertEqual(payload["config"]["mode"], "autonomous")
+
 
 if __name__ == "__main__":
     unittest.main()

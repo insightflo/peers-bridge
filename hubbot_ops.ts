@@ -340,6 +340,29 @@ function isDegradedPeer(peer: HubBotPeerView): boolean {
   return (peer.backend_status ?? "").toLowerCase() === "degraded";
 }
 
+/** Additive heartbeat fields the broker attaches to peer views (optional). */
+type HubBotPeerHeartbeat = HubBotPeerView & {
+  last_seen?: string | null;
+  activity_updated_at?: string | null;
+};
+
+/**
+ * True when the peer is actively `working` with a heartbeat newer than the
+ * stall threshold. `activity_updated_at` wins; a working peer without it falls
+ * back to `last_seen` so an actively running long task never looks stalled.
+ */
+function isFreshlyWorkingPeer(peer: HubBotPeerView | undefined, now: number, thresholdMinutes: number): boolean {
+  if (!peer) return false;
+  if ((peer.status ?? "online") === "offline") return false;
+  if ((peer.activity ?? "").toLowerCase() !== "working") return false;
+  const heartbeat = peer as HubBotPeerHeartbeat;
+  const stamp = (heartbeat.activity_updated_at ?? "").trim() || (heartbeat.last_seen ?? "").trim();
+  if (!stamp) return false;
+  const parsed = Date.parse(stamp);
+  if (!Number.isFinite(parsed)) return false;
+  return now - parsed <= Math.max(1, thresholdMinutes) * 60_000;
+}
+
 function minutesSince(iso: string | null | undefined, now: number): number {
   if (!iso) return 0;
   const parsed = Date.parse(iso);
@@ -526,12 +549,23 @@ export class HubBotOps {
       })
       .sort((a, b) => b.age_minutes - a.age_minutes || a.id - b.id);
 
+    const peersById = new Map<string, HubBotPeerView>();
+    for (const peer of allPeers) peersById.set(peer.id, peer);
+
     const stalledTasks: HubBotBriefingStalledTask[] = [];
     for (const task of this.host.listTasks()) {
       if ((task.status ?? "").toLowerCase() !== "in_progress") continue;
       const idle = minutesSince(task.updated_at, now);
       if (idle < threshold) continue;
       const assignees = task.assignees ?? [];
+      // A bot that is still `working` with a fresh heartbeat is NOT stalled —
+      // long-running tasks must not trigger a false-positive 멈춤 알림.
+      const workingAssignee = assignees.some((id) => {
+        const peerId = (id ?? "").trim();
+        if (!peerId || !externalIds.has(peerId)) return false;
+        return isFreshlyWorkingPeer(peersById.get(peerId), now, threshold);
+      });
+      if (workingAssignee) continue;
       stalledTasks.push({
         id: task.id,
         title: clip(task.title ?? "", 140),
@@ -646,8 +680,11 @@ export class HubBotOps {
 
     let message: HubBotOpsMessage | null = null;
     if (shouldPost) {
+      // Header count must ALWAYS match the bullets below it: cooled-down or
+      // otherwise omitted signals must never inflate the displayed number.
+      // `briefing.needs_you_count` stays untouched for snapshot/briefing callers.
       const lines = [
-        `🐝 확인이 필요한 항목 ${briefing.needs_you_count}건이에요.`,
+        `🐝 확인이 필요한 항목 ${fresh.length}건이에요.`,
         "",
         ...fresh.slice(0, 12).map((alert) => alert.line),
       ];

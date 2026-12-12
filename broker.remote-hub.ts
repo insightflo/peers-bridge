@@ -34,6 +34,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, w
 import { dirname, join, posix, resolve } from "node:path";
 import {
   HubBotAuthController,
+  HubBotStoreError,
   deleteHubBotConfig,
   deriveHubBotMode,
   getHubBotProvider,
@@ -2001,7 +2002,9 @@ function envNumber(name: string, fallback: number): number {
   const value = Number(raw);
   return Number.isFinite(value) && value > 0 ? value : fallback;
 }
-const UNANSWERED_THRESHOLD_MS = envNumber("PEERS_UNANSWERED_THRESHOLD_MS", 120_000);
+// Explicit env overrides always win (tests use 0/1ms); the default is 5 minutes
+// so a bot that is actively thinking is never flagged as 미응답 after 2 minutes.
+const UNANSWERED_THRESHOLD_MS = envNumber("PEERS_UNANSWERED_THRESHOLD_MS", 300_000);
 const PEER_SSE_KEEPALIVE_MS = envNumber("CLAUDE_PEERS_SSE_KEEPALIVE_MS", 25_000);
 const ATTACHMENT_MAX_BYTES = envNumber("CLAUDE_PEERS_ATTACHMENT_MAX_BYTES", 100 * 1024 * 1024);
 const ATTACHMENT_DIR = process.env.CLAUDE_PEERS_ATTACHMENT_DIR ?? join(dirname(DB_PATH), "attachments");
@@ -2031,13 +2034,21 @@ const hubBotSettingStore: HubBotSettingStore = {
     }
   },
   setSetting(key: string, value: string): void {
-    db.run(
-      "INSERT INTO hub_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-      [key, value],
-    );
+    try {
+      db.run(
+        "INSERT INTO hub_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [key, value],
+      );
+    } catch {
+      throw new HubBotStoreError("허브봇 설정을 저장할 수 없습니다.");
+    }
   },
   deleteSetting(key: string): void {
-    db.run("DELETE FROM hub_settings WHERE key = ?", [key]);
+    try {
+      db.run("DELETE FROM hub_settings WHERE key = ?", [key]);
+    } catch {
+      throw new HubBotStoreError("허브봇 설정을 저장할 수 없습니다.");
+    }
   },
   dbPath: DB_PATH === ":memory:" ? join(process.cwd(), ".hubbot-memory.db") : DB_PATH,
 };
@@ -2130,7 +2141,12 @@ function buildHubBotPeerViews(
     active_tasks: activeCounts.get(String(peer.id ?? "")) ?? 0,
     unanswered_count: Number(peer.unanswered_count ?? 0) || 0,
     is_host_container: peer.kind === "openbot-host",
-  }));
+    // Additive freshness hints for the ops watchdog: a `working` peer whose
+    // heartbeat is still fresh must not be reported as stalled/unanswered.
+    // HubBotPeerView stays the public contract; these are optional extras.
+    last_seen: (peer.last_seen as string | null) ?? null,
+    activity_updated_at: (peer.activity_updated_at as string | null) ?? null,
+  } as HubBotPeerView));
 }
 
 const hubBotHostObject: HubBotHost = {
@@ -2528,15 +2544,29 @@ const hubBotOpsHost: HubBotOpsHost = {
   },
   listUnansweredRooms(): HubBotOpsUnansweredRoom[] {
     const cutoff = new Date(Date.now() - Math.max(1, UNANSWERED_THRESHOLD_MS)).toISOString();
+    // A peer that is actively `working` with a fresh heartbeat is never "미응답":
+    // only a *stale* working heartbeat (older than stall_threshold_minutes) can
+    // legitimately age into an unanswered alert. A working peer whose
+    // activity_updated_at is null/empty falls back to last_seen so it can never
+    // be excluded forever by the NOT(...) guard below.
+    const stallThresholdMs = loadHubBotConfig(hubBotSettingStore).stall_threshold_minutes * 60_000;
+    const activeWorkingCutoffIso = new Date(Date.now() - stallThresholdMs).toISOString();
     const rows = db.query(
-      `SELECT to_id AS peer_id, COALESCE(room_id, '') AS room_id, COUNT(*) AS cnt, MIN(sent_at) AS oldest
-       FROM messages
-       WHERE delivered = 1 AND replied_at IS NULL AND unanswered_cleared_at IS NULL
-         AND COALESCE(from_kind, '') != 'system'
-         AND to_id != ?
-         AND sent_at <= ?
-       GROUP BY to_id, COALESCE(room_id, '')`,
-    ).all(HUBBOT_ID, cutoff) as Array<{ peer_id: string; room_id: string; cnt: number; oldest: string | null }>;
+      `SELECT m.to_id AS peer_id, COALESCE(m.room_id, '') AS room_id, COUNT(*) AS cnt, MIN(m.sent_at) AS oldest
+       FROM messages m
+       LEFT JOIN peers p ON p.id = m.to_id
+       WHERE m.delivered = 1 AND m.replied_at IS NULL AND m.unanswered_cleared_at IS NULL
+         AND COALESCE(m.from_kind, '') != 'system'
+         AND m.to_id != ?
+         AND COALESCE(m.room_id, '') NOT LIKE 'peer:%'
+         AND NOT (
+           LOWER(COALESCE(p.status, '')) != 'offline'
+           AND LOWER(COALESCE(p.activity, 'idle')) = 'working'
+           AND COALESCE(NULLIF(p.activity_updated_at, ''), p.last_seen, '') > ?
+         )
+         AND m.sent_at <= ?
+       GROUP BY m.to_id, COALESCE(m.room_id, '')`,
+    ).all(HUBBOT_ID, activeWorkingCutoffIso, cutoff) as Array<{ peer_id: string; room_id: string; cnt: number; oldest: string | null }>;
     return rows.map((row) => ({
       peer_id: row.peer_id,
       room_id: row.room_id,
@@ -2782,17 +2812,25 @@ async function hubBotConfigResponse(forceRefresh = false): Promise<Record<string
 }
 
 async function handleHubBotRoute(req: Request, url: URL, path: string, method: string): Promise<Response> {
+  try {
+    return await handleHubBotRouteInner(req, url, path, method);
+  } catch (error) {
+    // Durable-store failures are retryable, not opaque internal errors.
+    if (error instanceof HubBotStoreError) {
+      return Response.json({ ok: false, error: error.code, message: error.message }, { status: error.status });
+    }
+    throw error;
+  }
+}
+
+async function handleHubBotRouteInner(req: Request, url: URL, path: string, method: string): Promise<Response> {
   const sub = path.slice("/api/hubbot".length);
   if (method === "GET" && sub === "/config") {
     const forceRefresh = (url.searchParams.get("refresh") ?? "") === "1";
     return Response.json(await hubBotConfigResponse(forceRefresh), { headers: { "Cache-Control": "no-store" } });
   }
   if (method === "PUT" && sub === "/config") {
-    const body = await req.json().catch(() => ({}));
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
-      throw new RequestValidationError("Expected a JSON object");
-    }
-    const patch = body as Record<string, unknown>;
+    const patch = await readJsonObject(req, { allowEmpty: true });
     // Resolve aliases (openai-compat/custom/z.ai/ocx/...) BEFORE catalog lookup
     // so legacy UIs and mobile clients never hit `unknown HubBot provider`.
     const rawProvider = typeof patch.provider === "string" ? patch.provider : "";
@@ -2824,14 +2862,16 @@ async function handleHubBotRoute(req: Request, url: URL, path: string, method: s
       ...(patch.clear_api_key === true ? { clear_api_key: true } : {}),
       ...(patch.clear_oauth_token === true ? { clear_oauth_token: true } : {}),
     });
+    broadcastSnapshot();
     return Response.json(await hubBotConfigResponse());
   }
   if (method === "DELETE" && sub === "/config") {
     deleteHubBotConfig(hubBotSettingStore);
+    broadcastSnapshot();
     return Response.json(await hubBotConfigResponse());
   }
   if (method === "POST" && sub === "/test") {
-    const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+    const body = await readOptionalJsonObject(req);
     const override: Record<string, unknown> = {};
     if (typeof body.provider === "string" && body.provider.trim()) {
       const provider = normalizeHubBotProviderId(body.provider);
@@ -2854,7 +2894,7 @@ async function handleHubBotRoute(req: Request, url: URL, path: string, method: s
     }));
   }
   if (method === "POST" && sub === "/auth/start") {
-    const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+    const body = await readOptionalJsonObject(req);
     const provider = typeof body.provider === "string" ? body.provider.trim() : "";
     const started = await hubBotAuth.startAuthFlow(provider);
     const clis = await hubBotAuth.probeSubscriptionClis(true);
@@ -2874,7 +2914,7 @@ async function handleHubBotRoute(req: Request, url: URL, path: string, method: s
     }, { headers: { "Cache-Control": "no-store" } });
   }
   if (method === "POST" && sub === "/auth/submit-code") {
-    const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+    const body = await readOptionalJsonObject(req);
     const result = hubBotAuth.submitAuthCode(String(body.flow_id ?? ""), String(body.code ?? ""));
     return Response.json(
       { ok: result.ok, flow: result.flow, ...(result.error ? { error: result.error } : {}) },
@@ -2882,7 +2922,7 @@ async function handleHubBotRoute(req: Request, url: URL, path: string, method: s
     );
   }
   if (method === "POST" && sub === "/auth/cancel") {
-    const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+    const body = await readOptionalJsonObject(req);
     const result = hubBotAuth.cancelAuthFlow(String(body.flow_id ?? ""));
     return Response.json(
       { ok: result.ok, flow: result.flow, ...(result.error ? { error: result.error } : {}) },
@@ -2890,14 +2930,14 @@ async function handleHubBotRoute(req: Request, url: URL, path: string, method: s
     );
   }
   if (method === "POST" && sub === "/auth/signout") {
-    const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+    const body = await readOptionalJsonObject(req);
     const provider = typeof body.provider === "string" ? body.provider.trim() : "";
     if (!provider) throw new RequestValidationError("provider is required");
     hubBotAuth.signOutSubscription(provider);
     return Response.json(await hubBotConfigResponse());
   }
   if (method === "POST" && sub === "/welcome") {
-    await req.json().catch(() => ({}));
+    await readOptionalJsonObject(req);
     return Response.json(seedHubBotWelcome());
   }
   if (
@@ -2931,12 +2971,44 @@ async function handleHubBotRoute(req: Request, url: URL, path: string, method: s
   return Response.json({ error: "not_found" }, { status: 404 });
 }
 
-async function readJsonObject(req: Request): Promise<Record<string, unknown>> {
-  const body = await req.json().catch(() => ({}));
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
+/**
+ * Text-first JSON body reader.
+ *
+ * Behind Cloudflare Tunnel a bodyless POST can arrive as an empty
+ * `Transfer-Encoding: chunked` stream. On Bun, `await req.json()` resolves to
+ * `null` for that shape instead of rejecting, so any `body.x` access throws a
+ * TypeError and surfaces as an opaque HTTP 500. Reading raw text first keeps
+ * every optional-body route deterministic.
+ */
+async function readJsonObject(req: Request, opts?: { allowEmpty?: boolean }): Promise<Record<string, unknown>> {
+  const raw = await req.text().catch(() => "");
+  if (!raw.trim()) {
+    if (opts?.allowEmpty) return {};
     throw new RequestValidationError("Expected a JSON object");
   }
-  return body as Record<string, unknown>;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new RequestValidationError("Expected a JSON object");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new RequestValidationError("Expected a JSON object");
+  }
+  return parsed as Record<string, unknown>;
+}
+
+/** Never throws: empty/invalid/non-object bodies degrade to `{}`. */
+async function readOptionalJsonObject(req: Request): Promise<Record<string, unknown>> {
+  const raw = await req.text().catch(() => "");
+  if (!raw.trim()) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return parsed as Record<string, unknown>;
+  } catch {
+    return {};
+  }
 }
 
 function hubBotMemoryResponse(memory: SharedMemoryCard): Record<string, unknown> {
@@ -2951,7 +3023,7 @@ async function handleHubBotOpsRoute(req: Request, url: URL, sub: string, method:
     );
   }
   if (method === "POST" && sub === "/watchdog/scan") {
-    const body = await readJsonObject(req);
+    const body = await readOptionalJsonObject(req);
     const done = beginHubBotWork("봇 상태 점검 중…");
     try {
       return Response.json(hubBotOps.runWatchdogScan({
@@ -2979,7 +3051,7 @@ async function handleHubBotOpsRoute(req: Request, url: URL, sub: string, method:
       return Response.json({ ok: true, memories: hubBotOps.listMemories(activeOnly) });
     }
     if (method === "POST") {
-      const body = await readJsonObject(req);
+      const body = await readJsonObject(req, { allowEmpty: true });
       const memory = hubBotOps.createMemory({
         title: typeof body.title === "string" ? body.title : "",
         rule: typeof body.rule === "string" ? body.rule : "",
@@ -2996,7 +3068,7 @@ async function handleHubBotOpsRoute(req: Request, url: URL, sub: string, method:
   if (memoryRoute) {
     const id = Number(memoryRoute[1]);
     if (method === "PATCH") {
-      const body = await readJsonObject(req);
+      const body = await readJsonObject(req, { allowEmpty: true });
       const memory = hubBotOps.patchMemory(id, body);
       broadcastSnapshot();
       return Response.json(hubBotMemoryResponse(memory));
@@ -3012,7 +3084,7 @@ async function handleHubBotOpsRoute(req: Request, url: URL, sub: string, method:
       return Response.json({ ok: true, missions: hubBotOps.listMissions() });
     }
     if (method === "POST") {
-      const body = await readJsonObject(req);
+      const body = await readJsonObject(req, { allowEmpty: true });
       const mission = hubBotOps.createMission({
         title: body.title,
         goal: body.goal,
@@ -3025,12 +3097,12 @@ async function handleHubBotOpsRoute(req: Request, url: URL, sub: string, method:
   }
   const launchRoute = /^\/missions\/(\d+)\/launch$/.exec(sub);
   if (method === "POST" && launchRoute) {
-    await req.json().catch(() => ({}));
+    await readOptionalJsonObject(req);
     return Response.json({ ok: true, mission: hubBotOps.launchMission(Number(launchRoute[1])) });
   }
   const cancelRoute = /^\/missions\/(\d+)\/cancel$/.exec(sub);
   if (method === "POST" && cancelRoute) {
-    await req.json().catch(() => ({}));
+    await readOptionalJsonObject(req);
     return Response.json({ ok: true, mission: hubBotOps.cancelMission(Number(cancelRoute[1])) });
   }
   return Response.json({ error: "not_found" }, { status: 404 });
@@ -3045,7 +3117,7 @@ async function handleHubBotSkillsRoute(req: Request, url: URL, sub: string, meth
       );
     }
     if (method === "PUT") {
-      const body = await readJsonObject(req);
+      const body = await readJsonObject(req, { allowEmpty: true });
       const raw = Array.isArray(body.enabled_skills)
         ? body.enabled_skills
         : Array.isArray(body.skills)
@@ -3058,7 +3130,7 @@ async function handleHubBotSkillsRoute(req: Request, url: URL, sub: string, meth
     }
   }
   if (method === "POST" && sub === "/dream") {
-    const body = await readJsonObject(req);
+    const body = await readOptionalJsonObject(req);
     const dryRun = body.dry_run !== false;
     const done = beginHubBotWork("기억 통합(Dream) 실행 중…");
     try {
@@ -3077,7 +3149,7 @@ async function handleHubBotSkillsRoute(req: Request, url: URL, sub: string, meth
     );
   }
   if (method === "POST" && sub === "/neverstuck/diagnose") {
-    const body = await readJsonObject(req);
+    const body = await readOptionalJsonObject(req);
     const diagnosis = hubBotSkills.diagnoseStuckTarget(body);
     return Response.json({ ok: true, diagnosis });
   }
@@ -3090,7 +3162,7 @@ async function handleHubBotSkillsRoute(req: Request, url: URL, sub: string, meth
       );
     }
     if (method === "POST") {
-      const body = await readJsonObject(req);
+      const body = await readJsonObject(req, { allowEmpty: true });
       const evolution = hubBotSkills.proposeEvolution({
         component: typeof body.component === "string" ? body.component : "",
         hypothesis: typeof body.hypothesis === "string" ? body.hypothesis : "",
@@ -3106,7 +3178,7 @@ async function handleHubBotSkillsRoute(req: Request, url: URL, sub: string, meth
   }
   const decideRoute = /^\/evolutions\/(\d+)\/decide$/.exec(sub);
   if (method === "POST" && decideRoute) {
-    const body = await readJsonObject(req);
+    const body = await readJsonObject(req, { allowEmpty: true });
     const evolution = hubBotSkills.decideEvolution(
       Number(decideRoute[1]),
       typeof body.decision === "string" ? body.decision : "",
@@ -3117,7 +3189,7 @@ async function handleHubBotSkillsRoute(req: Request, url: URL, sub: string, meth
   }
   const supersedeRoute = /^\/memories\/(\d+)\/supersede$/.exec(sub);
   if (method === "POST" && supersedeRoute) {
-    const body = await readJsonObject(req);
+    const body = await readJsonObject(req, { allowEmpty: true });
     const result = hubBotSkills.supersedeMemory(Number(supersedeRoute[1]), {
       title: typeof body.title === "string" ? body.title : undefined,
       rule: typeof body.rule === "string" ? body.rule : undefined,
@@ -3538,7 +3610,7 @@ async function handleHideCompletedTaskRooms(req: Request): Promise<Response> {
   if (!(await hasTaskRoomPrefsAuth(req))) {
     return hiddenTaskRoomPrefsJsonResponse({ error: "unauthorized" }, { status: 401 });
   }
-  await req.text().catch(() => "");
+  await readOptionalJsonObject(req);
   const current = readHiddenTaskRoomPrefs();
   const doneRows = db.query("SELECT id FROM tasks WHERE status = 'done' ORDER BY id").all() as { id: number }[];
   const seen = new Set(current.hidden_room_ids);
@@ -3788,6 +3860,11 @@ db.run(`
 if (!hasColumn("tasks", "updates_json")) {
   db.run("ALTER TABLE tasks ADD COLUMN updates_json TEXT NOT NULL DEFAULT '[]'");
 }
+// Split tasks remember which room they were carved out of so a bot reply can be
+// routed into `task:N` without hijacking newer chat in the original room.
+if (!hasColumn("tasks", "source_room_id")) {
+  db.run("ALTER TABLE tasks ADD COLUMN source_room_id TEXT");
+}
 db.run("CREATE INDEX IF NOT EXISTS idx_tasks_status_updated ON tasks(status, updated_at DESC)");
 
 db.run(`
@@ -3833,6 +3910,7 @@ interface TaskRow {
   updates_json?: string;
   room_id: string | null;
   source_message_id: number | null;
+  source_room_id?: string | null;
   latest_message_id: number | null;
   latest_update: string;
   created_by: string;
@@ -5476,12 +5554,12 @@ function handleSplitTaskFromRoom(body: Record<string, unknown>): Response {
 
     const now = new Date().toISOString();
     db.run(
-      "UPDATE tasks SET room_id = ?, latest_message_id = ?, updated_at = ? WHERE id = ?",
-      [topicRoomId, briefingMessageId, now, createdTaskId],
+      "UPDATE tasks SET room_id = ?, source_room_id = ?, latest_message_id = ?, updated_at = ? WHERE id = ?",
+      [topicRoomId, sourceRoomId, briefingMessageId, now, createdTaskId],
     );
 
     if (postSourceNotice) {
-      const noticeText = `📌 업무 #${createdTaskId} "${title}" 전용 주제방(task:${createdTaskId})으로 대화를 분리했습니다.`;
+      const noticeText = `📌 업무 #${createdTaskId} "${title}" 전용 주제방(task:${createdTaskId})으로 대화를 분리했습니다. 진행 상황과 최종 답변은 해당 업무방으로 안내해 드릴게요.`;
       let noticeFromId = sender.fromId;
       let noticeFromAlias = sender.fromAlias;
       let noticeFromKind = "system";
@@ -5651,6 +5729,7 @@ function advanceTasksOnBotActivity(peerId: string, state: string, detail: string
     "SELECT id, status, assignees_json FROM tasks WHERE status IN ('queued', 'in_progress') ORDER BY updated_at DESC LIMIT 25",
   ).all() as { id: number; status: string; assignees_json: string }[];
   const now = new Date().toISOString();
+  let touched = false;
   for (const row of active) {
     const assignees = parseRoomMembersJson(row.assignees_json);
     if (!assignees.includes(peerId)) continue;
@@ -5659,6 +5738,7 @@ function advanceTasksOnBotActivity(peerId: string, state: string, detail: string
         "UPDATE tasks SET status = 'in_progress', latest_update = CASE WHEN ? != '' THEN ? ELSE latest_update END, updated_at = ? WHERE id = ?",
         [detail, detail, now, row.id],
       );
+      touched = true;
       break;
     }
     if (state === "waiting") {
@@ -5666,7 +5746,17 @@ function advanceTasksOnBotActivity(peerId: string, state: string, detail: string
         "UPDATE tasks SET status = 'review', latest_update = CASE WHEN ? != '' THEN ? ELSE latest_update END, updated_at = ? WHERE id = ?",
         [detail, detail, now, row.id],
       );
+      touched = true;
       break;
+    }
+  }
+  // An already in_progress task must keep a fresh heartbeat while its bot is
+  // still reporting `working`, otherwise it silently ages into "멈춤 의심".
+  if (!touched && state === "working") {
+    for (const row of active) {
+      if (row.status !== "in_progress") continue;
+      if (!parseRoomMembersJson(row.assignees_json).includes(peerId)) continue;
+      db.run("UPDATE tasks SET updated_at = ? WHERE id = ?", [now, row.id]);
     }
   }
 }
@@ -5702,6 +5792,88 @@ function canAdvanceTaskFromReply(
     return false;
   }
   return !taskHasDedicatedTopicActivity(task);
+}
+
+/**
+ * True when a peer id belongs to a human operator (or the dashboard identity).
+ * Checked directly against `peers.role` so the routing helper never depends on
+ * the ops module's host adapter.
+ */
+function isHumanPeerId(peerId: string): boolean {
+  const id = (peerId ?? "").trim();
+  if (!id) return false;
+  if (id === "dashboard") return true;
+  const row = db.query("SELECT role FROM peers WHERE id = ?").get(id) as { role: string | null } | null;
+  return (row?.role ?? "").toLowerCase() === "human";
+}
+
+export interface SplitTaskReplyRoute {
+  roomId: string;
+  taskId: number;
+  sourceMessageId: number | null;
+}
+
+/**
+ * Reroutes a bot reply that answers a message which was split into `task:N`.
+ *
+ * The in-flight handler that produced the split still remembers the original
+ * room (`direct:<bot>` / `grp:*`), so without this the final answer lands in the
+ * source room while the task room stays empty.
+ *
+ * Case 1 — the bot quotes the split anchor (`reply_to_id`): route it into that
+ * task room unconditionally (its assignees must include the bot, or it must be
+ * the bot's own direct room).
+ * Case 2 — no `reply_to_id`: only the latest active split task of that source
+ * room qualifies, and only when no newer human message arrived in the source
+ * room afterwards (brand-new chat must never be hijacked).
+ */
+function resolveSplitTaskReplyRoom(
+  fromId: string,
+  targetRoomId: string | null,
+  replyToId: number | null,
+): SplitTaskReplyRoute | null {
+  const senderId = (fromId ?? "").trim();
+  if (!senderId) return null;
+  if (isHumanPeerId(senderId)) return null;
+  const roomId = normalizeRoomId(targetRoomId);
+  if (!roomId || roomId.startsWith("task:")) return null;
+  type SplitTaskRow = {
+    id: number;
+    room_id: string | null;
+    source_message_id: number | null;
+    assignees_json: string;
+  };
+  if (replyToId && replyToId > 0) {
+    const row = db.query(
+      `SELECT id, room_id, source_message_id, assignees_json FROM tasks
+        WHERE source_message_id = ? AND room_id LIKE 'task:%'
+        ORDER BY id DESC LIMIT 1`,
+    ).get(replyToId) as SplitTaskRow | null;
+    if (!row || !row.room_id) return null;
+    const assignees = parseRoomMembersJson(row.assignees_json);
+    if (!assignees.includes(senderId) && roomId !== `direct:${senderId}`) return null;
+    return { roomId: row.room_id, taskId: row.id, sourceMessageId: row.source_message_id };
+  }
+  const row = db.query(
+    `SELECT id, room_id, source_message_id, assignees_json FROM tasks
+      WHERE source_room_id = ? AND room_id LIKE 'task:%' AND status IN ('queued', 'in_progress')
+      ORDER BY id DESC LIMIT 1`,
+  ).get(roomId) as SplitTaskRow | null;
+  if (!row || !row.room_id) return null;
+  if (!parseRoomMembersJson(row.assignees_json).includes(senderId)) return null;
+  const anchorId = Number.isInteger(row.source_message_id) ? Number(row.source_message_id) : 0;
+  const newerHuman = db.query(
+    `SELECT 1 AS present FROM messages m
+       LEFT JOIN peers p ON p.id = m.from_id
+      WHERE COALESCE(m.room_id, '') = ?
+        AND m.id > ?
+        AND m.to_id = ?
+        AND COALESCE(m.from_kind, '') != 'system'
+        AND (m.from_id = 'dashboard' OR LOWER(COALESCE(p.role, '')) = 'human')
+      LIMIT 1`,
+  ).get(roomId, anchorId, senderId) as { present: number } | null;
+  if (newerHuman) return null;
+  return { roomId: row.room_id, taskId: row.id, sourceMessageId: row.source_message_id };
 }
 
 function advanceTasksOnBotReply(params: {
@@ -6121,6 +6293,25 @@ function insertMessageRow(fromId: string, toId: string, text: string, fromAlias:
            AND delivered = 1 AND replied_at IS NULL AND id < ?`,
         [now, fromId, roomId, messageId],
       );
+    }
+    // A bot answering inside `task:N` answers the anchor message that was split
+    // out of the source room, so clear that pending row immediately.
+    if (roomId && fromId !== "dashboard") {
+      const taskMatch = /^task:(\d+)$/.exec(roomId);
+      if (taskMatch) {
+        const replier = getPeer(fromId);
+        if (!replier || (replier.role ?? "").toLowerCase() !== "human") {
+          const splitTask = db.query("SELECT source_message_id FROM tasks WHERE id = ?")
+            .get(Number(taskMatch[1])) as { source_message_id: number | null } | null;
+          const anchorId = Number(splitTask?.source_message_id ?? 0);
+          if (Number.isInteger(anchorId) && anchorId > 0) {
+            db.run(
+              "UPDATE messages SET replied_at = COALESCE(replied_at, ?) WHERE id = ? AND to_id = ?",
+              [now, anchorId, fromId],
+            );
+          }
+        }
+      }
     }
   }
   return messageId;
@@ -8229,6 +8420,12 @@ function handleSendMessage(
   ) {
     const pair = [sender.id, target.id].sort();
     roomId = `peer:${pair[0]}:${pair[1]}`;
+  }
+  // A bot answering a message that was split into `task:N` must reply there,
+  // not back into the room the in-flight turn originally belonged to.
+  if (sender && senderRole !== "human" && body.from_id !== "dashboard") {
+    const splitRoute = resolveSplitTaskReplyRoom(sender.id, roomId ?? `direct:${sender.id}`, replyToId);
+    if (splitRoute) roomId = splitRoute.roomId;
   }
   assertPeerRoomParticipant(roomId, body.from_id, sender);
   const id = insertMessageRow(body.from_id, target.id, body.text, sender?.alias ?? null,
@@ -13777,10 +13974,7 @@ async function route(req: Request, url: URL): Promise<Response> {
     }
     const peerInterruptRoute = /^\/api\/peers\/([^/]+)\/interrupt$/.exec(path);
     if (method === "POST" && peerInterruptRoute) {
-      const iBody = await req.json().catch(() => ({}));
-      const payload = (iBody && typeof iBody === "object" && !Array.isArray(iBody))
-        ? (iBody as Record<string, unknown>)
-        : {};
+      const payload = await readOptionalJsonObject(req);
       return Response.json(handleInterruptPeer(decodeURIComponent(peerInterruptRoute[1]), payload));
     }
     const messageItemRoute = /^\/api\/messages\/(\d+)$/.exec(path);
@@ -13847,18 +14041,13 @@ async function route(req: Request, url: URL): Promise<Response> {
     }
     const peerBootstrapRoute = /^\/api\/peers\/([^/]+)\/cloud-bootstrap$/.exec(path);
     if (method === "POST" && peerBootstrapRoute) {
-      const bBody = await req.json().catch(() => ({}));
-      if (!bBody || typeof bBody !== "object" || Array.isArray(bBody)) {
-        throw new RequestValidationError("Expected a JSON object");
-      }
-      return createCloudBootstrap(decodeURIComponent(peerBootstrapRoute[1]), req, url, bBody as Record<string, unknown>);
+      const bBody = await readJsonObject(req, { allowEmpty: true });
+      return createCloudBootstrap(decodeURIComponent(peerBootstrapRoute[1]), req, url, bBody);
     }
     const deletedPeerRestoreRoute = /^\/api\/peers\/deleted\/([^/]+)\/restore$/.exec(path);
     if (method === "POST" && deletedPeerRestoreRoute) {
-      const rBody = await req.json().catch(() => ({}));
-      const aliasOverride = (rBody && typeof rBody === "object" && !Array.isArray(rBody))
-        ? (rBody as Record<string, unknown>).alias
-        : undefined;
+      const rBody = await readOptionalJsonObject(req);
+      const aliasOverride = rBody.alias;
       return Response.json(restoreDeletedPeer(decodeURIComponent(deletedPeerRestoreRoute[1]), aliasOverride), { status: 201 });
     }
     const deletedPeerRoute = /^\/api\/peers\/deleted\/([^/]+)$/.exec(path);
@@ -13915,7 +14104,7 @@ async function route(req: Request, url: URL): Promise<Response> {
     }
     const peerUpdateRoute = /^\/api\/peers\/([^/]+)\/update$/.exec(path);
     if (method === "POST" && peerUpdateRoute) {
-      await req.json().catch(() => ({}));
+      await readOptionalJsonObject(req);
       return handlePeerUpdateRequest(decodeURIComponent(peerUpdateRoute[1]), req, url);
     }
     const approvalCancelRoute = /^\/(?:api\/)?approvals\/(\d+)\/cancel$/.exec(path);
@@ -14105,23 +14294,29 @@ async function route(req: Request, url: URL): Promise<Response> {
               { status: 409 },
             );
           }
-          const id = insertMessageRow(fromId, target.id, body.text, fromAlias, fromKind, attachments, roomId, replyToId);
           const singleSenderPeer = fromKind === "peer" ? getPeer(fromId) : null;
+          // Split-task replies from a bot land in `task:N` instead of the room the
+          // split was carved out of (see resolveSplitTaskReplyRoom).
+          const splitRoute = singleSenderPeer && (singleSenderPeer.role ?? "").toLowerCase() !== "human"
+            ? resolveSplitTaskReplyRoom(singleSenderPeer.id, roomId ?? `direct:${singleSenderPeer.id}`, replyToId)
+            : null;
+          const effectiveRoomId = splitRoute ? splitRoute.roomId : roomId;
+          const id = insertMessageRow(fromId, target.id, body.text, fromAlias, fromKind, attachments, effectiveRoomId, replyToId);
           if ((fromKind === "system" || (singleSenderPeer?.role ?? "").toLowerCase() === "human") && body.auto_task !== false) {
             recordAutoTaskForHumanMessage({
               fromId,
               targets: [target],
               text: body.text,
-              roomId,
+              roomId: effectiveRoomId,
               replyToId,
               firstMessageId: id,
               explicitTrigger: body.create_task === true,
             });
           } else if (singleSenderPeer && (singleSenderPeer.role ?? "").toLowerCase() !== "human" && ((target.role ?? "").toLowerCase() === "human" || target.id === "dashboard")) {
-            advanceTasksOnBotReply({ botId: singleSenderPeer.id, roomId, replyToId, msgId: id, text: body.text });
+            advanceTasksOnBotReply({ botId: singleSenderPeer.id, roomId: effectiveRoomId, replyToId, msgId: id, text: body.text });
           }
           notifyMessage(target.id, id);
-          return Response.json({ ok: true, id, from_id: fromId, from_alias: fromAlias, to_id: target.id, to_alias: target.alias, room_id: roomId, reply_to_id: replyToId }, { status: 201 });
+          return Response.json({ ok: true, id, from_id: fromId, from_alias: fromAlias, to_id: target.id, to_alias: target.alias, room_id: effectiveRoomId, reply_to_id: replyToId }, { status: 201 });
         }
         case "/api/ack-messages":
           return Response.json(handleAckMessages(body));
@@ -14241,7 +14436,12 @@ async function route(req: Request, url: URL): Promise<Response> {
     if (e instanceof PeerNotFoundError) {
       return Response.json({ error: "peer_not_found", message: e.message }, { status: 404 });
     }
-    // Do not include request URLs or request contents in logs or error responses.
+    // Do not include request URLs, query strings, headers, bodies or raw error
+    // messages in logs or error responses. Sanitized metadata only.
+    const errName = e instanceof Error ? e.name : "UnknownError";
+    const rawCode = (e as { code?: unknown } | null | undefined)?.code;
+    const errCode = typeof rawCode === "string" || typeof rawCode === "number" ? String(rawCode) : "";
+    console.error(`[broker] internal_error ${method} ${path} ${errName}${errCode ? ` (${errCode})` : ""}`);
     return Response.json({ error: "internal_error" }, { status: 500 });
   }
 }

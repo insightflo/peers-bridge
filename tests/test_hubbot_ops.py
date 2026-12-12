@@ -27,6 +27,7 @@ from typing import Any, Callable
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BROKER_PATH = REPO_ROOT / "broker.remote-hub.ts"
+OPS_PATH = REPO_ROOT / "hubbot_ops.ts"
 TOKEN = "test-hubbot-ops-token"
 
 MOCK_CLI_STATUS_JSON = json.dumps(
@@ -86,6 +87,26 @@ def _wait_for(predicate: Callable[[], Any], timeout: float = 10.0, interval: flo
             last_error = exc
         time.sleep(interval)
     raise AssertionError(f"timed out waiting for {description}: {last_error}")
+
+
+def _run_bun_script(script: str, *, timeout: float = 60.0) -> dict[str, Any]:
+    with tempfile.NamedTemporaryFile("w", suffix=".ts", encoding="utf-8", delete=True) as fh:
+        fh.write(script)
+        fh.flush()
+        proc = subprocess.run(
+            ["bun", fh.name],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout,
+            cwd=REPO_ROOT,
+        )
+    if proc.returncode != 0:
+        raise AssertionError(f"bun execution failed (rc={proc.returncode}):\n{proc.stderr}\n{proc.stdout}")
+    out = proc.stdout.strip().splitlines()
+    if not out:
+        raise AssertionError(f"bun script produced no output:\n{proc.stderr}")
+    return json.loads(out[-1])
 
 
 def _openai_tool_call(call_id: str, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -759,6 +780,201 @@ class MissionTests(HubBotOpsTestCase):
 
         status, payload = self.request("POST", f"/api/hubbot/missions/{mission['id']}/cancel", {})
         self.assertEqual(status, 200, payload)
+
+class WorkingBotWatchdogTests(HubBotOpsTestCase):
+    """Gate: an actively working bot must never be flagged as 미응답 / 멈춤."""
+
+    def _pending_message(self, human: str, bot: str, text: str = "상태 알려줘") -> int:
+        status, payload = self.request(
+            "POST",
+            "/api/messages",
+            {"from_id": human, "to_id": bot, "room_id": f"direct:{bot}", "text": text},
+        )
+        self.assertEqual(status, 201, payload)
+        message_id = int(payload["id"])
+        self.sqlite_exec(
+            "UPDATE messages SET delivered = 1, from_kind = 'peer', "
+            "sent_at = '2020-01-01T00:00:00.000Z' WHERE id = ?",
+            (message_id,),
+        )
+        return message_id
+
+    def _briefing(self) -> dict[str, Any]:
+        status, payload = self.request("GET", "/api/hubbot/briefing")
+        self.assertEqual(status, 200, payload)
+        return payload["briefing"]
+
+    def _set_activity(self, peer_id: str, activity: str, updated_at: str | None) -> None:
+        self.sqlite_exec(
+            "UPDATE peers SET activity = ?, activity_updated_at = ? WHERE id = ?",
+            (activity, updated_at, peer_id),
+        )
+
+    def test_working_peer_with_fresh_heartbeat_is_not_unanswered(self) -> None:
+        human = self.create_peer("Owner", "human")
+        bot = self.create_peer("BusyBot")
+        self._pending_message(human, bot)
+        now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        self._set_activity(bot, "working", now_iso)
+
+        briefing = self._briefing()
+        self.assertEqual(briefing["unanswered_rooms"], [])
+        scan = self.scan({"post_to_chat": False})
+        self.assertEqual(scan["new_alerts_count"], 0)
+
+        # Idle again -> the same pending message must surface.
+        self._set_activity(bot, "idle", None)
+        briefing = self._briefing()
+        self.assertEqual(len(briefing["unanswered_rooms"]), 1)
+        self.assertEqual(briefing["unanswered_rooms"][0]["peer_id"], bot)
+
+    def test_stale_working_heartbeat_is_unanswered_again(self) -> None:
+        human = self.create_peer("Owner", "human")
+        bot = self.create_peer("DeadBusyBot")
+        self._pending_message(human, bot)
+        # `working` but the heartbeat is far older than stall_threshold_minutes.
+        self._set_activity(bot, "working", "2020-01-01T00:00:00.000Z")
+        briefing = self._briefing()
+        self.assertEqual([room["peer_id"] for room in briefing["unanswered_rooms"]], [bot])
+
+    def test_working_peer_without_activity_timestamp_is_not_excluded_forever(self) -> None:
+        human = self.create_peer("Owner", "human")
+        bot = self.create_peer("LegacyBusyBot")
+        self._pending_message(human, bot)
+        # Legacy rows have activity='working' but no activity_updated_at: the
+        # freshness fallback must be last_seen so a dead bot still surfaces.
+        self.sqlite_exec(
+            "UPDATE peers SET activity = 'working', activity_updated_at = NULL, "
+            "last_seen = '2020-01-01T00:00:00.000Z' WHERE id = ?",
+            (bot,),
+        )
+        briefing = self._briefing()
+        self.assertEqual([room["peer_id"] for room in briefing["unanswered_rooms"]], [bot])
+
+    def test_bot_to_bot_peer_rooms_are_excluded_from_unanswered(self) -> None:
+        bot_a = self.create_peer("ChatterBotA")
+        bot_b = self.create_peer("ChatterBotB")
+        status, sent = self.request(
+            "POST",
+            "/send-message",
+            {"from_id": bot_a, "to_id": bot_b, "text": "봇끼리 상태 공유"},
+        )
+        self.assertEqual(status, 200, sent)
+        self.sqlite_exec(
+            "UPDATE messages SET delivered = 1, sent_at = '2020-01-01T00:00:00.000Z' "
+            "WHERE to_id = ? AND COALESCE(room_id, '') LIKE 'peer:%'",
+            (bot_b,),
+        )
+        briefing = self._briefing()
+        self.assertEqual(briefing["unanswered_rooms"], [])
+        self.assertEqual(self.scan({"post_to_chat": False})["new_alerts_count"], 0)
+
+    def test_working_peer_on_in_progress_task_is_not_stalled(self) -> None:
+        bot = self.create_peer("LongRunner")
+        self.create_task("장시간 실행 업무", [bot], status="in_progress", dispatch=False)
+        self.sqlite_exec("UPDATE tasks SET updated_at = '2020-01-01T00:00:00.000Z' WHERE id = 1")
+        now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        self._set_activity(bot, "working", now_iso)
+
+        briefing = self._briefing()
+        self.assertEqual(briefing["stalled_tasks"], [])
+
+        # Stale working heartbeat -> the task is genuinely stalled again.
+        self._set_activity(bot, "working", "2020-01-01T00:00:00.000Z")
+        briefing = self._briefing()
+        self.assertEqual(len(briefing["stalled_tasks"]), 1)
+        self.assertEqual(briefing["stalled_tasks"][0]["id"], 1)
+
+    def test_stalled_freshness_falls_back_to_last_seen_without_activity_timestamp(self) -> None:
+        # Exercised directly against the ops module: the live broker's presence
+        # sweep rewrites `working` -> `idle` when activity_updated_at is absent,
+        # so the last_seen fallback can only be proven at the unit boundary.
+        script = f"""
+import {{ Database }} from "bun:sqlite";
+import {{ HubBotOps, ensureHubBotOpsSchema }} from "{OPS_PATH.resolve().as_uri()}";
+
+const now = Date.now();
+const fresh = new Date(now - 60_000).toISOString();
+const stale = "2020-01-01T00:00:00.000Z";
+const task = {{
+  id: 7,
+  title: "긴 작업",
+  status: "in_progress",
+  assignees: ["bot1"],
+  room_id: "task:7",
+  latest_update: "",
+  updated_at: stale,
+}};
+const basePeer = {{
+  id: "bot1",
+  alias: "Bot",
+  name: "Bot",
+  kind: "peer",
+  role: "bot",
+  status: "online",
+  activity: "working",
+  active_tasks: 1,
+  unanswered_count: 0,
+  is_host_container: false,
+}};
+function briefingFor(peer) {{
+  const host = {{
+    listPeers() {{ return [peer]; }},
+    listTasks() {{ return [task]; }},
+    listPendingApprovals() {{ return []; }},
+    listUnansweredRooms() {{ return []; }},
+    postToHubChat() {{ return {{ id: 1, from_id: "hubbot", text: "", created_at: "" }}; }},
+    broadcastSnapshot() {{}},
+    getWatchdogConfig() {{ return {{ proactive_watchdog: true, stall_threshold_minutes: 15, watchdog_cooldown_minutes: 30 }}; }},
+    createMissionTask() {{ return {{ task_id: 1, room_id: "task:1" }}; }},
+  }};
+  const db = new Database(":memory:");
+  ensureHubBotOpsSchema(db);
+  return new HubBotOps(db, host).computeBriefing(now).stalled_tasks.length;
+}}
+console.log(JSON.stringify({{
+  freshLastSeenOnly: briefingFor({{ ...basePeer, activity_updated_at: null, last_seen: fresh }}),
+  staleLastSeenOnly: briefingFor({{ ...basePeer, activity_updated_at: null, last_seen: stale }}),
+  freshActivityStamp: briefingFor({{ ...basePeer, activity_updated_at: fresh, last_seen: stale }}),
+  staleActivityStamp: briefingFor({{ ...basePeer, activity_updated_at: stale, last_seen: fresh }}),
+  idlePeer: briefingFor({{ ...basePeer, activity: "idle", activity_updated_at: fresh, last_seen: fresh }}),
+}}));
+"""
+        result = _run_bun_script(script)
+        self.assertEqual(result["freshLastSeenOnly"], 0, result)
+        self.assertEqual(result["staleLastSeenOnly"], 1, result)
+        self.assertEqual(result["freshActivityStamp"], 0, result)
+        self.assertEqual(result["staleActivityStamp"], 1, result)
+        self.assertEqual(result["idlePeer"], 1, result)
+
+    def test_watchdog_header_count_matches_displayed_fresh_alerts(self) -> None:
+        bot = self.create_peer("HeaderBot")
+        self.sqlite_exec(
+            "UPDATE peers SET backend_status = 'degraded', backend_error = 'socket hang up' WHERE id = ?",
+            (bot,),
+        )
+        first = self.scan()
+        self.assertTrue(first["posted"])
+        self.assertEqual(first["new_alerts_count"], 1)
+
+        # A second, brand-new signal while the first is still cooling down.
+        status, payload = self.request(
+            "POST",
+            "/api/approvals",
+            {"requester_id": bot, "title": "새 승인", "summary": "확인 필요"},
+        )
+        self.assertEqual(status, 201, payload)
+
+        second = self.scan()
+        self.assertTrue(second["posted"])
+        self.assertEqual(second["new_alerts_count"], 1)
+        # needs_you_count still counts BOTH signals for snapshot/briefing callers.
+        self.assertEqual(second["briefing"]["needs_you_count"], 2)
+        text = second["message"]["text"]
+        header = next(line for line in text.splitlines() if line.startswith("🐝"))
+        bullets = [line for line in text.splitlines() if line.startswith("• ") and "그 외" not in line]
+        self.assertIn("1건이에요", header)
+        self.assertEqual(len(bullets), 1, text)
 
 
 if __name__ == "__main__":

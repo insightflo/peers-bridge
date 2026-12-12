@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import socket
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -129,6 +130,14 @@ class TaskTopicSplitTests(unittest.TestCase):
         status, data = self._req("GET", f"/api/rooms/{encoded}/messages")
         self.assertEqual(status, 200, data)
         return list(data["messages"])
+
+    def _sqlite_one(self, sql: str, params: tuple = ()):
+        conn = sqlite3.connect(self.db_path, timeout=5)
+        try:
+            conn.execute("PRAGMA busy_timeout=3000")
+            return conn.execute(sql, params).fetchone()
+        finally:
+            conn.close()
 
     def _peer_by_id(self, peer_id: str) -> dict:
         status, data = self._req("GET", "/api/peers")
@@ -740,6 +749,191 @@ class TaskTopicSplitTests(unittest.TestCase):
         self.assertEqual(topic_msgs[0]["delivered"], 1)
         self.assertIsNotNone(topic_msgs[0]["replied_at"])
         self.assertIsNotNone(topic_msgs[0]["unanswered_cleared_at"])
+
+    def test_split_notice_and_bot_reply_rerouted_into_task_room(self) -> None:
+        human_id = self._create_human("Operator")
+        bot_id = self._register_bot("SplitBot", pid=4150)
+
+        status, anchor = self._req(
+            "POST",
+            "/api/messages",
+            {
+                "from_id": human_id,
+                "to_id": bot_id,
+                "room_id": f"direct:{bot_id}",
+                "text": "캐시 TTL 튜닝을 별도 업무로 진행해 주세요",
+                "auto_task": False,
+            },
+        )
+        self.assertEqual(status, 201, anchor)
+        anchor_id = int(anchor["id"])
+        self._poll_messages(bot_id)
+
+        status, res = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {
+                "source_room_id": f"direct:{bot_id}",
+                "title": "캐시 TTL 튜닝",
+                "context_mode": "from_message",
+                "anchor_message_id": anchor_id,
+                "notify_bots": True,
+                "post_source_notice": True,
+            },
+        )
+        self.assertEqual(status, 201, res)
+        task_id = int(res["task"]["id"])
+        task_room = f"task:{task_id}"
+
+        row = self._sqlite_one("SELECT source_room_id FROM tasks WHERE id = ?", (task_id,))
+        self.assertIsNotNone(row)
+        self.assertEqual(row[0], f"direct:{bot_id}")
+
+        # Notice keeps the established jump-pill prefix AND tells the user where
+        # progress + final answers will arrive.
+        direct_msgs = self._room_messages(f"direct:{bot_id}")
+        notice = next((m for m in direct_msgs if m["id"] == res["source_notice_id"]), None)
+        self.assertIsNotNone(notice)
+        self.assertIn(
+            f'📌 업무 #{task_id} "캐시 TTL 튜닝" 전용 주제방(task:{task_id})으로 대화를 분리했습니다.',
+            notice["text"],
+        )
+        self.assertIn("최종 답변은 해당 업무방으로", notice["text"])
+        self.assertIn(f"(task:{task_id})", notice["text"])
+
+        # The in-flight handler still believes it lives in direct:<bot>, but the
+        # reply quotes the split anchor -> the broker routes it into task:N.
+        status, reply = self._req(
+            "POST",
+            "/api/messages",
+            {
+                "from_id": bot_id,
+                "to_id": human_id,
+                "room_id": f"direct:{bot_id}",
+                "reply_to_id": anchor_id,
+                "text": "캐시 TTL 튜닝을 완료했습니다. 결과 정리했습니다.",
+            },
+        )
+        self.assertEqual(status, 201, reply)
+        self.assertEqual(reply["room_id"], task_room)
+
+        task_msgs = self._room_messages(task_room)
+        self.assertIn(reply["id"], [m["id"] for m in task_msgs])
+        replied_room = next(m for m in task_msgs if m["id"] == reply["id"])
+        self.assertEqual(replied_room["room_id"], task_room)
+
+        responded_row = self._sqlite_one("SELECT responded_json FROM tasks WHERE id = ?", (task_id,))
+        self.assertIn(bot_id, json.loads(responded_row[0]))
+
+        anchor_row = self._sqlite_one("SELECT replied_at FROM messages WHERE id = ?", (anchor_id,))
+        self.assertIsNotNone(anchor_row[0])
+
+        # direct:<bot> itself got no bot reply for this turn.
+        direct_after = self._room_messages(f"direct:{bot_id}")
+        self.assertNotIn(reply["id"], [m["id"] for m in direct_after])
+
+        # The CLI-bot path (/send-message) is rerouted the same way.
+        status, cli_reply = self._req(
+            "POST",
+            "/send-message",
+            {
+                "from_id": bot_id,
+                "to_id": human_id,
+                "room_id": f"direct:{bot_id}",
+                "reply_to_id": anchor_id,
+                "text": "CLI 경로 최종 결과도 업무방에 남깁니다.",
+            },
+        )
+        self.assertEqual(status, 200, cli_reply)
+        task_texts = [m["text"] for m in self._room_messages(task_room)]
+        self.assertTrue(
+            any("CLI 경로 최종 결과도 업무방에 남깁니다." in text for text in task_texts),
+            task_texts,
+        )
+        direct_texts = [m["text"] for m in self._room_messages(f"direct:{bot_id}")]
+        self.assertFalse(any("CLI 경로 최종 결과도 업무방에 남깁니다." in text for text in direct_texts), direct_texts)
+
+    def test_newer_human_message_in_source_room_is_never_hijacked(self) -> None:
+        human_id = self._create_human("Operator")
+        bot_id = self._register_bot("NoHijackBot", pid=4151)
+
+        status, anchor = self._req(
+            "POST",
+            "/api/messages",
+            {
+                "from_id": human_id,
+                "to_id": bot_id,
+                "room_id": f"direct:{bot_id}",
+                "text": "분리할 첫 번째 대화",
+                "auto_task": False,
+            },
+        )
+        self.assertEqual(status, 201, anchor)
+        self._poll_messages(bot_id)
+
+        status, res = self._req(
+            "POST",
+            "/api/tasks/split-from-room",
+            {
+                "source_room_id": f"direct:{bot_id}",
+                "title": "분리된 업무",
+                "context_mode": "from_message",
+                "anchor_message_id": int(anchor["id"]),
+                "notify_bots": False,
+                "post_source_notice": False,
+            },
+        )
+        self.assertEqual(status, 201, res)
+
+        # Brand-new human chat in the original room after the split.
+        status, newer = self._req(
+            "POST",
+            "/api/messages",
+            {
+                "from_id": human_id,
+                "to_id": bot_id,
+                "room_id": f"direct:{bot_id}",
+                "text": "새로운 질문입니다. 이건 원래 방에서 답해 주세요.",
+                "auto_task": False,
+            },
+        )
+        self.assertEqual(status, 201, newer)
+        newer_id = int(newer["id"])
+        self._poll_messages(bot_id)
+
+        # Reply that quotes the NEW human message stays in direct:<bot>.
+        status, quoted_reply = self._req(
+            "POST",
+            "/api/messages",
+            {
+                "from_id": bot_id,
+                "to_id": human_id,
+                "room_id": f"direct:{bot_id}",
+                "reply_to_id": newer_id,
+                "text": "네, 새 질문은 원래 방에서 답변드립니다.",
+            },
+        )
+        self.assertEqual(status, 201, quoted_reply)
+        self.assertEqual(quoted_reply["room_id"], f"direct:{bot_id}")
+
+        # Reply without reply_to_id also stays put (never hijacked).
+        status, plain_reply = self._req(
+            "POST",
+            "/api/messages",
+            {
+                "from_id": bot_id,
+                "to_id": human_id,
+                "room_id": f"direct:{bot_id}",
+                "text": "추가 안내도 원래 방에 남깁니다.",
+            },
+        )
+        self.assertEqual(status, 201, plain_reply)
+        self.assertEqual(plain_reply["room_id"], f"direct:{bot_id}")
+
+        task_id = int(res["task"]["id"])
+        task_msgs = self._room_messages(f"task:{task_id}")
+        self.assertNotIn(quoted_reply["id"], [m["id"] for m in task_msgs])
+        self.assertNotIn(plain_reply["id"], [m["id"] for m in task_msgs])
 
 
 if __name__ == "__main__":
