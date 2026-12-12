@@ -1023,7 +1023,7 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 .hubbot-needs-toggle{flex:0 0 auto;width:26px;height:26px;padding:0;border:1px solid var(--border);border-radius:8px;background:var(--input-bg);color:var(--text);font-size:11px;line-height:1;cursor:pointer}
 .hubbot-needs-toggle:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 .hubbot-needs-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.hubbot-needs-bar.is-collapsed .hubbot-needs-acts,.hubbot-needs-bar.is-collapsed .hubbot-needs-summary{display:none}
+.hubbot-needs-bar.is-collapsed .hubbot-needs-acts{display:none}
 .hubbot-needs-pill{display:inline-flex;align-items:center;gap:5px;min-height:28px;padding:4px 10px;border:1px solid var(--border);border-radius:999px;background:var(--input-bg);color:var(--text);font-size:11px;font-weight:700;cursor:pointer}
 .hubbot-needs-pill:hover{border-color:var(--cyan)}
 .hubbot-needs-pill:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
@@ -1069,6 +1069,68 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 .hubbot-stall-input{width:88px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--input-bg);color:var(--text);font-size:12px;font-variant-numeric:tabular-nums}
 .hubbot-stall-input:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.hubbot-needs-bar{transition:none}}
+
+/* --- Chat document cards: full-width bot documents, structured HubBot report cards, 1-line alert strip & clean working bar --- */
+:root{--msg-doc-bg:#111a26;--msg-doc-card:#16202e;--msg-doc-ink:#e8eef8;--msg-doc-muted:#9fb0c8;--msg-doc-quote:#4c9bff;--msg-doc-hairline:#25344a;--msg-user-bg:#1b3a5c;--msg-user-ink:#eaf3ff;--hrc-amber-bg:#2a2113;--hrc-amber-border:#6b5225;--hrc-amber-ink:#f6c87c;--hrc-primary-bg:#1B73E8;--hrc-primary-ink:#ffffff;--kt-right-bg:#1b3a5c;--kt-right-text:#eaf3ff}
+:root[data-theme="light"]{--msg-doc-bg:#F7F9FC;--msg-doc-card:#ffffff;--msg-doc-ink:#0f172a;--msg-doc-muted:#5b6b82;--msg-doc-quote:#1B73E8;--msg-doc-hairline:#e2e8f2;--msg-user-bg:#DCEBFF;--msg-user-ink:#0f172a;--hrc-amber-bg:#FFF7E6;--hrc-amber-border:#F0C97A;--hrc-amber-ink:#8a5a0b;--hrc-primary-bg:#1B73E8;--hrc-primary-ink:#ffffff;--kt-right-bg:#DCEBFF;--kt-right-text:#0f172a}
+.hubbot-needs-bar{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;padding:5px 12px;border-bottom:1px solid var(--warn-border);background:var(--notice-bg);color:var(--notice-text);font-size:11.5px}
+.hubbot-needs-head{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;min-width:0;flex:1 1 auto}
+.hubbot-needs-summary{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11px;line-height:1.3;color:inherit}
+.hubbot-needs-acts{flex:0 0 auto;display:flex;align-items:center;gap:5px;flex-wrap:nowrap}
+.hubbot-needs-bar .hubbot-needs-pill{min-height:24px;padding:2px 8px;border-radius:var(--r-pill);border:1px solid var(--warn-border);background:transparent;color:inherit;font-size:10.5px;font-weight:700}
+.hubbot-needs-toggle{display:inline-flex;align-items:center;gap:4px;width:auto;min-height:24px;padding:2px 9px;border-radius:var(--r-pill);border:1px solid var(--warn-border);background:transparent;color:inherit;font-size:11px;font-weight:700;white-space:nowrap}
+.hubbot-needs-chev{font-size:12px;line-height:1}
+.hubbot-needs-dismiss{width:22px;height:22px;padding:0;border-radius:var(--r-pill);border-color:transparent;background:transparent;color:inherit;font-size:13px;line-height:1}
+.ktm-work-bar .ktm-work-dot{width:11px;height:11px;box-sizing:border-box;border-radius:50%;border:2px solid color-mix(in srgb,var(--teal) 30%,transparent);border-top-color:var(--teal);background:transparent;box-shadow:none;animation:hrcSpin .9s linear infinite}
+.ktm-work-bar.waiting .ktm-work-dot{border-color:color-mix(in srgb,var(--amber) 30%,transparent);border-top-color:var(--amber);background:transparent;box-shadow:none}
+.ktm-work-bar .ktm-work-count,.ktm-work-bar .ktm-work-item-time,.ktm-work-bar .ktm-work-text{font-variant-numeric:tabular-nums}
+.ktm-work-bar .ktm-stop-btn{padding:3px 9px;border-color:var(--border);background:transparent;color:var(--msg-doc-muted);font-size:11px;font-weight:600}
+@keyframes hrcSpin{to{transform:rotate(360deg)}}
+.kt-row.msg-doc-row{max-width:100%}
+.kt-row.msg-doc-row .kt-col{max-width:none;flex:1 1 auto;min-width:0}
+.kt-row.msg-doc-row .kt-bubble-wrap{flex-direction:column;align-items:stretch;gap:2px;width:100%;max-width:100%}
+.kt-row.msg-doc-row .kt-bubble::before{display:none;content:none}
+.kt-row .kt-bubble.msg-doc-bot{max-width:none;width:100%;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;white-space:normal;cursor:auto;color:var(--msg-doc-ink);font-size:12.5px}
+.kt-row .kt-bubble.msg-doc-bot:hover,.kt-row .kt-bubble.msg-doc-bot:active{filter:none;transform:none}
+.msg-doc-quote{display:grid;gap:10px;padding:10px 12px 10px 13px;border-left:2.5px solid var(--msg-doc-quote);border-radius:0 var(--r-md) var(--r-md) 0;background:var(--msg-doc-bg);color:var(--msg-doc-ink)}
+.msg-doc-actions{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;padding:2px 0 0 13px;opacity:1;pointer-events:auto}
+.msg-doc-actions .kt-act-btn{padding:2px 7px;border-radius:var(--r-pill);border-color:transparent;background:transparent;color:var(--msg-doc-muted);font-size:10.5px;font-weight:600}
+.hrc-card{display:grid;gap:9px;width:100%;min-width:0;color:var(--msg-doc-ink);font-size:12.5px;line-height:1.5}
+.hrc-title{margin:0;font-size:14px;font-weight:700;letter-spacing:-.2px;color:var(--msg-doc-ink);overflow-wrap:anywhere}
+.hrc-subtitle{font-size:11.5px;line-height:1.4;color:var(--msg-doc-muted);font-variant-numeric:tabular-nums}
+.hrc-task-list{display:grid;border:1px solid var(--msg-doc-hairline);border-radius:var(--r-card);background:var(--msg-doc-card);overflow:hidden}
+.hrc-task-row{display:flex;align-items:center;gap:10px;padding:9px 12px;border-top:1px solid var(--msg-doc-hairline)}
+.hrc-task-row:first-child{border-top:0}
+.hrc-task-main{display:grid;gap:1px;min-width:0;flex:1 1 auto}
+.hrc-task-label{font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.hrc-task-meta{font-size:11px;line-height:1.4;color:var(--msg-doc-muted);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.hrc-status-pill{flex:0 0 auto;display:inline-flex;align-items:center;padding:2px 9px;border-radius:var(--r-pill);border:1px solid var(--border);background:var(--input-bg);color:var(--soft);font-size:10.5px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+.hrc-status-pill.is-info{border-color:var(--work-stroke);background:var(--work-bg);color:var(--work-text)}
+.hrc-status-pill.is-review{border-color:var(--warn-border);background:var(--notice-bg);color:var(--notice-text)}
+.hrc-status-pill.is-neutral{border-color:var(--border);background:var(--input-bg);color:var(--soft)}
+.hrc-status-pill.is-success{border-color:var(--ok-border);background:var(--success-bg);color:var(--success-text)}
+.hrc-status-pill.is-danger{border-color:var(--danger-border);background:var(--error-bg);color:var(--error-text)}
+.hrc-status-pill.is-warn{border-color:var(--warn-border);background:var(--notice-bg);color:var(--notice-text)}
+.hrc-callout{display:flex;align-items:flex-start;gap:9px;padding:9px 12px;border:1px solid var(--hrc-amber-border);border-left:3px solid var(--amber);border-radius:0 var(--r-sm) var(--r-sm) 0;background:var(--hrc-amber-bg);color:var(--hrc-amber-ink)}
+.hrc-callout-ico{width:14px;height:14px;flex:0 0 auto;margin-top:2px;color:var(--amber)}
+.hrc-callout-body{display:grid;gap:2px;min-width:0}
+.hrc-callout-title{font-weight:700;line-height:1.4;overflow-wrap:anywhere}
+.hrc-callout-text{margin:0;font-size:11.5px;line-height:1.45;overflow-wrap:anywhere}
+.hrc-callout.is-danger{border-color:var(--danger-border);border-left-color:var(--rose);background:var(--error-bg);color:var(--error-text)}
+.hrc-callout.is-danger .hrc-callout-ico{color:var(--rose)}
+.hrc-callout.is-info{border-color:var(--work-stroke);border-left-color:var(--cyan);background:var(--work-bg);color:var(--work-text)}
+.hrc-callout.is-info .hrc-callout-ico{color:var(--cyan)}
+.hrc-cta-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.hrc-cta-row.is-single{grid-template-columns:1fr}
+.hrc-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:8px 14px;border-radius:var(--r-pill);font-size:12px;font-weight:700;line-height:1.25;white-space:nowrap;cursor:pointer;transition:opacity .15s ease,transform .15s ease-out}
+.hrc-btn-primary{border:1px solid var(--hrc-primary-bg);background:var(--hrc-primary-bg);color:var(--hrc-primary-ink)}
+.hrc-btn-primary:hover{border-color:var(--hrc-primary-bg);background:var(--hrc-primary-bg);color:var(--hrc-primary-ink)}
+.hrc-btn-secondary{border:1px solid var(--hrc-primary-bg);background:var(--msg-doc-card);color:var(--hrc-primary-bg)}
+.hrc-btn-secondary:hover{border-color:var(--hrc-primary-bg);background:var(--msg-doc-card);color:var(--hrc-primary-bg)}
+@media (hover: hover){.hubbot-needs-toggle:hover,.hubbot-needs-bar .hubbot-needs-pill:hover{border-color:var(--amber);background:color-mix(in srgb,var(--amber) 12%,transparent);color:inherit}.msg-doc-actions .kt-act-btn:hover{border-color:transparent;background:color-mix(in srgb,var(--msg-doc-ink) 8%,transparent);color:var(--msg-doc-ink)}}
+@media (max-width:640px){.hubbot-needs-summary{display:none}.hubbot-needs-bar{flex-wrap:wrap}}
+@media (max-width:340px){.hrc-cta-row{grid-template-columns:1fr}.hrc-btn{min-height:34px;padding:7px 12px;white-space:normal}}
+@media (prefers-reduced-motion:reduce){.ktm-work-bar .ktm-work-dot{animation:none!important}.hrc-btn{transition:none}}
 
 /* --- R1 UX Polish: W1 Command Palette & Shortcuts, W2 Triage Sidebar, W3 Board Quick-Add, W4 Search/Divider/Code-Copy, W5 Optimistic/Empty/Toast --- */
 .unread-dot,.board-col-cnt,.ktm-room-cnt,.ktm-room-search-count,.ktm-room-sec-triage{font-variant-numeric:tabular-nums}
@@ -3874,13 +3936,13 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <div class="hubbot-needs-head">
     <span id="hubbotNeedsYouBadge" class="hubbot-needs-badge">확인 필요 0건</span>
     <span id="hubbotNeedsYouSummary" class="hubbot-needs-summary">모든 봇 정상</span>
-    <button type="button" id="hubbotNeedsYouToggle" class="hubbot-needs-toggle" aria-expanded="true" aria-controls="hubbotNeedsYouActs" aria-label="확인 필요 요약 접기" title="확인 필요 요약 접기">▴</button>
+    <button type="button" id="hubbotNeedsYouToggle" class="hubbot-needs-toggle" aria-expanded="false" aria-controls="hubbotNeedsYouActs" aria-label="확인 필요 요약 펼치기" title="확인 필요 요약 펼치기"><span class="kub-lbl">확인하기</span><span class="hubbot-needs-chev" aria-hidden="true">›</span></button>
+    <button type="button" id="hubbotNeedsYouDismissBtn" class="hubbot-needs-dismiss" aria-label="확인 필요 요약 닫기" title="확인 필요 요약 닫기">×</button>
    </div>
    <div id="hubbotNeedsYouActs" class="hubbot-needs-acts">
     <button type="button" id="hubbotNeedsYouScanBtn" class="hubbot-needs-pill"><span class="kub-ico-slot" data-kub-ico="refresh" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">지금 점검</span></button>
     <button type="button" id="hubbotNeedsYouMemBtn" class="hubbot-needs-pill"><span class="kub-ico-slot" data-kub-ico="board" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">공유 규칙 (0)</span></button>
     <button type="button" id="hubbotNeedsYouMissionBtn" class="hubbot-needs-pill"><span class="kub-ico-slot" data-kub-ico="rocket" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">미션 (0)</span></button>
-    <button type="button" id="hubbotNeedsYouDismissBtn" class="hubbot-needs-dismiss" aria-label="확인 필요 요약 닫기" title="확인 필요 요약 닫기">×</button>
    </div>
   </div>
   <div class="ktm-log-wrap">
@@ -17934,7 +17996,10 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
    }
    const wrap = el('div','kt-bubble-wrap');
    const isBookmarked = item.id != null && roomBookmarkIds.has(String(item.id));
-   const bubble = el('article','kt-bubble' + (isHistory ? '' : ' selectable') + (isBookmarked ? ' is-bookmarked' : ''));
+   const hrcSpec = !item.fromMe ? parseHubBotReportCard(item.text) : null;
+   const isDocBot = Boolean(hrcSpec);
+   if (isDocBot) row.classList.add('msg-doc-row');
+   const bubble = el('article','kt-bubble' + (isHistory ? '' : ' selectable') + (isBookmarked ? ' is-bookmarked' : '') + (isDocBot ? ' msg-doc-bot' : ''));
    if (item.id != null) bubble.dataset.msgId = String(item.id);
    if (item.ids && item.ids.length) bubble.dataset.msgIds = item.ids.join(',');
    if (isBookmarked) {
@@ -17961,7 +18026,11 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
    const parsedChoices = (!item.fromMe && (!isHistory || Boolean(ap))) ? extractMessageChoices(item.text) : { bodyText: item.text, choices: [] };
    const displayBody = parsedChoices.choices.length ? parsedChoices.bodyText : item.text;
    const sumSplit = item.fromMe ? /^([\s\S]*?)\n\n(--- (?:모인 의견|Collected opinions) \((\d+)[^)]*\) ---\n[\s\S]*)$/.exec(text(displayBody)) : null;
-   if (sumSplit) {
+   if (isDocBot) {
+    const docQuote = el('div','msg-doc-quote');
+    docQuote.append(renderHubBotReportCard(hrcSpec, { onSend: prompt => sendHubBotCardPrompt(prompt) }));
+    bubble.append(docQuote);
+   } else if (sumSplit) {
     if (sumSplit[1].trim()) bubble.append(renderMentionParagraph(sumSplit[1].trim(), bubble));
     const det = document.createElement('details'); det.className = 'kt-summary-details';
     const sm = document.createElement('summary');
@@ -18011,7 +18080,7 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
     jumpWrap.append(jumpBtn);
     bubble.append(jumpWrap);
    }
-   if (!item.fromMe && !isHistory && !ap && parsedChoices.choices.length) {
+   if (!item.fromMe && !isHistory && !ap && !isDocBot && parsedChoices.choices.length) {
     const choiceBox = el('div','kt-choices');
     choiceBox.setAttribute('role','group');
     choiceBox.setAttribute('aria-label', t('선택지','Choices'));
@@ -18081,7 +18150,7 @@ function renderMessengerMain(scrollToBottom = false, preserveScroll = false) {
     tm.title = text(item.sent_at);
     meta.append(tm);
    }
-   const acts = el('div','kt-bubble-acts');
+   const acts = el('div','kt-bubble-acts' + (isDocBot ? ' msg-doc-actions' : ''));
    const threadReplyCount = item.id != null ? threadIndex.getCount(item) : 0;
    if (threadReplyCount >= 1) {
     const threadPill = el('button', 'kt-thread-pill', '💬 ' + t(threadReplyCount + '개 답장', threadReplyCount + (threadReplyCount === 1 ? ' reply' : ' replies')));
@@ -19891,6 +19960,263 @@ function extractMessageChoices(rawText) {
  if (!choices.length) return {bodyText: normalized, choices: []};
  return {bodyText: lines.slice(0, hdrIdx).join('\n').trimEnd(), choices};
 }
+// --- HubBot report card parser & renderer (start) ---
+const HUBBOT_CARD_STATUS_TOKENS = [
+ { tone: 'danger', label: '막힘', pattern: 'blocked|막힘' },
+ { tone: 'review', label: '리뷰 중', pattern: 'review|리뷰\\s*중|검토\\s*중' },
+ { tone: 'info', label: '진행 중', pattern: 'in_progress|in\\s*progress|진행\\s*중' },
+ { tone: 'success', label: '완료', pattern: 'done|completed|완료' },
+ { tone: 'neutral', label: '대기 중', pattern: 'queued|todo|pending|대기\\s*중' },
+];
+const HRC_TONE_LABELS = { info: '진행 중', review: '리뷰 중', neutral: '대기 중', success: '완료', danger: '막힘', warn: '주의' };
+const HRC_TONES = ['info', 'review', 'neutral', 'success', 'danger', 'warn'];
+const HRC_BOUNDARY = '[\\s·|,;:\\[\\]()\\-—]';
+function normalizeHubBotCardTone(value, fallback) {
+ const key = text(value).trim().toLowerCase();
+ return HRC_TONES.includes(key) ? key : (fallback || 'neutral');
+}
+function stripHubBotDecor(value) {
+ return text(value)
+  .replace(/[\u{1F000}-\u{1FAFF}\u{2190}-\u{21FF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu, ' ')
+  .replace(/\s+/g, ' ')
+  .trim();
+}
+function hubBotCardCleanRowText(value) {
+ return text(value).replace(/^[\s>|·•*_~—–-]+/, '').replace(/[\s|·•*_~—–-]+$/, '').trim();
+}
+function matchHubBotCardStatus(value) {
+ const src = text(value);
+ for (const token of HUBBOT_CARD_STATUS_TOKENS) {
+  const re = new RegExp('(^|' + HRC_BOUNDARY + ')(?:' + token.pattern + ')(?=$|' + HRC_BOUNDARY + ')', 'i');
+  const m = re.exec(src);
+  if (!m) continue;
+  const lead = m[1] ? m[1].length : 0;
+  return { index: m.index + lead, length: m[0].length - lead, tone: token.tone, label: token.label };
+ }
+ return null;
+}
+function parseHubBotCardTaskLine(line) {
+ const m = /^(?:[-*•·]\s*)?#(\d{1,6})\b([\s\S]*)$/.exec(text(line).trim());
+ if (!m) return null;
+ const rest = m[2];
+ const status = matchHubBotCardStatus(rest);
+ if (!status) return null;
+ const title = hubBotCardCleanRowText(rest.slice(0, status.index));
+ const meta = hubBotCardCleanRowText(rest.slice(status.index + status.length));
+ return { id: m[1], title: title || ('업무 #' + m[1]), meta, badge: status.label, tone: status.tone };
+}
+function parseHubBotCardCalloutLine(line) {
+ const src = text(line).trim().replace(/^>\s*/, '');
+ if (!src) return null;
+ const marked = /[\u26A0\uFE0F]/.test(src);
+ const keyword = /(문제점|문제\s*점|조정|주의)/.exec(src);
+ const cleaned = stripHubBotDecor(src);
+ if (!marked && !/^(?:문제점|문제\s*점|조정|주의)/.test(cleaned)) return null;
+ const split = /^([^:：]{1,24})[:：]\s*(.+)$/.exec(cleaned);
+ const fallbackTitle = keyword ? keyword[1].replace(/\s+/g, ' ') : '주의';
+ const title = split ? hubBotCardCleanRowText(split[1]) : fallbackTitle;
+ const body = split ? hubBotCardCleanRowText(split[2]) : hubBotCardCleanRowText(cleaned);
+ if (!title && !body) return null;
+ return { tone: 'warn', title: title || '주의', body };
+}
+function hubBotCardSubtitle(items) {
+ const counts = { info: 0, review: 0, neutral: 0, success: 0, danger: 0 };
+ for (const item of items) if (item && counts[item.tone] != null) counts[item.tone] += 1;
+ const parts = ['info', 'review', 'neutral', 'success', 'danger']
+  .filter(tone => counts[tone] > 0)
+  .map(tone => HRC_TONE_LABELS[tone] + ' ' + counts[tone]);
+ return '총 ' + items.length + '건' + (parts.length ? ' · ' + parts.join(' · ') : '');
+}
+function normalizeHubBotCardSpec(value) {
+ const src = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+ const items = (Array.isArray(src.items) ? src.items : []).slice(0, 12).map((item, index) => {
+  const row = item && typeof item === 'object' ? item : {};
+  return {
+   id: text(row.id != null ? row.id : String(index + 1)).trim(),
+   title: text(row.title).trim(),
+   meta: text(row.meta).trim(),
+   badge: text(row.badge).trim(),
+   tone: normalizeHubBotCardTone(row.tone, 'neutral'),
+  };
+ }).filter(row => row.title || row.id);
+ let callout = null;
+ if (src.callout && typeof src.callout === 'object') {
+  const title = text(src.callout.title).trim();
+  const body = text(src.callout.body).trim();
+  if (title || body) callout = { tone: normalizeHubBotCardTone(src.callout.tone, 'warn'), title, body };
+ }
+ const actions = (Array.isArray(src.actions) ? src.actions : []).slice(0, 2).map((action, index) => {
+  const row = action && typeof action === 'object' ? action : {};
+  const label = text(row.label).trim() || text(row.prompt).trim();
+  return {
+   label,
+   prompt: text(row.prompt).trim() || label,
+   action: text(row.action).trim() || 'send',
+   primary: typeof row.primary === 'boolean' ? row.primary : index === 0,
+  };
+ }).filter(action => action.label || action.prompt);
+ const title = text(src.title).trim();
+ const subtitle = text(src.subtitle).trim();
+ if (!title && !subtitle && !items.length && !callout && !actions.length) return null;
+ return { title, subtitle, items, callout, actions };
+}
+function extractHubBotCardFencedSpec(source) {
+ const m = /```[ \t]*hubbot-card[ \t]*\n([\s\S]*?)```/i.exec(text(source));
+ if (!m) return null;
+ let parsed = null;
+ try { parsed = JSON.parse(m[1].trim()); } catch { return null; }
+ return normalizeHubBotCardSpec(parsed);
+}
+function autoParseHubBotReportCard(source) {
+ const lines = text(source).replace(/\r\n?/g, '\n').split('\n');
+ const items = [];
+ let title = '';
+ let callout = null;
+ let inFence = false;
+ for (const rawLine of lines) {
+  const line = text(rawLine).trim();
+  if (/^```/.test(line)) { inFence = !inFence; continue; }
+  if (inFence) continue;
+  if (!line) continue;
+  if (/^\[\s*(?:선택지|choices?|options?)\s*\]\s*[:：]?\s*$/i.test(line)) break;
+  const task = parseHubBotCardTaskLine(line);
+  if (task) { items.push(task); continue; }
+  const warn = parseHubBotCardCalloutLine(line);
+  if (warn) { if (!callout) callout = warn; continue; }
+  if (!title && !items.length && !callout) {
+   const candidate = stripHubBotDecor(line.replace(/^#{1,6}\s+/, '').replace(/^[-*•>]\s*/, ''));
+   if (candidate && candidate.length <= 80) title = candidate;
+  }
+ }
+ if (!items.length) return null;
+ const choices = extractMessageChoices(source).choices.slice(0, 2);
+ const actions = choices.map((choice, index) => ({ label: choice, prompt: choice, action: 'send', primary: index === 0 }));
+ return { title: title || '업무 현황', subtitle: hubBotCardSubtitle(items), items, callout, actions };
+}
+function parseHubBotReportCard(rawText) {
+ const normalized = text(rawText).replace(/\r\n?/g, '\n');
+ if (!normalized.trim()) return null;
+ const fenced = extractHubBotCardFencedSpec(normalized);
+ if (fenced) return fenced;
+ return autoParseHubBotReportCard(normalized);
+}
+function createHubBotCardAlertIcon() {
+ const ns = 'http://www.w3.org/2000/svg';
+ const node = document.createElementNS(ns, 'svg');
+ node.setAttribute('class', 'hrc-callout-ico');
+ node.setAttribute('viewBox', '0 0 24 24');
+ node.setAttribute('fill', 'none');
+ node.setAttribute('stroke', 'currentColor');
+ node.setAttribute('stroke-width', '1.9');
+ node.setAttribute('stroke-linecap', 'round');
+ node.setAttribute('stroke-linejoin', 'round');
+ node.setAttribute('aria-hidden', 'true');
+ node.setAttribute('focusable', 'false');
+ const outline = document.createElementNS(ns, 'path');
+ outline.setAttribute('d', 'M12 3.6 21.2 20H2.8L12 3.6Z');
+ const stem = document.createElementNS(ns, 'path');
+ stem.setAttribute('d', 'M12 9.4v4.2');
+ const dot = document.createElementNS(ns, 'circle');
+ dot.setAttribute('cx', '12');
+ dot.setAttribute('cy', '16.8');
+ dot.setAttribute('r', '0.95');
+ dot.setAttribute('fill', 'currentColor');
+ dot.setAttribute('stroke', 'none');
+ node.appendChild(outline);
+ node.appendChild(stem);
+ node.appendChild(dot);
+ return node;
+}
+function renderHubBotReportCard(spec, handlers) {
+ const options = handlers && typeof handlers === 'object' ? handlers : {};
+ const data = spec && typeof spec === 'object' ? spec : {};
+ const card = document.createElement('div');
+ card.className = 'hrc-card';
+ card.setAttribute('role', 'group');
+ const title = text(data.title).trim();
+ if (title) {
+  const titleNode = el('div', 'hrc-title');
+  titleNode.textContent = title;
+  card.append(titleNode);
+ }
+ const subtitle = text(data.subtitle).trim();
+ if (subtitle) {
+  const subtitleNode = el('div', 'hrc-subtitle');
+  subtitleNode.textContent = subtitle;
+  card.append(subtitleNode);
+ }
+ const items = Array.isArray(data.items) ? data.items : [];
+ if (items.length) {
+  const list = el('div', 'hrc-task-list');
+  for (const item of items) {
+   const row = el('div', 'hrc-task-row');
+   const main = el('div', 'hrc-task-main');
+   const id = text(item && item.id).trim().replace(/^#/, '');
+   const name = text(item && item.title).trim();
+   const labelNode = el('span', 'hrc-task-label');
+   labelNode.textContent = [id ? '#' + id : '', name].filter(Boolean).join(' ');
+   main.append(labelNode);
+   const meta = text(item && item.meta).trim();
+   if (meta) {
+    const metaNode = el('span', 'hrc-task-meta');
+    metaNode.textContent = meta;
+    main.append(metaNode);
+   }
+   row.append(main);
+   const tone = normalizeHubBotCardTone(item && item.tone, 'neutral');
+   const pill = el('span', 'hrc-status-pill is-' + tone);
+   pill.textContent = text(item && item.badge).trim() || HRC_TONE_LABELS[tone] || '';
+   row.append(pill);
+   list.append(row);
+  }
+  card.append(list);
+ }
+ const callout = data.callout && typeof data.callout === 'object' ? data.callout : null;
+ const calloutTitle = callout ? text(callout.title).trim() : '';
+ const calloutBody = callout ? text(callout.body).trim() : '';
+ if (callout && (calloutTitle || calloutBody)) {
+  const tone = normalizeHubBotCardTone(callout.tone, 'warn');
+  const box = el('div', 'hrc-callout is-' + tone);
+  box.setAttribute('role', 'note');
+  const bodyWrap = el('div', 'hrc-callout-body');
+  if (calloutTitle) bodyWrap.append(el('div', 'hrc-callout-title', calloutTitle));
+  if (calloutBody) bodyWrap.append(el('p', 'hrc-callout-text', calloutBody));
+  box.append(createHubBotCardAlertIcon(), bodyWrap);
+  card.append(box);
+ }
+ const actions = (Array.isArray(data.actions) ? data.actions : [])
+  .slice(0, 2)
+  .filter(action => action && (text(action.label).trim() || text(action.prompt).trim()));
+ if (actions.length) {
+  const row = el('div', 'hrc-cta-row' + (actions.length === 1 ? ' is-single' : ''));
+  actions.forEach((action, index) => {
+   const label = text(action.label).trim() || text(action.prompt).trim();
+   const primary = typeof action.primary === 'boolean' ? action.primary : index === 0;
+   const btn = el('button', 'hrc-btn ' + (primary ? 'hrc-btn-primary' : 'hrc-btn-secondary'), label);
+   btn.type = 'button';
+   btn.dataset.hrcAction = text(action.action).trim() || 'send';
+   btn.addEventListener('click', event => {
+    event.stopPropagation();
+    const prompt = text(action.prompt).trim() || label;
+    if (typeof options.onSend === 'function') options.onSend(prompt, action);
+   });
+   row.append(btn);
+  });
+  card.append(row);
+ }
+ return card;
+}
+function sendHubBotCardPrompt(promptText) {
+ const prompt = text(promptText).trim();
+ if (!prompt || typeof $ !== 'function') return;
+ const inp = $('ktmInput');
+ if (!inp) return;
+ inp.value = prompt;
+ if (typeof updateKtmTargetSummary === 'function') updateKtmTargetSummary();
+ const form = $('ktmForm');
+ if (form && typeof form.requestSubmit === 'function') form.requestSubmit();
+}
+// --- HubBot report card parser & renderer (end) ---
 function extractYouTubeIds(rawText) {
  const ids = [], re = /https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:[^\s&#]*&)*v=|shorts\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})\b/g;
  let m;
@@ -30830,6 +31156,7 @@ function renderHubBotNeedsYouBar() {
  const show = hubBotNeedsBarVisible();
  bar.hidden = !show;
  if (!show) return;
+ if (!bar.dataset.hrcInit) { bar.dataset.hrcInit = '1'; bar.classList.add('is-collapsed'); }
  const briefing = normalizeHubBotBriefing(hubBotBriefingCache || { needs_you_count: hubBotSnapshotNumber('needs_you_count') });
  const count = briefing.needs_you_count || hubBotSnapshotNumber('needs_you_count');
  const badge = $('hubbotNeedsYouBadge');
@@ -30848,7 +31175,8 @@ function renderHubBotNeedsYouBar() {
  if (toggle) {
   const expanded = !bar.classList.contains('is-collapsed');
   toggle.setAttribute('aria-expanded', String(expanded));
-  toggle.textContent = expanded ? '▴' : '▾';
+  const chev = toggle.querySelector('.hubbot-needs-chev');
+  if (chev) chev.textContent = expanded ? '⌄' : '›';
   const lbl = expanded ? t('확인 필요 요약 접기', 'Collapse the needs-you summary') : t('확인 필요 요약 펼치기', 'Expand the needs-you summary');
   toggle.setAttribute('aria-label', lbl);
   toggle.title = lbl;
