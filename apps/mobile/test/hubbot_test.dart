@@ -1334,7 +1334,16 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('허브봇'), findsWidgets);
-      expect(find.byKey(const ValueKey('chat-hubbot-settings-btn')), findsOneWidget);
+      // Header diet: HubBot settings now lives inside the single ⋮ overflow menu.
+      await tester.tap(find.byKey(const ValueKey('chat-room-menu-btn')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('chat-hubbot-settings-btn')),
+        findsOneWidget,
+      );
+      // Close the menu again before exercising the quick-choice reply flow.
+      await tester.tapAt(const Offset(8, 8));
+      await tester.pumpAndSettle();
       expect(
         fake.requests.where((r) => r.url.path == '/hubbot/welcome'),
         hasLength(1),

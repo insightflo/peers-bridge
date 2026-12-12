@@ -733,6 +733,11 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        // Full-width document bot replies are taller than the old narrow
+        // bubbles, so bring the top of the timeline into the built range first.
+        await tester.drag(find.byType(ListView).first, const Offset(0, 400));
+        await tester.pumpAndSettle();
+
         // Msg 1: first in group -> sender header + avatar shown.
         expect(find.byKey(const ValueKey('msg-sender-1')), findsOneWidget);
         expect(find.byKey(const ValueKey('msg-avatar-1')), findsOneWidget);
@@ -750,6 +755,10 @@ void main() {
         // Msg 4 (+35 min after msg 3): time-gap pill rendered + breaks group!
         expect(find.byKey(const ValueKey('time-gap-4')), findsOneWidget);
         expect(find.byKey(const ValueKey('msg-sender-4')), findsOneWidget);
+
+        // Back to the bottom for the unread-divider boundary check.
+        await tester.drag(find.byType(ListView).first, const Offset(0, -600));
+        await tester.pumpAndSettle();
 
         // Msg 5 (+1 min after msg 4, but has unread divider): breaks group cleanly!
         expect(find.byKey(const Key('chat-unread-divider')), findsOneWidget);

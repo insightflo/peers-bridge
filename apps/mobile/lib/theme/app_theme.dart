@@ -20,14 +20,18 @@ class AppColors {
 
   // KakaoTalk/Web-inspired high-contrast separation with Peers Bridge Signal Mint-Teal
   // (intentionally distinct from Kakao yellow #FEE500 / sky-blue #B2C7D9).
-  static const chatBgDark = Color(0xFF151C26);
-  static const chatHeaderDark = Color(0xFF101620);
-  static const chatBgLight = Color(0xFFDCE7E5);
-  static const chatHeaderLight = Color(0xFFD2E0DD);
-  static const myBubbleDark = Color(0xFF8CEEE0);
-  static const myBubbleDarkBorder = Color(0xFF5EEAD4);
-  static const myBubbleLight = Color(0xFF9EF3E6);
-  static const myBubbleText = Color(0xFF072522);
+  //
+  // Document-card chat redesign (CEO target): a crisp neutral canvas with soft
+  // sky-blue outgoing bubbles and full-width document-style bot replies.
+  static const chatBgDark = Color(0xFF0F141B);
+  static const chatHeaderDark = Color(0xFF141A23);
+  static const chatBgLight = Color(0xFFF7F9FC);
+  static const chatHeaderLight = Color(0xFFFFFFFF);
+  static const myBubbleDark = Color(0xFF2B3D57);
+  static const myBubbleDarkBorder = Color(0xFF3B5478);
+  static const myBubbleLight = Color(0xFFDCEBFF);
+  static const myBubbleText = Color(0xFF111827);
+  static const myBubbleTextDark = Color(0xFFE9F0FB);
   static const actionTealDark = Color(0xFF138A7E);
   static const peerBubbleDark = Color(0xFF263042);
   static const peerBubbleDarkBorder = Color(0xFF334158);
@@ -36,6 +40,16 @@ class AppColors {
   static const chatUnreadLight = Color(0xFF0F766E);
   static const unreadBadgeDarkBg = Color(0xFF9F1239);
   static const unreadBadgeDarkFg = Colors.white;
+
+  // Shared document-card tokens (mobile ⇄ web ⇄ backend parity).
+  static const docBlue = Color(0xFF1B73E8);
+  static const docAmber = Color(0xFFF59E0B);
+  static const docSurfaceLight = Color(0xFFFFFFFF);
+  static const docSurfaceDark = Color(0xFF18202C);
+  static const docHairlineLight = Color(0xFFE5EAF1);
+  static const docHairlineDark = Color(0xFF283343);
+  static const alertStripLight = Color(0xFFFFF6E5);
+  static const alertStripDark = Color(0xFF2A2113);
 
   static const teal = Color(0xFF2DD4BF);
   static const cyan = Color(0xFF38BDF8);

@@ -607,6 +607,10 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('chat-hubbot-scan-btn')), findsOneWidget);
+      // Header diet: the ops board now lives inside the single ⋮ overflow menu
+      // instead of a dedicated 2nd AppBar button.
+      await tester.tap(find.byKey(const ValueKey('chat-room-menu-btn')));
+      await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('chat-hubbot-ops-btn')),
         findsOneWidget,
