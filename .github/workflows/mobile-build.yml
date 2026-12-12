@@ -52,22 +52,50 @@ jobs:
         run: |
           # Cold Gradle resolves occasionally hit HTTP 429 on
           # repo.maven.apache.org, which Gradle's max.retries does not retry.
-          # Prefer the Google-hosted Maven Central mirror for both plugin
-          # resolution and dependency resolution (Flutter SDK builds included).
+          # Prefer the Google-hosted Maven Central mirror.
+          # This init script is strictly non-intrusive: it NEVER adds a
+          # repository. Adding one breaks builds whose settings.gradle.kts uses
+          # RepositoriesMode.FAIL_ON_PROJECT_REPOS (e.g. Flutter's included
+          # :gradle build), so existing MavenArtifactRepository entries pointing
+          # at repo.maven.apache.org/maven2 are rewritten in place instead.
           mkdir -p "$HOME/.gradle/init.d"
           cat > "$HOME/.gradle/init.d/maven-mirror.gradle" <<'GRADLE'
           // Auto-installed by .github/workflows/mobile-build.yml.
-          settingsEvaluated { settings ->
-              settings.pluginManagement.repositories {
-                  maven { url = "https://maven-central.storage-download.googleapis.com/maven2" }
+          // ZERO new repositories are declared here on purpose.
+
+          def mirrorUrl = "https://maven-central.storage-download.googleapis.com/maven2"
+          def centralPrefix = "https://repo.maven.apache.org/maven2"
+
+          def rewriteMavenCentral = { repoHandler ->
+              if (repoHandler == null) {
+                  return
+              }
+              repoHandler.all { repo ->
+                  if (repo instanceof MavenArtifactRepository) {
+                      def current = repo.url == null ? null : repo.url.toString()
+                      if (current != null && current.startsWith(centralPrefix)) {
+                          repo.setUrl(mirrorUrl)
+                      }
+                  }
               }
           }
 
+          settingsEvaluated { settings ->
+              rewriteMavenCentral(settings.pluginManagement?.repositories)
+              rewriteMavenCentral(settings.dependencyResolutionManagement?.repositories)
+          }
+
           gradle.projectsLoaded {
-              gradle.rootProject.allprojects { project ->
-                  project.repositories {
-                      maven { url = "https://maven-central.storage-download.googleapis.com/maven2" }
+              def rootProject = gradle.rootProject
+              def targets = [rootProject]
+              rootProject.allprojects.each { project ->
+                  if (project != rootProject) {
+                      targets << project
                   }
+              }
+              targets.each { project ->
+                  rewriteMavenCentral(project.repositories)
+                  rewriteMavenCentral(project.buildscript.repositories)
               }
           }
           GRADLE
@@ -193,20 +221,47 @@ jobs:
         run: |
           # Mirror Maven Central through Google's HTTPS mirror so transient 429
           # responses from repo.maven.apache.org cannot break a cold Play build.
+          # Non-intrusive by design: no repository is ever added (a project
+          # repository would trip RepositoriesMode.FAIL_ON_PROJECT_REPOS);
+          # existing Maven Central URLs are rewritten in place instead.
           mkdir -p "$HOME/.gradle/init.d"
           cat > "$HOME/.gradle/init.d/maven-mirror.gradle" <<'GRADLE'
           // Auto-installed by .github/workflows/mobile-build.yml.
-          settingsEvaluated { settings ->
-              settings.pluginManagement.repositories {
-                  maven { url = "https://maven-central.storage-download.googleapis.com/maven2" }
+          // ZERO new repositories are declared here on purpose.
+
+          def mirrorUrl = "https://maven-central.storage-download.googleapis.com/maven2"
+          def centralPrefix = "https://repo.maven.apache.org/maven2"
+
+          def rewriteMavenCentral = { repoHandler ->
+              if (repoHandler == null) {
+                  return
+              }
+              repoHandler.all { repo ->
+                  if (repo instanceof MavenArtifactRepository) {
+                      def current = repo.url == null ? null : repo.url.toString()
+                      if (current != null && current.startsWith(centralPrefix)) {
+                          repo.setUrl(mirrorUrl)
+                      }
+                  }
               }
           }
 
+          settingsEvaluated { settings ->
+              rewriteMavenCentral(settings.pluginManagement?.repositories)
+              rewriteMavenCentral(settings.dependencyResolutionManagement?.repositories)
+          }
+
           gradle.projectsLoaded {
-              gradle.rootProject.allprojects { project ->
-                  project.repositories {
-                      maven { url = "https://maven-central.storage-download.googleapis.com/maven2" }
+              def rootProject = gradle.rootProject
+              def targets = [rootProject]
+              rootProject.allprojects.each { project ->
+                  if (project != rootProject) {
+                      targets << project
                   }
+              }
+              targets.each { project ->
+                  rewriteMavenCentral(project.repositories)
+                  rewriteMavenCentral(project.buildscript.repositories)
               }
           }
           GRADLE
