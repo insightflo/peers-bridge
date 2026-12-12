@@ -50,7 +50,7 @@ export type HubBotDecisionApiStyle =
   | "openai_json"
   | "anthropic_json";
 
-export type HubBotDecisionCategory = "decision_model" | "fast_llm" | "local_llm";
+export type HubBotDecisionCategory = "decision_model" | "fast_llm" | "local_decision" | "local_llm";
 
 export interface HubBotDecisionProviderSpec {
   id: string;
@@ -68,26 +68,71 @@ export interface HubBotDecisionProviderSpec {
 }
 
 /**
- * Strict allowlist for `ollama pull`. Anything outside this list is rejected
- * *before* a process is ever spawned (fail-closed, no arbitrary shell input).
+ * Strict allowlists for local runtime `pull` operations. Anything outside these
+ * lists is rejected *before* a process is ever spawned (fail-closed, no
+ * arbitrary shell input).
+ *
+ * Only TRUE System-1 decision models (`/v1/systemone`: typed choice + noul,
+ * zero output tokens) belong here — never generative LLM tags such as
+ * `qwen3:*`, `gemma3:*` or `llama3.2:*`.
  */
-export const LOCAL_DECISION_MODEL_ALLOWLIST = Object.freeze([
-  "qwen3:1.7b",
-  "qwen3:4b",
-  "gemma3:4b",
-  "llama3.2:3b",
+export const LOCAL_OLLAYA_MODEL_ALLOWLIST = Object.freeze([
+  "laya:multilingual",
+  "decima:agent",
+  "largha",
+  "decima:small",
+  "winnow:e4b",
+  "clef",
 ] as const);
 
-export const LOCAL_DECISION_MODEL_LABELS: Readonly<Record<string, { label: string; size_hint: string }>> =
+export const LOCAL_OLLAMA_MODEL_ALLOWLIST = Object.freeze([
+  "tev1:0.8b",
+  "tev1:4b",
+  "pplx-decider:flash",
+  "d1-omni",
+  "nimble",
+  "clef-flash",
+] as const);
+
+/** Backward-compatible alias (older callers imported the Ollama list by this name). */
+export const LOCAL_DECISION_MODEL_ALLOWLIST = LOCAL_OLLAMA_MODEL_ALLOWLIST;
+
+export const LOCAL_OLLAYA_MODEL_LABELS: Readonly<Record<string, { label: string; size_hint: string }>> =
   Object.freeze({
-    "qwen3:1.7b": { label: "Qwen3 1.7B · 가장 빠름", size_hint: "~1.4GB" },
-    "qwen3:4b": { label: "Qwen3 4B · 균형", size_hint: "~2.6GB" },
-    "gemma3:4b": { label: "Gemma 3 4B · 한국어 안정", size_hint: "~3.3GB" },
-    "llama3.2:3b": { label: "Llama 3.2 3B · 경량", size_hint: "~2.0GB" },
+    "laya:multilingual": { label: "Laya Multilingual 322M · 한국어/다국어 기본", size_hint: "~680MB" },
+    "decima:agent": { label: "Decima Agent 321M · 에이전트 의사결정", size_hint: "~1.3GB" },
+    "largha": { label: "Largha 144M · 초경량 CPU", size_hint: "~330MB" },
+    "decima:small": { label: "Decima Small 122M · 초경량 다국어", size_hint: "~500MB" },
+    "winnow:e4b": { label: "Winnow E4B · 고정확도(GPU/Apple Silicon)", size_hint: "~4.5GB" },
+    "clef": { label: "Clef-Flash 9B · Cloudflare(GPU)", size_hint: "~5.8GB" },
   });
 
-export const HUBBOT_OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1";
-export const HUBBOT_OLLAMA_TAGS_URL = "http://127.0.0.1:11434/api/tags";
+export const LOCAL_OLLAMA_MODEL_LABELS: Readonly<Record<string, { label: string; size_hint: string }>> =
+  Object.freeze({
+    "tev1:0.8b": { label: "Tev1 0.8B · 초경량 라우팅", size_hint: "~600MB" },
+    "tev1:4b": { label: "Tev1 4B · 균형 라우팅", size_hint: "~2.6GB" },
+    "pplx-decider:flash": { label: "Perplexity Decider Flash 4B · 고정확도", size_hint: "~2.6GB" },
+    "d1-omni": { label: "Liquid d1-omni 600M · 경량 보정", size_hint: "~500MB" },
+    "nimble": { label: "Nimble 9B · Bespoke(GPU)", size_hint: "~5.5GB" },
+    "clef-flash": { label: "Clef-Flash 9B · Cloudflare(GPU)", size_hint: "~5.8GB" },
+  });
+
+/** Merged label map (both frozen allowlists) for UI rendering. */
+export const LOCAL_DECISION_MODEL_LABELS: Readonly<Record<string, { label: string; size_hint: string }>> =
+  Object.freeze({ ...LOCAL_OLLAYA_MODEL_LABELS, ...LOCAL_OLLAMA_MODEL_LABELS });
+
+export const HUBBOT_OLLAYA_HOST = "http://127.0.0.1:11435";
+export const HUBBOT_OLLAYA_BASE_URL = `${HUBBOT_OLLAYA_HOST}/v1/systemone`;
+export const HUBBOT_OLLAYA_TAGS_URL = `${HUBBOT_OLLAYA_HOST}/api/tags`;
+export const HUBBOT_OLLAYA_PULL_URL = `${HUBBOT_OLLAYA_HOST}/api/pull`;
+
+export const HUBBOT_OLLAMA_HOST = "http://127.0.0.1:11434";
+export const HUBBOT_OLLAMA_BASE_URL = `${HUBBOT_OLLAMA_HOST}/v1/systemone`;
+export const HUBBOT_OLLAMA_TAGS_URL = `${HUBBOT_OLLAMA_HOST}/api/tags`;
+export const HUBBOT_OLLAMA_PULL_URL = `${HUBBOT_OLLAMA_HOST}/api/pull`;
+
+/** The only two provider ids that own a local runtime. */
+export type HubBotLocalDecisionProvider = "local-ollaya" | "local-ollama";
 
 export const HUBBOT_DECISION_PROVIDERS: readonly HubBotDecisionProviderSpec[] = Object.freeze([
   {
@@ -187,17 +232,32 @@ export const HUBBOT_DECISION_PROVIDERS: readonly HubBotDecisionProviderSpec[] = 
     description: "Keyless local OpenCodex gateway (127.0.0.1 / LAN). No API key is stored or sent.",
   },
   {
-    id: "local-ollama",
-    label: "로컬 Ollama",
-    category: "local_llm",
-    api_style: "openai_json",
-    default_base_url: HUBBOT_OLLAMA_BASE_URL,
-    default_model: "qwen3:1.7b",
+    id: "local-ollaya",
+    label: "로컬 Ollaya (System-1)",
+    category: "local_decision",
+    api_style: "decisions_openrouter",
+    default_base_url: HUBBOT_OLLAYA_BASE_URL,
+    default_model: "laya:multilingual",
     requires_api_key: false,
     allow_private_http: true,
-    zero_output_tokens: false,
-    description: "Runs entirely on this server via Ollama. Installs require explicit approval and an allowlisted model.",
-    installable_models: LOCAL_DECISION_MODEL_ALLOWLIST,
+    zero_output_tokens: true,
+    description: "Local System-1 decision runtime (Ollaya /v1/systemone). Zero output tokens, calibrated probabilities, "
+      + "runs open weights (Laya/Decima/Largha/Winnow/Clef).",
+    installable_models: LOCAL_OLLAYA_MODEL_ALLOWLIST,
+  },
+  {
+    id: "local-ollama",
+    label: "로컬 Ollama (/v1/systemone)",
+    category: "local_decision",
+    api_style: "decisions_openrouter",
+    default_base_url: HUBBOT_OLLAMA_BASE_URL,
+    default_model: "tev1:0.8b",
+    requires_api_key: false,
+    allow_private_http: true,
+    zero_output_tokens: true,
+    description: "Local Ollama (/v1/systemone) open decision models. Zero output tokens; "
+      + "installs require explicit approval.",
+    installable_models: LOCAL_OLLAMA_MODEL_ALLOWLIST,
   },
   {
     id: "custom-openai",
@@ -240,6 +300,12 @@ export const HUBBOT_DECISION_PROVIDER_ALIASES: Readonly<Record<string, string>> 
   "zai": "zai-flash",
   ocx: "ocx-proxy",
   opencodex: "ocx-proxy",
+  ollaya: "local-ollaya",
+  laya: "local-ollaya",
+  "local-laya": "local-ollaya",
+  decima: "local-ollaya",
+  largha: "local-ollaya",
+  "local-decision": "local-ollaya",
   ollama: "local-ollama",
   local: "local-ollama",
   "local-llm": "local-ollama",
@@ -1146,7 +1212,9 @@ export async function runHubBotDecision(input: HubBotDecisionRunInput): Promise<
       ? await postDecisionJson(
         resolved.baseUrl,
         { model, state: excerpt, questions: buildDecisionsQuestions("decisions_openrouter") },
-        { Authorization: `Bearer ${apiKey}` },
+        // Keyless local System-1 runtimes (Ollaya / Ollama `/v1/systemone`) must
+        // never receive a malformed `Authorization: Bearer ` header.
+        apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
         controller.signal,
       )
       : spec.api_style === "decisions_google"
@@ -1267,16 +1335,28 @@ export async function probeHubBotDecision(input: {
 }
 
 // ---------------------------------------------------------------------------
-// Local Ollama status & approval-gated install
+// Local System-1 runtime status & approval-gated install (Ollaya / Ollama)
 // ---------------------------------------------------------------------------
 
+/** Backward-compatible status shape (`ollama_*` keys) kept for older clients. */
 export interface HubBotLocalOllamaStatus {
   ollama_installed: boolean;
   ollama_running: boolean;
   installed_models: string[];
 }
 
+/** Runtime-aware status served by `GET /decision/local-status?provider=...`. */
+export interface HubBotLocalDecisionRuntimeStatus {
+  provider: HubBotLocalDecisionProvider;
+  /** Runtime binary id: `ollaya` or `ollama`. */
+  runtime: "ollaya" | "ollama";
+  runtime_installed: boolean;
+  runtime_running: boolean;
+  installed_models: string[];
+}
+
 export interface HubBotLocalInstallState {
+  provider: HubBotLocalDecisionProvider;
   model: string;
   status: "running" | "succeeded" | "failed";
   message: string;
@@ -1291,23 +1371,105 @@ export interface HubBotRecommendedLocalModel {
   installed: boolean;
 }
 
+interface LocalRuntimeSpec {
+  provider: HubBotLocalDecisionProvider;
+  runtime: "ollaya" | "ollama";
+  binary: string;
+  tags_url: string;
+  pull_url: string;
+  probe_mock_env: string;
+  allowlist: readonly string[];
+  labels: Readonly<Record<string, { label: string; size_hint: string }>>;
+}
+
+const LOCAL_RUNTIME_SPECS: Readonly<Record<HubBotLocalDecisionProvider, LocalRuntimeSpec>> = Object.freeze({
+  "local-ollaya": {
+    provider: "local-ollaya",
+    runtime: "ollaya",
+    binary: "ollaya",
+    tags_url: HUBBOT_OLLAYA_TAGS_URL,
+    pull_url: HUBBOT_OLLAYA_PULL_URL,
+    probe_mock_env: "HUBBOT_OLLAYA_PROBE_MOCK",
+    allowlist: LOCAL_OLLAYA_MODEL_ALLOWLIST,
+    labels: LOCAL_OLLAYA_MODEL_LABELS,
+  },
+  "local-ollama": {
+    provider: "local-ollama",
+    runtime: "ollama",
+    binary: "ollama",
+    tags_url: HUBBOT_OLLAMA_TAGS_URL,
+    pull_url: HUBBOT_OLLAMA_PULL_URL,
+    probe_mock_env: "HUBBOT_OLLAMA_PROBE_MOCK",
+    allowlist: LOCAL_OLLAMA_MODEL_ALLOWLIST,
+    labels: LOCAL_OLLAMA_MODEL_LABELS,
+  },
+});
+
 let activeInstall: HubBotLocalInstallState | null = null;
 
 export function activeLocalDecisionInstall(): HubBotLocalInstallState | null {
   return activeInstall ? { ...activeInstall } : null;
 }
 
-export function parseOllamaProbeMock(): HubBotLocalOllamaStatus | null {
-  const raw = (process.env.HUBBOT_OLLAMA_PROBE_MOCK ?? "").trim();
+/** Narrowing guard for the two provider ids that own a local runtime. */
+export function isLocalDecisionProvider(id: unknown): id is HubBotLocalDecisionProvider {
+  return id === "local-ollaya" || id === "local-ollama";
+}
+
+export function localDecisionRuntimeSpec(provider: HubBotLocalDecisionProvider): LocalRuntimeSpec {
+  return LOCAL_RUNTIME_SPECS[provider];
+}
+
+export function localDecisionModelAllowlist(provider: HubBotLocalDecisionProvider): readonly string[] {
+  return LOCAL_RUNTIME_SPECS[provider].allowlist;
+}
+
+/** Case-insensitive runtime tag match that treats `foo` and `foo:latest` as one model. */
+export function normalizeLocalModelTag(value: unknown): string {
+  const lower = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return lower.endsWith(":latest") ? lower.slice(0, -":latest".length) : lower;
+}
+
+/** Resolve an arbitrary provider spelling to a local runtime id (null when it is not local). */
+export function resolveLocalDecisionProvider(id: unknown): HubBotLocalDecisionProvider | null {
+  const normalized = normalizeDecisionProviderId(id);
+  return isLocalDecisionProvider(normalized) ? normalized : null;
+}
+
+/** Which local runtime owns this exact (allowlisted) model id? Unknown → null. */
+export function inferLocalDecisionProviderForModel(model: unknown): HubBotLocalDecisionProvider | null {
+  const raw = typeof model === "string" ? model.trim() : "";
+  if (!raw) return null;
+  for (const provider of ["local-ollaya", "local-ollama"] as const) {
+    if ((LOCAL_RUNTIME_SPECS[provider].allowlist as readonly string[]).includes(raw)) return provider;
+  }
+  return null;
+}
+
+function readProbeMockEnv(provider: HubBotLocalDecisionProvider): string {
+  return (process.env[LOCAL_RUNTIME_SPECS[provider].probe_mock_env] ?? "").trim();
+}
+
+/** Deterministic probe mock shared by both local runtimes. */
+export function parseLocalDecisionProbeMock(
+  provider: HubBotLocalDecisionProvider,
+): HubBotLocalDecisionRuntimeStatus | null {
+  const spec = LOCAL_RUNTIME_SPECS[provider];
+  const raw = readProbeMockEnv(provider);
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const models = Array.isArray(parsed.installed_models)
       ? parsed.installed_models.filter((value): value is string => typeof value === "string" && value.trim().length > 0)
       : [];
+    // Accept both the runtime-aware keys and the legacy `ollama_*` keys.
+    const running = parsed.runtime_running === true || parsed.ollama_running === true;
+    const installed = running || parsed.runtime_installed === true || parsed.ollama_installed === true;
     return {
-      ollama_installed: parsed.ollama_installed === true,
-      ollama_running: parsed.ollama_running === true,
+      provider,
+      runtime: spec.runtime,
+      runtime_installed: installed,
+      runtime_running: installed ? running : false,
       installed_models: models.map((value) => value.trim()),
     };
   } catch {
@@ -1315,10 +1477,21 @@ export function parseOllamaProbeMock(): HubBotLocalOllamaStatus | null {
   }
 }
 
-/** Strict argv-array `ollama --version` probe (never a shell string). */
-async function isOllamaBinaryAvailable(): Promise<boolean> {
+/** Back-compat wrapper: legacy `ollama_*` shaped probe mock. */
+export function parseOllamaProbeMock(): HubBotLocalOllamaStatus | null {
+  const mocked = parseLocalDecisionProbeMock("local-ollama");
+  if (!mocked) return null;
+  return {
+    ollama_installed: mocked.runtime_installed,
+    ollama_running: mocked.runtime_running,
+    installed_models: mocked.installed_models,
+  };
+}
+
+/** Strict argv-array `<binary> --version` probe (never a shell string). */
+async function isLocalRuntimeBinaryAvailable(binary: string): Promise<boolean> {
   try {
-    const proc = Bun.spawn(["ollama", "--version"], { stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+    const proc = Bun.spawn([binary, "--version"], { stdout: "pipe", stderr: "pipe", stdin: "ignore" });
     const timer = setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* ignore */ } }, 1_500);
     let code: number | null = null;
     try {
@@ -1335,40 +1508,74 @@ async function isOllamaBinaryAvailable(): Promise<boolean> {
 }
 
 /**
- * Deterministic testing hook + real probe. The local Ollama daemon is probed with
- * a 1.5s timeout so a hung daemon can never stall config/dashboard reads.
+ * Deterministic testing hook + real probe for a local System-1 runtime.
+ *
+ * Container-awareness is mandatory: when `GET /api/tags` answers, the runtime is
+ * BOTH running and installed, even if the host PATH has no binary (Podman/Docker
+ * deployments such as the A1 host run the daemon inside a container).
  */
-export async function probeLocalOllama(): Promise<HubBotLocalOllamaStatus> {
-  const mocked = parseOllamaProbeMock();
+export async function probeLocalDecisionRuntime(
+  provider: HubBotLocalDecisionProvider,
+): Promise<HubBotLocalDecisionRuntimeStatus> {
+  const spec = LOCAL_RUNTIME_SPECS[provider] ?? LOCAL_RUNTIME_SPECS["local-ollama"];
+  const mocked = parseLocalDecisionProbeMock(spec.provider);
   if (mocked) return mocked;
-  const installed = await isOllamaBinaryAvailable();
-  if (!installed) return { ollama_installed: false, ollama_running: false, installed_models: [] };
+  let installedModels: string[] = [];
+  let running = false;
   try {
-    const response = await fetch(HUBBOT_OLLAMA_TAGS_URL, { signal: AbortSignal.timeout(1_500) });
-    if (!response.ok) return { ollama_installed: true, ollama_running: false, installed_models: [] };
-    const json = (await response.json()) as Record<string, unknown>;
-    const models = Array.isArray(json.models) ? json.models : [];
-    const names = models
-      .map((entry) => (asRecord(entry)?.name as string | undefined) ?? (asRecord(entry)?.model as string | undefined) ?? "")
-      .map((name) => name.trim())
-      .filter(Boolean);
-    return { ollama_installed: true, ollama_running: true, installed_models: names };
+    const response = await fetch(spec.tags_url, { signal: AbortSignal.timeout(1_500) });
+    if (response.ok) {
+      const json = (await response.json()) as Record<string, unknown>;
+      const models = Array.isArray(json.models) ? json.models : [];
+      installedModels = models
+        .map((entry) => (asRecord(entry)?.name as string | undefined) ?? (asRecord(entry)?.model as string | undefined) ?? "")
+        .map((name) => name.trim())
+        .filter(Boolean);
+      running = true;
+    }
   } catch {
-    return { ollama_installed: true, ollama_running: false, installed_models: [] };
+    running = false;
   }
+  if (running) {
+    return { provider: spec.provider, runtime: spec.runtime, runtime_installed: true, runtime_running: true, installed_models: installedModels };
+  }
+  const installed = await isLocalRuntimeBinaryAvailable(spec.binary);
+  return {
+    provider: spec.provider,
+    runtime: spec.runtime,
+    runtime_installed: installed,
+    runtime_running: false,
+    installed_models: [],
+  };
 }
 
-export function recommendedLocalDecisionModels(installed?: unknown): HubBotRecommendedLocalModel[] {
-  const models = new Set(
+/** Legacy entry point; delegates to `probeLocalDecisionRuntime("local-ollama")`. */
+export async function probeLocalOllama(): Promise<HubBotLocalOllamaStatus> {
+  const status = await probeLocalDecisionRuntime("local-ollama");
+  return {
+    ollama_installed: status.runtime_installed,
+    ollama_running: status.runtime_running,
+    installed_models: status.installed_models,
+  };
+}
+
+export function recommendedLocalDecisionModels(
+  installed?: unknown,
+  provider: unknown = "local-ollama",
+): HubBotRecommendedLocalModel[] {
+  const resolved = resolveLocalDecisionProvider(provider) ?? "local-ollama";
+  const spec = LOCAL_RUNTIME_SPECS[resolved];
+  const present = new Set(
     (Array.isArray(installed) ? installed : [])
       .filter((value): value is string => typeof value === "string")
-      .map((value) => value.trim().toLowerCase()),
+      .map((value) => normalizeLocalModelTag(value))
+      .filter(Boolean),
   );
-  return LOCAL_DECISION_MODEL_ALLOWLIST.map((id) => ({
+  return spec.allowlist.map((id) => ({
     id,
-    label: LOCAL_DECISION_MODEL_LABELS[id]?.label ?? id,
-    size_hint: LOCAL_DECISION_MODEL_LABELS[id]?.size_hint ?? "",
-    installed: Array.from(models).some((entry) => entry === id || entry === `${id}:latest`),
+    label: spec.labels[id]?.label ?? id,
+    size_hint: spec.labels[id]?.size_hint ?? "",
+    installed: present.has(normalizeLocalModelTag(id)),
   }));
 }
 
@@ -1377,41 +1584,84 @@ export interface HubBotLocalInstallOutcome {
   body: Record<string, unknown>;
 }
 
+function installRejected(status: number, error: string, message: string): HubBotLocalInstallOutcome {
+  return { status, body: { ok: false, error, message } };
+}
+
+function localInstallMockEnabled(): boolean {
+  const legacy = (process.env.HUBBOT_OLLAMA_INSTALL_MOCK ?? "").trim();
+  const generic = (process.env.HUBBOT_LOCAL_INSTALL_MOCK ?? "").trim();
+  return legacy === "ok" || generic === "ok";
+}
+
+/** Background HTTP `POST /api/pull`; works inside containers and native daemons. */
+async function pullLocalDecisionModelHttp(
+  spec: LocalRuntimeSpec,
+  model: string,
+): Promise<{ ok: boolean; message: string }> {
+  try {
+    const response = await fetch(spec.pull_url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      // Ollaya uses `model`, the Ollama native API uses `name`.
+      body: JSON.stringify(spec.provider === "local-ollaya" ? { model, stream: false } : { name: model, stream: false }),
+    });
+    // Drain the body so the daemon can finish and the socket is released.
+    const text = await response.text().catch(() => "");
+    if (!response.ok) {
+      return {
+        ok: false,
+        message: clipDecisionError(`HTTP ${response.status}${text ? `: ${text.slice(0, 200)}` : ""}`),
+      };
+    }
+    return { ok: true, message: "" };
+  } catch (error) {
+    return { ok: false, message: clipDecisionError(error instanceof Error ? error.message : String(error)) };
+  }
+}
+
 /**
- * STRICT FAIL-CLOSED APPROVAL GATE for local model installs.
+ * STRICT FAIL-CLOSED APPROVAL GATE for local decision-model installs.
  *
  * 1. `confirmed === true` is mandatory (no default, no truthy coercion).
- * 2. The model must be an exact member of `LOCAL_DECISION_MODEL_ALLOWLIST`.
- * 3. Only `Bun.spawn(["ollama", "pull", model])` is used — argv array only.
+ * 2. The model must be an exact member of the owning provider's frozen allowlist
+ *    (`local-ollaya` / `local-ollama`); the provider is inferred when omitted.
+ * 3. Only the local daemon HTTP `POST /api/pull` or `Bun.spawn([binary, "pull",
+ *    model])` is used — zero shell interpolation.
  */
 export async function startLocalDecisionModelInstall(input: {
+  provider?: unknown;
   model: unknown;
   confirmed: unknown;
 }): Promise<HubBotLocalInstallOutcome> {
   if (input.confirmed !== true) {
-    return {
-      status: 400,
-      body: {
-        ok: false,
-        error: "confirmation_required",
-        message: "로컬 모델 설치는 사용자 승인(confirmed: true)이 필요합니다.",
-      },
-    };
+    return installRejected(
+      400,
+      "confirmation_required",
+      "로컬 모델 설치는 사용자 승인(confirmed: true)이 필요합니다.",
+    );
   }
   const model = typeof input.model === "string" ? input.model.trim() : "";
-  if (!(LOCAL_DECISION_MODEL_ALLOWLIST as readonly string[]).includes(model)) {
-    return {
-      status: 400,
-      body: {
-        ok: false,
-        error: "unsupported_local_model",
-        message: `지원하지 않는 로컬 모델입니다. 허용 모델: ${LOCAL_DECISION_MODEL_ALLOWLIST.join(", ")}`,
-      },
-    };
+  const requestedProvider = typeof input.provider === "string" ? input.provider.trim() : "";
+  const provider = requestedProvider
+    ? resolveLocalDecisionProvider(requestedProvider)
+    : inferLocalDecisionProviderForModel(model);
+  const allowlisted = Boolean(provider)
+    && Boolean(model)
+    && (localDecisionModelAllowlist(provider as HubBotLocalDecisionProvider) as readonly string[]).includes(model);
+  if (!provider || !allowlisted) {
+    return installRejected(
+      400,
+      "unsupported_local_model",
+      "지원하지 않는 로컬 System-1 모델입니다. 허용 모델: "
+        + `${LOCAL_OLLAYA_MODEL_ALLOWLIST.join(", ")} / ${LOCAL_OLLAMA_MODEL_ALLOWLIST.join(", ")}`,
+    );
   }
+  const spec = LOCAL_RUNTIME_SPECS[provider];
   const now = Date.now();
-  if ((process.env.HUBBOT_OLLAMA_INSTALL_MOCK ?? "").trim() === "ok") {
+  if (localInstallMockEnabled()) {
     activeInstall = {
+      provider,
       model,
       status: "succeeded",
       message: `${model} 설치가 완료되었습니다. (mock)`,
@@ -1420,62 +1670,114 @@ export async function startLocalDecisionModelInstall(input: {
     };
     return {
       status: 202,
-      body: { ok: true, status: "succeeded", model, active_install: activeLocalDecisionInstall() },
+      body: { ok: true, status: "succeeded", provider, model, active_install: activeLocalDecisionInstall() },
     };
   }
-  if (!(await isOllamaBinaryAvailable())) {
-    return {
-      status: 400,
-      body: {
-        ok: false,
-        error: "ollama_not_installed",
-        message: "서버에 Ollama가 설치되어 있지 않습니다. https://ollama.com 에서 설치 후 다시 시도해 주세요.",
-      },
+
+  const runtime = await probeLocalDecisionRuntime(provider);
+  if (runtime.runtime_running) {
+    activeInstall = {
+      provider,
+      model,
+      status: "running",
+      message: `${model} 다운로드를 시작했습니다.`,
+      started_at: now,
+      updated_at: now,
     };
-  }
-  activeInstall = {
-    model,
-    status: "running",
-    message: `${model} 다운로드를 시작했습니다.`,
-    started_at: now,
-    updated_at: now,
-  };
-  try {
-    const proc = Bun.spawn(["ollama", "pull", model], { stdout: "ignore", stderr: "ignore", stdin: "ignore" });
-    void proc.exited
-      .then((code) => {
+    void pullLocalDecisionModelHttp(spec, model)
+      .then((result) => {
         activeInstall = {
+          provider,
           model,
-          status: code === 0 ? "succeeded" : "failed",
-          message: code === 0 ? `${model} 설치가 완료되었습니다.` : `${model} 설치가 실패했습니다 (exit ${code}).`,
+          status: result.ok ? "succeeded" : "failed",
+          message: result.ok
+            ? `${model} 설치가 완료되었습니다.`
+            : `${model} 설치가 실패했습니다 (${result.message}).`,
           started_at: activeInstall?.started_at ?? now,
           updated_at: Date.now(),
         };
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         activeInstall = {
+          provider,
           model,
           status: "failed",
-          message: `${model} 설치 프로세스를 실행하지 못했습니다.`,
+          message: clipDecisionError(error instanceof Error ? error.message : String(error)),
           started_at: activeInstall?.started_at ?? now,
           updated_at: Date.now(),
         };
       });
-  } catch (error) {
-    activeInstall = {
-      model,
-      status: "failed",
-      message: clipDecisionError(error instanceof Error ? error.message : String(error)),
-      started_at: now,
-      updated_at: Date.now(),
-    };
     return {
-      status: 500,
-      body: { ok: false, error: "install_failed", message: activeInstall.message, active_install: activeLocalDecisionInstall() },
+      status: 202,
+      body: { ok: true, status: "running", provider, model, active_install: activeLocalDecisionInstall() },
     };
   }
-  return {
-    status: 202,
-    body: { ok: true, status: "running", model, active_install: activeLocalDecisionInstall() },
-  };
+
+  if (runtime.runtime_installed) {
+    activeInstall = {
+      provider,
+      model,
+      status: "running",
+      message: `${model} 다운로드를 시작했습니다.`,
+      started_at: now,
+      updated_at: now,
+    };
+    try {
+      // Strict argv array: the model came from a frozen allowlist, never a shell.
+      const proc = Bun.spawn([spec.binary, "pull", model], { stdout: "ignore", stderr: "ignore", stdin: "ignore" });
+      void proc.exited
+        .then((code) => {
+          activeInstall = {
+            provider,
+            model,
+            status: code === 0 ? "succeeded" : "failed",
+            message: code === 0 ? `${model} 설치가 완료되었습니다.` : `${model} 설치가 실패했습니다 (exit ${code}).`,
+            started_at: activeInstall?.started_at ?? now,
+            updated_at: Date.now(),
+          };
+        })
+        .catch(() => {
+          activeInstall = {
+            provider,
+            model,
+            status: "failed",
+            message: `${model} 설치 프로세스를 실행하지 못했습니다.`,
+            started_at: activeInstall?.started_at ?? now,
+            updated_at: Date.now(),
+          };
+        });
+    } catch (error) {
+      activeInstall = {
+        provider,
+        model,
+        status: "failed",
+        message: clipDecisionError(error instanceof Error ? error.message : String(error)),
+        started_at: now,
+        updated_at: Date.now(),
+      };
+      return {
+        status: 500,
+        body: {
+          ok: false,
+          error: "install_failed",
+          provider,
+          model,
+          message: activeInstall.message,
+          active_install: activeLocalDecisionInstall(),
+        },
+      };
+    }
+    return {
+      status: 202,
+      body: { ok: true, status: "running", provider, model, active_install: activeLocalDecisionInstall() },
+    };
+  }
+
+  return installRejected(
+    400,
+    provider === "local-ollaya" ? "ollaya_not_installed" : "ollama_not_installed",
+    provider === "local-ollaya"
+      ? "서버에 Ollaya 런타임이 설치되어 있지 않습니다. 로컬 Ollaya 데몬을 실행한 뒤 다시 시도해 주세요."
+      : "서버에 Ollama가 설치되어 있지 않습니다. https://ollama.com 에서 설치 후 다시 시도해 주세요.",
+  );
 }
