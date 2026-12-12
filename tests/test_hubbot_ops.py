@@ -1956,5 +1956,524 @@ class LLMTimeoutDefaultsTests(unittest.TestCase):
         self.assertGreater(failure_index, self.engine_source.index("const timedOut ="))
 
 
+# ---------------------------------------------------------------------------
+# Background autonomous watchdog triage (mechanical template must never post)
+# ---------------------------------------------------------------------------
+
+WATCHDOG_BACKGROUND_VERDICT_SCRIPT = """
+import { parseWatchdogBackgroundVerdict } from __ENGINE_PATH__;
+
+const cases = [
+  "",
+  "   \\n ",
+  "[SILENT]",
+  "silent",
+  "  NO_ALERT  ",
+  "[no_alert]",
+  "[SILENT] — 이미 최근 대화에서 다룬 내용입니다",
+  "결제봇 API가 503으로 끊겼어요. 재시작이 필요합니다.",
+  "확인이 필요한 항목이 하나 있어요: 결제봇 API 끊김",
+];
+console.log(JSON.stringify(cases.map((raw) => parseWatchdogBackgroundVerdict(raw))));
+"""
+
+
+WATCHDOG_BACKGROUND_OPS_SCRIPT = """
+import { Database } from "bun:sqlite";
+import { HubBotOps, ensureHubBotOpsSchema } from __OPS_PATH__;
+
+const db = new Database(":memory:");
+ensureHubBotOpsSchema(db);
+
+const peer = {
+  id: "bot1",
+  alias: "BrokenBot",
+  name: "BrokenBot",
+  kind: "peer",
+  role: "bot",
+  status: "online",
+  activity: "idle",
+  backend_status: "degraded",
+  backend_error: "socket hang up",
+  active_tasks: 0,
+  unanswered_count: 0,
+};
+
+function stateRef(initial) {
+  let current = initial;
+  return { get: () => current, set: (value) => { current = value; } };
+}
+
+function makeOps(ref, chat) {
+  const host = {
+    listPeers: () => [peer],
+    listTasks: () => [],
+    listPendingApprovals: () => [],
+    listUnansweredRooms: () => [],
+    postToHubChat: (text) => {
+      chat.push(text);
+      return { id: chat.length, from_id: "hubbot", text, created_at: "" };
+    },
+    broadcastSnapshot: () => {},
+    getWatchdogConfig: () => ({
+      proactive_watchdog: true,
+      stall_threshold_minutes: 15,
+      watchdog_cooldown_minutes: 240,
+      watchdog_global_cooldown_minutes: 0,
+    }),
+    createMissionTask: () => ({ task_id: 1, room_id: "task:1" }),
+    getWatchdogState: () => ref.get(),
+    saveWatchdogState: (state) => ref.set(state),
+  };
+  return new HubBotOps(db, host);
+}
+
+// (1) A non-posting scan returns the fresh signals but writes nothing to chat.
+const refA = stateRef({ cooldowns: {}, last_post_at: 0 });
+const chatA = [];
+const opsA = makeOps(refA, chatA);
+const scanNoPost = opsA.runWatchdogScan({ post_to_chat: false, force: false });
+const handled = opsA.markWatchdogAlertsHandled(scanNoPost.fresh_alerts.map((alert) => alert.key));
+const savedAfterHandled = refA.get();
+const scanAfterHandled = opsA.runWatchdogScan({ post_to_chat: false, force: false });
+
+// (2) A brand-new instance (broker restart) hydrates the persisted cooldowns.
+const refB = stateRef(savedAfterHandled);
+const chatB = [];
+const opsB = makeOps(refB, chatB);
+const scanAfterRestart = opsB.runWatchdogScan({ post_to_chat: false, force: false });
+const postAfterRestart = opsB.runWatchdogScan({ post_to_chat: true, force: false });
+
+// (3) Explicit `record_cooldowns` stamps without posting (autonomous contract).
+const refC = stateRef({ cooldowns: {}, last_post_at: 0 });
+const chatC = [];
+const opsC = makeOps(refC, chatC);
+const scanRecord = opsC.runWatchdogScan({ post_to_chat: false, record_cooldowns: true });
+const savedRecord = refC.get();
+const scanRecordedAgain = opsC.runWatchdogScan({ post_to_chat: false, force: false });
+
+// (4) Stale (>24h) persisted entries are pruned on save.
+const staleStamp = Date.now() - 25 * 60 * 60_000;
+const refD = stateRef({ cooldowns: { "approval:9": staleStamp }, last_post_at: 0 });
+const chatD = [];
+const opsD = makeOps(refD, chatD);
+const scanStale = opsD.runWatchdogScan({ post_to_chat: false, force: false });
+opsD.markWatchdogAlertsHandled(["degraded:bot1"]);
+const savedPruned = refD.get();
+
+// (5) The mechanical 1단계 path still posts and stamps in one scan.
+const refE = stateRef({ cooldowns: {}, last_post_at: 0 });
+const chatE = [];
+const opsE = makeOps(refE, chatE);
+const postedScan = opsE.runWatchdogScan({ post_to_chat: true, force: false });
+const savedPosted = refE.get();
+
+console.log(JSON.stringify({
+  scanNoPost: {
+    posted: scanNoPost.posted,
+    message: scanNoPost.message,
+    new_alerts_count: scanNoPost.new_alerts_count,
+    fresh_alerts: scanNoPost.fresh_alerts,
+    briefing_needs_you: scanNoPost.briefing.needs_you_count,
+    chatCount: chatA.length,
+  },
+  handled,
+  savedAfterHandled,
+  scanAfterHandled: { fresh_alerts: scanAfterHandled.fresh_alerts, posted: scanAfterHandled.posted },
+  scanAfterRestart: { fresh_alerts: scanAfterRestart.fresh_alerts, posted: scanAfterRestart.posted },
+  postAfterRestart: { posted: postAfterRestart.posted, fresh_alerts: postAfterRestart.fresh_alerts, chatCount: chatB.length },
+  scanRecord: { posted: scanRecord.posted, message: scanRecord.message, fresh_alerts: scanRecord.fresh_alerts },
+  chatRecordCount: chatC.length,
+  savedRecord,
+  scanRecordedAgain: scanRecordedAgain.fresh_alerts,
+  scanStale: { fresh_alerts: scanStale.fresh_alerts, posted: scanStale.posted },
+  savedPruned,
+  postedScan: { posted: postedScan.posted, text: postedScan.message ? postedScan.message.text : "", fresh_alerts: postedScan.fresh_alerts },
+  savedPosted,
+}));
+"""
+
+
+WATCHDOG_BACKGROUND_ENGINE_SCRIPT = """
+import { HubBotEngine, parseWatchdogBackgroundVerdict } from __ENGINE_PATH__;
+
+const queue = [
+  "[SILENT]",
+  "결제봇 API가 503으로 끊겼어요. 재시작이 필요합니다.",
+  "__HTTP_ERROR__",
+];
+const requests = [];
+const server = Bun.serve({
+  port: 0,
+  async fetch(req) {
+    const body = await req.json();
+    requests.push(body);
+    const next = queue.length ? queue.shift() : "[SILENT]";
+    if (next === "__HTTP_ERROR__") return new Response("upstream boom", { status: 500 });
+    return Response.json({ choices: [{ message: { role: "assistant", content: next } }] });
+  },
+});
+const baseUrl = `http://127.0.0.1:${server.port}/v1`;
+
+const config = {
+  provider: "openai",
+  auth_type: "api_key",
+  model: "gpt-test",
+  base_url: baseUrl,
+  api_key: "sk-test-background-watchdog-123456",
+  oauth_token: "",
+  oauth_refresh_token: "",
+  oauth_refresh_url: "",
+  confirm_before_action: false,
+  auto_welcome: false,
+  proactive_watchdog: true,
+  stall_threshold_minutes: 15,
+  system_prompt_extra: "",
+  decision_mode: "off",
+  decision_provider: "",
+  decision_model: "",
+  decision_base_url: "",
+  decision_api_key: "",
+  decision_confidence_threshold: 0.6,
+};
+
+const posted = [];
+const host = {
+  listPeers: () => [],
+  listTasks: () => [],
+  loadHistory: () => [
+    { id: 1, from_id: "hubbot", text: "봇 상태를 점검하고 있어요.", created_at: "2026-01-01T00:00:00.000Z" },
+    { id: 2, from_id: "owner", text: "결제봇 상태는 어때?", created_at: "2026-01-01T00:01:00.000Z" },
+  ],
+  activeMemoriesBlock: () => "[공유 운영 규칙]\\n- 야간 알림 규칙: 급하지 않은 알림은 밤에 보내지 않는다",
+  postProactiveToHubChat: (text) => {
+    posted.push(text);
+    return { ok: true };
+  },
+};
+const engine = new HubBotEngine(host as any);
+const signals = [{ key: "degraded:bot1", line: "• API 끊김 결제봇 — socket hang up" }];
+
+const silentResult = await engine.evaluateBackgroundWatchdog({ config, signals, briefingSummary: "지금 확인 필요 1건" });
+const postedAfterSilent = [...posted];
+const alertResult = await engine.evaluateBackgroundWatchdog({ config, signals });
+const postedAfterAlert = [...posted];
+const errorResult = await engine.evaluateBackgroundWatchdog({ config, signals });
+const postsAfterError = [...posted];
+const stage1Result = await engine.evaluateBackgroundWatchdog({ config: { ...config, provider: "none" }, signals });
+const emptyResult = await engine.evaluateBackgroundWatchdog({ config, signals: [] });
+const requestsAfterStage1 = requests.length;
+
+server.stop(true);
+console.log(JSON.stringify({
+  silentResult,
+  postedAfterSilent,
+  alertResult,
+  postedAfterAlert,
+  errorResult,
+  postsAfterError,
+  stage1Result,
+  emptyResult,
+  requestsAfterStage1,
+  verdicts: [
+    parseWatchdogBackgroundVerdict("[SILENT]"),
+    parseWatchdogBackgroundVerdict("NO_ALERT"),
+    parseWatchdogBackgroundVerdict("   "),
+    parseWatchdogBackgroundVerdict("결제봇이 끊겼습니다"),
+  ],
+  firstRequest: requests[0] ?? null,
+  requestCount: requests.length,
+}));
+"""
+
+
+class WatchdogBackgroundVerdictTests(unittest.TestCase):
+    """`parseWatchdogBackgroundVerdict` decides silence vs. one real note."""
+
+    def test_silent_markers_and_contextual_alert(self) -> None:
+        script = WATCHDOG_BACKGROUND_VERDICT_SCRIPT.replace(
+            "__ENGINE_PATH__",
+            json.dumps(str(REPO_ROOT / "hubbot_engine.ts")),
+        )
+        verdicts = _run_bun_script(script)
+        silent, blank, no_alert, bracketed_no_alert, explained, alert, alert_with_header = verdicts[2:]
+        self.assertEqual(verdicts[0], {"silent": True, "text": ""})
+        self.assertEqual(verdicts[1], {"silent": True, "text": ""})
+        self.assertEqual(silent, {"silent": True, "text": ""})
+        self.assertEqual(blank, {"silent": True, "text": ""})
+        self.assertEqual(no_alert, {"silent": True, "text": ""})
+        self.assertEqual(bracketed_no_alert, {"silent": True, "text": ""})
+        self.assertEqual(explained, {"silent": True, "text": ""})
+        self.assertFalse(alert["silent"])
+        self.assertIn("재시작이 필요합니다", alert["text"])
+        self.assertFalse(alert_with_header["silent"])
+        self.assertIn("결제봇 API 끊김", alert_with_header["text"])
+
+
+class WatchdogCooldownPersistenceTests(unittest.TestCase):
+    """Fresh-signal reporting + persisted cooldowns at the ops module boundary."""
+
+    def test_fresh_alerts_handled_stamps_and_survives_restart(self) -> None:
+        script = WATCHDOG_BACKGROUND_OPS_SCRIPT.replace(
+            "__OPS_PATH__",
+            json.dumps(str(REPO_ROOT / "hubbot_ops.ts")),
+        )
+        out = _run_bun_script(script)
+
+        # (1) A non-posting scan reports fresh signals and writes nothing.
+        scan = out["scanNoPost"]
+        self.assertFalse(scan["posted"])
+        self.assertIsNone(scan["message"])
+        self.assertEqual(scan["new_alerts_count"], 1)
+        self.assertEqual(scan["chatCount"], 0)
+        self.assertEqual(len(scan["fresh_alerts"]), 1)
+        self.assertEqual(scan["fresh_alerts"][0]["key"], "degraded:bot1")
+        self.assertIn("API 끊김", scan["fresh_alerts"][0]["line"])
+        # needs_you_count stays untouched for the quiet banner.
+        self.assertEqual(scan["briefing_needs_you"], 1)
+
+        # (2) `markWatchdogAlertsHandled` stamps the cooldown without posting.
+        self.assertEqual(out["handled"], 1)
+        self.assertEqual(out["scanAfterHandled"]["fresh_alerts"], [])
+        self.assertFalse(out["scanAfterHandled"]["posted"])
+        saved = out["savedAfterHandled"]
+        self.assertIn("degraded:bot1", saved["cooldowns"])
+        self.assertGreater(saved["cooldowns"]["degraded:bot1"], 0)
+
+        # (3) A brand-new instance (broker restart) hydrates the same cooldown.
+        self.assertEqual(out["scanAfterRestart"]["fresh_alerts"], [])
+        self.assertFalse(out["postAfterRestart"]["posted"])
+        self.assertEqual(out["postAfterRestart"]["chatCount"], 0)
+
+        # (4) `record_cooldowns` is an explicit no-post stamp.
+        self.assertFalse(out["scanRecord"]["posted"])
+        self.assertIsNone(out["scanRecord"]["message"])
+        self.assertEqual(out["chatRecordCount"], 0)
+        self.assertIn("degraded:bot1", out["savedRecord"]["cooldowns"])
+        self.assertEqual(out["scanRecordedAgain"], [])
+
+        # (5) Entries older than 24h are pruned from the persisted payload.
+        self.assertEqual(len(out["scanStale"]["fresh_alerts"]), 1)
+        self.assertNotIn("approval:9", out["savedPruned"]["cooldowns"])
+        self.assertIn("degraded:bot1", out["savedPruned"]["cooldowns"])
+
+        # (6) The 1단계 mechanical path is untouched: one post + stamped cooldown.
+        self.assertTrue(out["postedScan"]["posted"])
+        self.assertIn("🐝 확인이 필요한 항목 1건이에요.", out["postedScan"]["text"])
+        self.assertIn("degraded:bot1", out["savedPosted"]["cooldowns"])
+
+
+class WatchdogBackgroundTriageEngineTests(unittest.TestCase):
+    """`evaluateBackgroundWatchdog` stays silent unless HubBot really wants to speak."""
+
+    def test_engine_triage_is_fail_quiet_and_never_mechanical(self) -> None:
+        script = WATCHDOG_BACKGROUND_ENGINE_SCRIPT.replace(
+            "__ENGINE_PATH__",
+            json.dumps(str(REPO_ROOT / "hubbot_engine.ts")),
+        )
+        out = _run_bun_script(script, timeout=90.0)
+
+        self.assertEqual(out["silentResult"], {"silent": True, "posted": False, "text": ""})
+        self.assertEqual(out["postedAfterSilent"], [])
+
+        self.assertFalse(out["alertResult"]["silent"])
+        self.assertTrue(out["alertResult"]["posted"])
+        self.assertIn("503", out["alertResult"]["text"])
+        self.assertEqual(len(out["postedAfterAlert"]), 1)
+        self.assertNotIn("🐝", out["postedAfterAlert"][0])
+        self.assertNotIn("[선택지]", out["postedAfterAlert"][0])
+
+        # LLM failure (HTTP 500) is fail-quiet: nothing posted at all.
+        self.assertEqual(out["errorResult"], {"silent": True, "posted": False, "text": ""})
+        self.assertEqual(len(out["postsAfterError"]), 1)
+
+        # Builtin stage1 / empty signals never reach the LLM.
+        self.assertEqual(out["stage1Result"], {"silent": True, "posted": False, "text": ""})
+        self.assertEqual(out["emptyResult"], {"silent": True, "posted": False, "text": ""})
+        self.assertEqual(out["requestsAfterStage1"], out["requestCount"])
+
+        for verdict in out["verdicts"][:3]:
+            self.assertEqual(verdict, {"silent": True, "text": ""})
+        self.assertFalse(out["verdicts"][3]["silent"])
+
+        # The triage prompt carries the raw signals, the recent chat history and
+        # the operating rules — and asks for no tools at all.
+        first = out["firstRequest"]
+        self.assertIsNotNone(first)
+        self.assertNotIn("tools", first)
+        rendered = json.dumps(first, ensure_ascii=False)
+        self.assertIn("백그라운드 허브 모니터링 신호", rendered)
+        self.assertIn("API 끊김 결제봇", rendered)
+        self.assertIn("결제봇 상태는 어때?", rendered)
+        self.assertIn("야간 알림 규칙", rendered)
+        self.assertIn("[SILENT]", rendered)
+
+
+class WatchdogAutonomousBackgroundTests(HubBotOpsTestCase):
+    """Autonomous ticks triage through the LLM: never the mechanical template."""
+
+    env_overrides = {
+        "HUBBOT_WATCHDOG_INTERVAL_MS": "150",
+        "HUBBOT_WATCHDOG_GLOBAL_COOLDOWN_MINUTES": "0",
+        "HUBBOT_WATCHDOG_COOLDOWN_MINUTES": "240",
+    }
+    MECHANICAL_TEMPLATE = "🐝 확인이 필요한 항목"
+
+    def _use_mock_llm(self, mock: MockLLMServer) -> None:
+        status, payload = self.put_config(
+            {
+                "provider": "openai",
+                "api_key": "sk-test-hubbot-bg-watchdog-123456",
+                "base_url": mock.base_url,
+                "model": "gpt-test",
+                "confirm_before_action": False,
+            }
+        )
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["config"]["mode"], "autonomous")
+
+    def _degraded_bot(self) -> str:
+        bot = self.create_peer("BrokenBot")
+        self.sqlite_exec(
+            "UPDATE peers SET backend_status = 'degraded', backend_error = 'socket hang up' WHERE id = ?",
+            (bot,),
+        )
+        return bot
+
+    def _watchdog_state(self) -> dict[str, Any]:
+        row = self.sqlite_one(
+            "SELECT value FROM hub_settings WHERE key = 'hubbot_watchdog_state_json'",
+        )
+        self.assertIsNotNone(row, "watchdog cooldown state was never persisted")
+        return json.loads(str(row[0]))
+
+    def _restart_broker(self) -> None:
+        self._stop_broker()
+        self.broker = subprocess.Popen(
+            ["bun", str(BROKER_PATH)],
+            cwd=REPO_ROOT,
+            env=self.env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        _wait_for(self._health_ok, timeout=15.0, description="broker restart health")
+
+    def test_silent_verdict_never_posts_and_cooldowns_survive_restart(self) -> None:
+        mock = MockLLMServer(responses=[_openai_text("[SILENT]")])
+        self.mock_servers.append(mock)
+        self._use_mock_llm(mock)
+        bot = self._degraded_bot()
+
+        # The background tick must actually ask the LLM (proving triage ran)...
+        _wait_for(lambda: mock.requests, timeout=10.0, description="background triage LLM call")
+        # ...and then stay absolutely quiet in the operator's chat room.
+        time.sleep(0.5)
+        self.assertEqual(self.messages(), [])
+
+        state = self._watchdog_state()
+        self.assertIn(f"degraded:{bot}", state["cooldowns"])
+
+        # Broker restart must never reset the cooldown and re-spam the alert.
+        self._restart_broker()
+        time.sleep(0.8)
+        self.assertEqual(self.messages(), [])
+        status, scan = self.request("POST", "/api/hubbot/watchdog/scan", {"post_to_chat": False})
+        self.assertEqual(status, 200, scan)
+        self.assertEqual(scan["fresh_alerts"], [])
+        # The signal itself is still visible in the quiet banner.
+        self.assertGreaterEqual(scan["briefing"]["needs_you_count"], 1)
+        self.assertEqual([b["id"] for b in scan["briefing"]["degraded_bots"]], [bot])
+        self.assertEqual(self.messages(), [])
+
+    def test_contextual_verdict_posts_one_natural_note_not_the_template(self) -> None:
+        note = "결제봇 API가 503으로 끊겼어요. 재시작이 필요합니다."
+        mock = MockLLMServer(responses=[_openai_text(note)])
+        self.mock_servers.append(mock)
+        self._use_mock_llm(mock)
+        bot = self._degraded_bot()
+
+        message = _wait_for(
+            lambda: next((m for m in self.messages() if m["from_id"] == "hubbot"), None),
+            timeout=10.0,
+            description="contextual background watchdog note",
+        )
+        self.assertEqual(message["text"], note)
+        time.sleep(0.5)
+        room = self.messages()
+        self.assertEqual(len(room), 1, room)
+        self.assertNotIn(self.MECHANICAL_TEMPLATE, room[0]["text"])
+        self.assertNotIn("[선택지]", room[0]["text"])
+        self.assertIn(f"degraded:{bot}", self._watchdog_state()["cooldowns"])
+
+    def test_llm_failure_on_background_tick_stays_silent(self) -> None:
+        # A broken LLM endpoint (HTTP 500) must never fall back to the template.
+        mock = MockLLMServer(responses=[])
+        mock.close()
+        status, payload = self.put_config(
+            {
+                "provider": "openai",
+                "api_key": "sk-test-hubbot-bg-watchdog-broken-123456",
+                "base_url": mock.base_url,
+                "model": "gpt-test",
+                "confirm_before_action": False,
+            }
+        )
+        self.assertEqual(status, 200, payload)
+        bot = self._degraded_bot()
+        time.sleep(2.5)
+        self.assertEqual(self.messages(), [])
+        self.assertIn(f"degraded:{bot}", self._watchdog_state()["cooldowns"])
+
+
+class WatchdogStage1TimerTests(HubBotOpsTestCase):
+    """Without an LLM the deterministic 1단계 alert path keeps working."""
+
+    env_overrides = {
+        "HUBBOT_WATCHDOG_INTERVAL_MS": "150",
+        "HUBBOT_WATCHDOG_GLOBAL_COOLDOWN_MINUTES": "0",
+        "HUBBOT_WATCHDOG_COOLDOWN_MINUTES": "240",
+    }
+
+    def test_timer_posts_mechanical_alert_once_and_persists_cooldown(self) -> None:
+        bot = self.create_peer("Stage1Bot")
+        self.sqlite_exec(
+            "UPDATE peers SET backend_status = 'degraded', backend_error = 'socket hang up' WHERE id = ?",
+            (bot,),
+        )
+        message = _wait_for(
+            lambda: next((m for m in self.messages() if m["from_id"] == "hubbot"), None),
+            timeout=10.0,
+            description="mechanical stage1 watchdog alert",
+        )
+        self.assertIn("🐝 확인이 필요한 항목 1건이에요.", message["text"])
+        self.assertIn("[선택지]", message["text"])
+
+        row = self.sqlite_one(
+            "SELECT value FROM hub_settings WHERE key = 'hubbot_watchdog_state_json'",
+        )
+        self.assertIsNotNone(row)
+        state = json.loads(str(row[0]))
+        self.assertIn(f"degraded:{bot}", state["cooldowns"])
+        self.assertGreater(state["last_post_at"], 0)
+
+        # Restarting the broker inside the 4h cooldown must not re-post.
+        self._stop_broker()
+        self.broker = subprocess.Popen(
+            ["bun", str(BROKER_PATH)],
+            cwd=REPO_ROOT,
+            env=self.env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        _wait_for(self._health_ok, timeout=15.0, description="broker restart health")
+        time.sleep(0.8)
+        self.assertEqual(len(self.messages()), 1)
+        status, scan = self.request("POST", "/api/hubbot/watchdog/scan", {"post_to_chat": False})
+        self.assertEqual(status, 200, scan)
+        self.assertEqual(scan["fresh_alerts"], [])
+        self.assertEqual(scan["new_alerts_count"], 0)
+        self.assertEqual(len(self.messages()), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

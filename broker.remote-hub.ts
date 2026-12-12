@@ -94,6 +94,7 @@ import {
   type HubBotOpsTaskInfo,
   type HubBotOpsUnansweredRoom,
   type HubBotWatchdogSettings,
+  type HubBotWatchdogState,
   type SharedMemoryCard,
 } from "./hubbot_ops";
 import {
@@ -2579,6 +2580,14 @@ const hubBotHostObject: HubBotHost = {
       return "";
     }
   },
+  // Background watchdog triage shares ONE already-triaged note with the
+  // operator. It reuses `hubBotOpsHost.postToHubChat` so room routing, delivery
+  // and snapshot broadcast stay identical to any other HubBot message.
+  postProactiveToHubChat(text: string) {
+    const trimmed = (text ?? "").trim();
+    if (!trimmed) return null;
+    return hubBotOpsHost.postToHubChat(trimmed);
+  },
   async listSkills() {
     return {
       ok: true,
@@ -2748,6 +2757,9 @@ const hubBotWatchdogGlobalCooldownMinutes = (() => {
   return Number.isFinite(value) && value >= 0 ? value : 30;
 })();
 
+/** `hub_settings` key holding the persisted watchdog cooldown state. */
+const HUBBOT_WATCHDOG_STATE_KEY = "hubbot_watchdog_state_json";
+
 const hubBotOpsHost: HubBotOpsHost = {
   listPeers() {
     return hubBotHostObject.listPeers();
@@ -2831,6 +2843,36 @@ const hubBotOpsHost: HubBotOpsHost = {
       watchdog_cooldown_minutes: hubBotWatchdogCooldownMinutes,
       watchdog_global_cooldown_minutes: hubBotWatchdogGlobalCooldownMinutes,
     };
+  },
+  // Watchdog cooldowns live in `hub_settings`, so a broker restart never resets
+  // the 4-hour / 30-minute windows and re-spams already-seen alerts.
+  getWatchdogState(): HubBotWatchdogState | null {
+    try {
+      const raw = hubBotSettingStore.getSetting(HUBBOT_WATCHDOG_STATE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { cooldowns?: unknown; last_post_at?: unknown } | null;
+      if (!parsed || typeof parsed !== "object") return null;
+      const source = parsed.cooldowns && typeof parsed.cooldowns === "object"
+        ? parsed.cooldowns as Record<string, unknown>
+        : {};
+      const cooldowns: Record<string, number> = {};
+      for (const [key, value] of Object.entries(source)) {
+        const stamp = Number(value);
+        if (!key || !Number.isFinite(stamp) || stamp <= 0) continue;
+        cooldowns[key] = stamp;
+      }
+      const lastPostAt = Number(parsed.last_post_at ?? 0);
+      return { cooldowns, last_post_at: Number.isFinite(lastPostAt) && lastPostAt > 0 ? lastPostAt : 0 };
+    } catch {
+      return null;
+    }
+  },
+  saveWatchdogState(state: HubBotWatchdogState): void {
+    try {
+      hubBotSettingStore.setSetting(HUBBOT_WATCHDOG_STATE_KEY, JSON.stringify(state));
+    } catch {
+      /* Cooldown persistence is best-effort; never break a watchdog tick. */
+    }
   },
   createMissionTask(input) {
     return hubBotHostObject.createMissionTask(input);
@@ -3614,6 +3656,8 @@ async function handleHubBotOpsRoute(req: Request, url: URL, sub: string, method:
       return Response.json(hubBotOps.runWatchdogScan({
         post_to_chat: body.post_to_chat !== false,
         force: body.force === true,
+        // Explicit opt-in only: a held/suppressed alert is never consumed by default.
+        record_cooldowns: body.record_cooldowns === true ? true : undefined,
       }));
     } finally {
       done();
@@ -15447,25 +15491,75 @@ const HUBBOT_WATCHDOG_INTERVAL_MS = (() => {
   const value = Number(raw);
   return Number.isFinite(value) && value >= 0 ? value : 5 * 60_000;
 })();
-const hubBotWatchdogTimer = HUBBOT_WATCHDOG_INTERVAL_MS > 0
-  ? setInterval(() => {
-      try {
-        const config = loadHubBotConfig(hubBotSettingStore);
-        if (config.proactive_watchdog === false) return;
-        const external = hubBotHostObject.listPeers().filter(
-          (peer) => peer.id !== HUBBOT_ID && (peer.role ?? "").toLowerCase() !== "human",
-        );
-        if (!external.length) return;
-        const done = beginHubBotWork("봇 상태 점검 중…");
-        try {
-          hubBotOps.runWatchdogScan({ post_to_chat: true, force: false });
-        } finally {
-          done();
-        }
-      } catch {
-        /* Background watchdog failures must never break the broker. */
+// Overlapping autonomous ticks must never stack LLM triage calls: the first
+// in-flight triage owns the tick and later ticks skip until it settles.
+let hubBotWatchdogTriageInFlight = false;
+// Broker-local stamp of the last *background dispatch* so the global quiet
+// window also holds for LLM-authored notes.
+let hubBotWatchdogLastBackgroundAt = 0;
+
+/**
+ * One watchdog tick.
+ *
+ * Autonomous (LLM connected) mode NEVER posts the mechanical
+ * `🐝 확인이 필요한 항목 N건이에요.` template: the fresh signals are stamped as
+ * handled (persisted cooldowns) and handed to HubBot in the background, which
+ * decides between `[SILENT]` and one genuinely relevant contextual note.
+ * Without an LLM the 1단계 deterministic alert path is preserved untouched.
+ */
+function runHubBotWatchdogTick(): void {
+  try {
+    const config = loadHubBotConfig(hubBotSettingStore);
+    if (config.proactive_watchdog === false) return;
+    const external = hubBotHostObject.listPeers().filter(
+      (peer) => peer.id !== HUBBOT_ID && (peer.role ?? "").toLowerCase() !== "human",
+    );
+    if (!external.length) return;
+
+    if (deriveHubBotMode(config) === "autonomous") {
+      const scan = hubBotOps.runWatchdogScan({ post_to_chat: false, force: false });
+      // Keep the quiet one-line `확인 필요 N건` banner accurate on every tick.
+      hubBotOpsHost.broadcastSnapshot();
+      if (!scan.fresh_alerts.length) return;
+      if (hubBotWatchdogTriageInFlight) return;
+      const now = Date.now();
+      const globalQuietMs = Math.max(0, Math.round(hubBotWatchdogGlobalCooldownMinutes)) * 60_000;
+      if (
+        globalQuietMs > 0
+        && hubBotWatchdogLastBackgroundAt > 0
+        && now - hubBotWatchdogLastBackgroundAt < globalQuietMs
+      ) {
+        // Held signals stay fresh (no cooldown stamp) and surface on a later tick.
+        return;
       }
-    }, HUBBOT_WATCHDOG_INTERVAL_MS)
+      hubBotOps.markWatchdogAlertsHandled(scan.fresh_alerts.map((alert) => alert.key));
+      hubBotWatchdogLastBackgroundAt = now;
+      hubBotWatchdogTriageInFlight = true;
+      void hubBotEngine.evaluateBackgroundWatchdog({
+        config,
+        signals: scan.fresh_alerts,
+        briefingSummary: scan.briefing.summary,
+      }).catch(() => {
+        /* Fail-quiet: a background tick never posts a mechanical fallback. */
+      }).finally(() => {
+        hubBotWatchdogTriageInFlight = false;
+      });
+      return;
+    }
+
+    const done = beginHubBotWork("봇 상태 점검 중…");
+    try {
+      hubBotOps.runWatchdogScan({ post_to_chat: true, force: false });
+    } finally {
+      done();
+    }
+  } catch {
+    /* Background watchdog failures must never break the broker. */
+  }
+}
+
+const hubBotWatchdogTimer = HUBBOT_WATCHDOG_INTERVAL_MS > 0
+  ? setInterval(runHubBotWatchdogTick, HUBBOT_WATCHDOG_INTERVAL_MS)
   : null;
 
 function requestUrl(req: Request): URL {
