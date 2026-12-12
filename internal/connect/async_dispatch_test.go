@@ -755,7 +755,35 @@ func (tr *fakeHerdrBgTranscript) AdvanceCursor(cursor any, st HerdrTranscriptSta
 	return cursor
 }
 
-func TestHerdrAgentBgWatchHoldsActivityWorkingAndReleasesOnClearWatch(t *testing.T) {
+// herdrBgWatchHoldState reports whether a background follow-up watch is armed
+// and whether it currently pins the peer to "working".
+func herdrBgWatchHoldState(ag *HerdrAgent) (armed, holding bool) {
+	ag.mu.Lock()
+	defer ag.mu.Unlock()
+	if ag.bgWatch == nil {
+		return false, false
+	}
+	return true, ag.bgWatch.holdingActivity
+}
+
+func herdrActivityHasWorkingDetail(calls []recordedActivity, substr string) bool {
+	for _, c := range calls {
+		if c.state == "working" && strings.Contains(c.detail, substr) {
+			return true
+		}
+	}
+	return false
+}
+
+func herdrActivityHasBackgroundWorking(calls []recordedActivity) bool {
+	return herdrActivityHasWorkingDetail(calls, "백그라운드 후속 작업 진행 중")
+}
+
+// TestHerdrAgentBgWatchHoldsWorkingUntilDelayedReplyThenIdleImmediately guards
+// the timeout/still-working fallback contract: the turn produced no reply yet,
+// so the peer MUST stay visibly working until the delayed reply is relayed, and
+// MUST drop to idle immediately after that relay (even with relay budget left).
+func TestHerdrAgentBgWatchHoldsWorkingUntilDelayedReplyThenIdleImmediately(t *testing.T) {
 	broker := newAsyncMockBroker(t)
 	hc := broker.newHubClient(t, "herdr-1")
 	clk := &fakeClock{now: time.Date(2026, 12, 11, 17, 0, 0, 0, time.UTC)}
@@ -766,11 +794,155 @@ func TestHerdrAgentBgWatchHoldsActivityWorkingAndReleasesOnClearWatch(t *testing
 		Clock:    clk.Now,
 	})
 
+	// No transcript reply yet: the turn times out while still working.
+	tx := &fakeHerdrBgTranscript{
+		state: HerdrTranscriptState{
+			Found:          false,
+			Provider:       "agy",
+			NextCursorPath: "/tmp/fake-herdr.pb",
+		},
+	}
+
+	ag := &HerdrAgent{
+		Hub:               hc,
+		Runner:            &fakeHerdrActivityRunner{screen: "은 작업 중..."},
+		Terminal:          "t1",
+		Alias:             "HerdrBot",
+		CLI:               "agy",
+		ReplyWait:         25 * time.Millisecond,
+		ReplyPollInterval: 5 * time.Millisecond,
+		Transcripts:       tx,
+		ScreenActivityFn:  func(string) bool { return true },
+		Activity:          act,
+	}
+
+	if err := ag.HandleMessages(context.Background(), []hub.Message{{
+		ID:       801,
+		FromID:   "human-ceo",
+		FromRole: "human",
+		FromKind: "human",
+		RoomID:   "direct:herdr-1",
+		Text:     "백그라운드 워커 돌려줘",
+	}}); err != nil {
+		t.Fatalf("HerdrAgent.HandleMessages failed: %v", err)
+	}
+
+	armed, holding := herdrBgWatchHoldState(ag)
+	if !armed || !holding {
+		t.Fatalf("expected an actively holding bgWatch after timeout fallback, armed=%v holding=%v", armed, holding)
+	}
+
+	// The peer MUST STILL be working (ZERO idle emitted while the reply is pending).
+	for _, c := range sender.snapshot() {
+		if c.state == "idle" {
+			t.Fatalf("HerdrAgent dropped to idle while the delayed reply was still pending: %+v", sender.snapshot())
+		}
+		if c.state == "waiting" {
+			t.Fatalf("forbidden waiting state: %+v", c)
+		}
+	}
+
+	// Periodic ActivityStreamer tick during the hold must show working + elapsed duration.
+	clk.Advance(25 * time.Second)
+	act.tick(context.Background())
+
+	if !herdrActivityHasBackgroundWorking(sender.snapshot()) {
+		t.Fatalf("expected working detail with elapsed time during bgWatch, got %+v", sender.snapshot())
+	}
+	foundBgWorking := false
+	for _, c := range sender.snapshot() {
+		if c.state == "working" && strings.Contains(c.detail, "백그라운드 후속 작업 진행 중") && strings.Contains(c.detail, "(25초)") {
+			foundBgWorking = true
+		}
+		if c.state == "idle" {
+			t.Fatalf("unexpected idle while the delayed reply was still pending: %+v", sender.snapshot())
+		}
+	}
+	if !foundBgWorking {
+		t.Fatalf("expected working detail with elapsed time during bgWatch, got %+v", sender.snapshot())
+	}
+
+	// The delayed final reply lands: it must be relayed once and the peer must
+	// return to idle IMMEDIATELY even though relay budget remains.
+	tx.mu.Lock()
+	tx.state = HerdrTranscriptState{
+		Found:          true,
+		FinalReply:     "지연된 최종 응답",
+		FinalEventID:   "evt-delayed",
+		Provider:       "agy",
+		NextCursorPath: "/tmp/fake-herdr.pb",
+		NextCursor:     map[string]string{"path": "/tmp/fake-herdr.pb", "cli": "agy"},
+	}
+	tx.mu.Unlock()
+
+	if relayed := ag.PollBackgroundFollowup(context.Background()); !relayed {
+		t.Fatal("expected PollBackgroundFollowup to relay the delayed final reply")
+	}
+
+	armed, holding = herdrBgWatchHoldState(ag)
+	if !armed {
+		t.Fatal("expected bgWatch to stay armed passively for future background wakes")
+	}
+	if holding {
+		t.Fatal("bgWatch must not keep holding activity after relaying a reply")
+	}
+	afterRelay := sender.snapshot()
+	if afterRelay[len(afterRelay)-1].state != "idle" {
+		t.Fatalf("expected immediate idle after relaying the delayed reply, got %+v", afterRelay)
+	}
+
+	// A later tick must not resurrect the stale hold.
+	clk.Advance(25 * time.Second)
+	act.tick(context.Background())
+	afterTick := sender.snapshot()
+	if afterTick[len(afterTick)-1].state != "idle" {
+		t.Fatalf("bgWatch resurrected a stale background hold after the reply: %+v", afterTick)
+	}
+
+	// Privacy guard still disarms the passive watch on local terminal input.
+	tx.mu.Lock()
+	tx.state = HerdrTranscriptState{
+		Found:          true,
+		LocalUserInput: true,
+		Provider:       "agy",
+		NextCursorPath: "/tmp/fake-herdr.pb",
+	}
+	tx.mu.Unlock()
+
+	if ag.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("expected local USER_INPUT to suppress any relay")
+	}
+	if ag.HasBackgroundWatch() {
+		t.Fatal("expected bgWatch to be cleared on local_user_input")
+	}
+	finalCalls := sender.snapshot()
+	if finalCalls[len(finalCalls)-1].state != "idle" {
+		t.Fatalf("expected peer to remain idle after clearWatch, got %+v", finalCalls)
+	}
+}
+
+// TestHerdrAgentBgWatchPassiveAfterCompletedReplyRelaysFollowupWake reproduces
+// the CEO-reported bug: after a NORMAL completed reply the peer used to stay
+// stuck on "백그라운드 후속 작업 진행 중" for 30-60 minutes. It must instead show
+// idle immediately, keep the watch armed passively, switch back to working only
+// when real background execution is live, relay the follow-up reply, and drop
+// back to idle right away.
+func TestHerdrAgentBgWatchPassiveAfterCompletedReplyRelaysFollowupWake(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	hc := broker.newHubClient(t, "herdr-1")
+	clk := &fakeClock{now: time.Date(2026, 12, 11, 18, 0, 0, 0, time.UTC)}
+	sender := &fakeActivitySender{}
+	act := NewActivityStreamer(ActivityStreamerConfig{
+		Sender:   sender,
+		Interval: 25 * time.Second,
+		Clock:    clk.Now,
+	})
+
 	tx := &fakeHerdrBgTranscript{
 		state: HerdrTranscriptState{
 			Found:          true,
-			FinalReply:     "초기 응답 완료 — 백그라운드 워커 실행 중",
-			FinalEventID:   "evt-1",
+			FinalReply:     "정상 최종 응답",
+			FinalEventID:   "evt-normal",
 			Provider:       "agy",
 			NextCursorPath: "/tmp/fake-herdr.pb",
 			NextCursor:     map[string]string{"path": "/tmp/fake-herdr.pb", "cli": "agy"},
@@ -791,72 +963,101 @@ func TestHerdrAgentBgWatchHoldsActivityWorkingAndReleasesOnClearWatch(t *testing
 	}
 
 	if err := ag.HandleMessages(context.Background(), []hub.Message{{
-		ID:       801,
+		ID:       811,
 		FromID:   "human-ceo",
 		FromRole: "human",
 		FromKind: "human",
 		RoomID:   "direct:herdr-1",
-		Text:     "백그라운드 워커 돌려줘",
+		Text:     "정상 작업 진행해줘",
 	}}); err != nil {
 		t.Fatalf("HerdrAgent.HandleMessages failed: %v", err)
 	}
 
-	if !ag.HasBackgroundWatch() {
-		t.Fatal("expected bgWatch to be armed after initial transcript reply")
+	armed, holding := herdrBgWatchHoldState(ag)
+	if !armed {
+		t.Fatal("expected bgWatch to stay armed after a completed reply")
+	}
+	if holding {
+		t.Fatal("bgWatch must be passive (not holding activity) after a completed reply")
+	}
+	if herdrActivityHasBackgroundWorking(sender.snapshot()) {
+		t.Fatalf("peer must NOT be reported as \"백그라운드 후속 작업 진행 중\" after a completed reply: %+v", sender.snapshot())
+	}
+	afterReply := sender.snapshot()
+	if afterReply[len(afterReply)-1].state != "idle" {
+		t.Fatalf("expected immediate idle after a completed reply, got %+v", afterReply)
 	}
 
-	// After dispatchLiveHC returned, peer MUST STILL be working (ZERO idle emitted!).
-	for _, c := range sender.snapshot() {
-		if c.state == "idle" {
-			t.Fatalf("HerdrAgent dropped to idle while bgWatch is armed: %+v", sender.snapshot())
-		}
-		if c.state == "waiting" {
-			t.Fatalf("forbidden waiting state: %+v", c)
-		}
-	}
-
-	// Periodic ActivityStreamer tick during bgWatch must show working + elapsed duration.
+	// Periodic tick while passive must NOT resurrect the stuck label.
 	clk.Advance(25 * time.Second)
 	act.tick(context.Background())
-
-	callsDuringBg := sender.snapshot()
-	foundBgWorking := false
-	for _, c := range callsDuringBg {
-		if c.state == "working" && strings.Contains(c.detail, "백그라운드 후속 작업 진행 중") && strings.Contains(c.detail, "(25초)") {
-			foundBgWorking = true
-		}
-		if c.state == "idle" {
-			t.Fatalf("unexpected idle while bgWatch active: %+v", callsDuringBg)
-		}
-	}
-	if !foundBgWorking {
-		t.Fatalf("expected working detail with elapsed time during bgWatch, got %+v", callsDuringBg)
+	if herdrActivityHasBackgroundWorking(sender.snapshot()) {
+		t.Fatalf("passive bgWatch tick emitted a stuck background hold: %+v", sender.snapshot())
 	}
 
-	// Trigger clearWatch("local_user_input") via PollBackgroundFollowup -> must release to idle!
+	// A real background subagent wake arrives: peer switches back to working.
 	tx.mu.Lock()
 	tx.state = HerdrTranscriptState{
 		Found:          true,
-		LocalUserInput: true,
+		IsWorking:      true,
+		LiveStatus:     "백그라운드 빌드 실행 중",
 		Provider:       "agy",
 		NextCursorPath: "/tmp/fake-herdr.pb",
+		NextCursor:     map[string]string{"path": "/tmp/fake-herdr.pb", "cli": "agy"},
 	}
 	tx.mu.Unlock()
 
-	ag.PollBackgroundFollowup(context.Background())
-	if ag.HasBackgroundWatch() {
-		t.Fatal("expected bgWatch to be cleared on local_user_input")
+	if relayed := ag.PollBackgroundFollowup(context.Background()); relayed {
+		t.Fatal("in-progress background execution must not relay anything yet")
+	}
+	armed, holding = herdrBgWatchHoldState(ag)
+	if !armed || !holding {
+		t.Fatalf("expected bgWatch to hold activity during live background execution, armed=%v holding=%v", armed, holding)
+	}
+	if !herdrActivityHasWorkingDetail(sender.snapshot(), "백그라운드 빌드 실행 중") {
+		t.Fatalf("expected working hold during live background execution, got %+v", sender.snapshot())
 	}
 
-	finalCalls := sender.snapshot()
-	idleCount := 0
-	for _, c := range finalCalls {
-		if c.state == "idle" {
-			idleCount++
-		}
+	// The follow-up reply lands: relay once, then idle immediately.
+	tx.mu.Lock()
+	tx.state = HerdrTranscriptState{
+		Found:          true,
+		FinalReply:     "백그라운드 결과 도착",
+		FinalEventID:   "evt-bg",
+		Provider:       "agy",
+		NextCursorPath: "/tmp/fake-herdr.pb",
+		NextCursor:     map[string]string{"path": "/tmp/fake-herdr.pb", "cli": "agy"},
 	}
-	if idleCount != 1 || finalCalls[len(finalCalls)-1].state != "idle" {
-		t.Fatalf("expected exactly 1 final idle transition after clearWatch, got %+v", finalCalls)
+	tx.mu.Unlock()
+
+	if relayed := ag.PollBackgroundFollowup(context.Background()); !relayed {
+		t.Fatal("expected PollBackgroundFollowup to relay the follow-up reply")
+	}
+	armed, holding = herdrBgWatchHoldState(ag)
+	if !armed {
+		t.Fatal("expected bgWatch to stay armed passively after relaying the follow-up")
+	}
+	if holding {
+		t.Fatal("bgWatch must not hold activity after relaying the follow-up reply")
+	}
+	afterFollowup := sender.snapshot()
+	if afterFollowup[len(afterFollowup)-1].state != "idle" {
+		t.Fatalf("expected immediate idle after relaying the follow-up reply, got %+v", afterFollowup)
+	}
+
+	// No further stuck working label from the passive watch.
+	clk.Advance(25 * time.Second)
+	act.tick(context.Background())
+	afterFinal := sender.snapshot()
+	if afterFinal[len(afterFinal)-1].state != "idle" {
+		t.Fatalf("passive bgWatch resurrected a stuck working label: %+v", afterFinal)
+	}
+	sent := broker.sentSnapshot()
+	if len(sent) < 2 {
+		t.Fatalf("expected both replies delivered, got %+v", sent)
+	}
+	if last := fmt.Sprint(sent[len(sent)-1]["text"]); !strings.Contains(last, "백그라운드 결과 도착") {
+		t.Fatalf("expected follow-up reply to be delivered, got %q", last)
 	}
 }
 
