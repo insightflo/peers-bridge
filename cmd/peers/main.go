@@ -137,6 +137,37 @@ func extractGlobalArgs(args []string) ([]string, []string) {
 	return gv, rest
 }
 
+// protectRoomCreateNameFlag rewrites `--name`/`--name=...` occurrences that
+// belong to `peers room create` into `--room-name` so the global `--name`
+// (peer alias) extractor does not swallow the room name.
+func protectRoomCreateNameFlag(args []string) []string {
+	roomCreateAt := -1
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "room" && args[i+1] == "create" {
+			roomCreateAt = i
+			break
+		}
+	}
+	if roomCreateAt < 0 {
+		return args
+	}
+	out := make([]string, 0, len(args))
+	for i, a := range args {
+		if i > roomCreateAt+1 {
+			if a == "--name" {
+				out = append(out, "--room-name")
+				continue
+			}
+			if strings.HasPrefix(a, "--name=") {
+				out = append(out, "--room-name="+strings.TrimPrefix(a, "--name="))
+				continue
+			}
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
 func validateGlobalArgs(gv []string) error {
 	valueGlobals := map[string]bool{"env-file": true, "broker-url": true, "broker-auth": true, "name": true, "summary": true, "state-dir": true}
 	for i := 0; i < len(gv); i++ {
@@ -237,7 +268,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 	if stderr == nil {
 		stderr = os.Stderr
 	}
-	globalArgs, rest := extractGlobalArgs(args)
+	globalArgs, rest := extractGlobalArgs(protectRoomCreateNameFlag(args))
 	fs := flag.NewFlagSet("peers", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	envFile := fs.String("env-file", "", "env file")
@@ -333,6 +364,7 @@ Messaging & Rooms:
 
 Tasks & Approvals:
   task              List, create, or update shared hub tasks (list|create|update)
+  room              List or create hub chat rooms (list|create)
   approval          Request human approval for an action (approval request)
 
 Setup & Diagnostics:
@@ -419,6 +451,18 @@ func cmdHelp(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintln(stdout, "Usage: peers task <list|create|update> [flags]\n\nSubcommands:\n  list     List hub tasks (filter by --status, --assignee, --limit)\n  create   Create a new hub task\n  update   Update an existing task by ID\n\nRun 'peers help task <subcommand>' for detailed flags.")
 		return 0
+	case "room":
+		if len(args) > 1 {
+			switch args[1] {
+			case "list", "create":
+				return cmdRoomWithIO(context.Background(), nil, []string{args[1], "--help"}, stdout, stderr)
+			default:
+				fmt.Fprintf(stderr, "unknown room subcommand %q — expected list or create\n", args[1])
+				return 2
+			}
+		}
+		fmt.Fprintln(stdout, "Usage: peers room <list|create> [flags]\n\nSubcommands:\n  list     List hub chat rooms (filter by --kind grp|task|all, --q substring)\n  create   Create or upsert a hub chat room (--room-name/--name, --members, [--id grp:slug], [--bot-relay])\n\nRun 'peers help room <subcommand>' for detailed flags.")
+		return 0
 	case "approval", "approval-request":
 		return cmdApprovalWithIO(context.Background(), nil, "approval-request", []string{"--help"}, stdout, stderr)
 	case "doctor":
@@ -485,6 +529,8 @@ func runWithIO(ctx context.Context, hc *hub.Client, cfg config.Config, args []st
 		return cmdListenWithIO(ctx, hc, cfg, tail, stdout, stderr)
 	case "task":
 		return cmdTaskWithIO(ctx, hc, tail, stdout, stderr)
+	case "room":
+		return cmdRoomWithIO(ctx, hc, tail, stdout, stderr)
 	case "approval", "approval-request":
 		return cmdApprovalWithIO(ctx, hc, cmd, tail, stdout, stderr)
 	case "doctor":
@@ -897,6 +943,95 @@ func cmdTaskWithIO(ctx context.Context, hc *hub.Client, args []string, stdout, s
 		return 0
 	}
 	fmt.Fprintf(stderr, "usage: peers task list|create|update\n")
+	return 2
+}
+
+func cmdRoom(ctx context.Context, hc *hub.Client, args []string) int {
+	return cmdRoomWithIO(ctx, hc, args, os.Stdout, os.Stderr)
+}
+
+func cmdRoomWithIO(ctx context.Context, hc *hub.Client, args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintf(stderr, "usage: peers room list|create\n")
+		return 1
+	}
+	switch args[0] {
+	case "list":
+		var kind, query, queryAlias *string
+		_, _, err := parseFlagsTo("room list", args[1:], stdout, func(f *flag.FlagSet) {
+			kind = f.String("kind", "all", "room kind: grp|task|all")
+			query = f.String("q", "", "case-insensitive substring filter on room id/name")
+			queryAlias = f.String("query", "", "alias for --q")
+		})
+		if errors.Is(err, errHelpShown) {
+			return 0
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "%v\n", err)
+			return 1
+		}
+		kindValue := strings.ToLower(strings.TrimSpace(*kind))
+		if kindValue == "" {
+			kindValue = "all"
+		}
+		switch kindValue {
+		case "grp", "task", "all":
+		default:
+			fmt.Fprintf(stderr, "room list: --kind must be grp, task, or all\n")
+			return 2
+		}
+		rooms, err := hc.ListChatRooms(ctx, kindValue, firstv(*query, *queryAlias))
+		if err != nil {
+			fmt.Fprintf(stderr, "room list: %v\n", err)
+			return 1
+		}
+		if rooms == nil {
+			rooms = []hub.ChatRoom{}
+		}
+		printJSONTo(stdout, map[string]any{"rooms": rooms})
+		return 0
+	case "create":
+		var name, nameAlias, members, roomID *string
+		var botRelay *bool
+		var memberList stringSliceFlag
+		_, pos, err := parseFlagsTo("room create", args[1:], stdout, func(f *flag.FlagSet) {
+			name = f.String("room-name", "", "room name (required)")
+			nameAlias = f.String("name", "", "alias for --room-name (use -name; --name is the global peer alias)")
+			members = f.String("members", "", "comma-separated member peer IDs")
+			f.Var(&memberList, "member", "member peer ID (repeatable)")
+			roomID = f.String("id", "", "optional room ID (e.g. grp:my-room)")
+			botRelay = f.Bool("bot-relay", false, "enable bot-to-bot relay for the room")
+		})
+		if errors.Is(err, errHelpShown) {
+			return 0
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "%v\n", err)
+			return 1
+		}
+		roomName := firstv(*name, *nameAlias)
+		if roomName == "" {
+			if len(pos) < 1 {
+				fmt.Fprintf(stderr, "usage: peers room create --room-name <name> --members <id1,id2>\n")
+				return 1
+			}
+			roomName = pos[0]
+		}
+		allMembers := appendUnique(splitCSV(*members), memberList...)
+		room, err := hc.CreateRoom(ctx, hub.CreateRoomRequest{
+			ID:       strings.TrimSpace(*roomID),
+			Name:     roomName,
+			Members:  allMembers,
+			BotRelay: *botRelay,
+		})
+		if err != nil {
+			fmt.Fprintf(stderr, "room create: %v\n", err)
+			return 1
+		}
+		printJSONTo(stdout, map[string]any{"room": room})
+		return 0
+	}
+	fmt.Fprintf(stderr, "usage: peers room list|create\n")
 	return 2
 }
 
