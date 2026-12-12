@@ -602,6 +602,11 @@ type herdrBgWatch struct {
 	lastRelayedEventID string
 	retryEventID       string
 	retryCount         int
+	// holdingActivity reports whether this watch currently pins the peer to
+	// "working" via the ActivityStreamer background hold. A watch armed after a
+	// completed reply stays passive (holdingActivity == false) so the peer shows
+	// idle immediately while later background wakes are still detected.
+	holdingActivity bool
 }
 
 type HerdrAgent struct {
@@ -1044,6 +1049,9 @@ func (a *HerdrAgent) PollBackgroundFollowup(ctx context.Context) bool {
 		if a.bgWatch == w {
 			a.refreshBgWatchExpiryLocked(w, time.Now())
 			refreshedUntil = w.expiresAt
+			// Real live background execution is actively running again: pin the
+			// peer to "working" with the live tool status.
+			w.holdingActivity = true
 		}
 		a.mu.Unlock()
 		if !refreshedUntil.IsZero() {
@@ -1055,6 +1063,21 @@ func (a *HerdrAgent) PollBackgroundFollowup(ctx context.Context) bool {
 		return false
 	}
 	if strings.TrimSpace(st.FinalReply) == "" {
+		// A previously active follow-up went idle without emitting a new reply.
+		// Drop the hold so the peer is never stuck on "백그라운드 후속 작업 진행 중".
+		// Keep holding while marker != "" (initial timeout/still-working fallback
+		// that has not produced its first real reply yet).
+		releasedHold := false
+		a.mu.Lock()
+		if a.bgWatch == w && w.holdingActivity && w.marker == "" {
+			w.holdingActivity = false
+			releasedHold = true
+		}
+		a.mu.Unlock()
+		if releasedHold {
+			a.releaseBgWatchActivity(ctx)
+			a.safeSetActivity(ctx, "idle", "", false)
+		}
 		return false
 	}
 
@@ -1095,7 +1118,6 @@ func (a *HerdrAgent) PollBackgroundFollowup(ctx context.Context) bool {
 	if err == nil {
 		a.rememberReply(reply)
 		exhausted := false
-		var refreshedUntil time.Time
 		a.mu.Lock()
 		if a.bgWatch == w {
 			w.cursor = nextCur
@@ -1104,27 +1126,23 @@ func (a *HerdrAgent) PollBackgroundFollowup(ctx context.Context) bool {
 			w.retryEventID = ""
 			w.retryCount = 0
 			w.relaysLeft--
+			// The follow-up reply was just delivered: never keep the peer
+			// visibly "working" after sending it, even with relays left. The
+			// watch stays armed passively so later background wakes are relayed.
+			w.holdingActivity = false
 			if w.relaysLeft <= 0 {
 				a.bgWatch = nil
 				exhausted = true
 			} else {
 				a.refreshBgWatchExpiryLocked(w, time.Now())
-				refreshedUntil = w.expiresAt
 			}
 		}
 		a.mu.Unlock()
 		if exhausted {
 			a.logBgWatchCleared("max_relays")
-			a.releaseBgWatchActivity(ctx)
-			a.safeSetActivity(ctx, "idle", "", false)
-		} else if !refreshedUntil.IsZero() {
-			a.holdBgWatchActivity(ctx, "백그라운드 후속 작업 진행 중", refreshedUntil)
-			if a.Activity == nil {
-				a.safeSetActivity(ctx, "idle", "", false)
-			}
-		} else {
-			a.safeSetActivity(ctx, "idle", "", false)
 		}
+		a.releaseBgWatchActivity(ctx)
+		a.safeSetActivity(ctx, "idle", "", false)
 		return true
 	}
 
@@ -2151,6 +2169,10 @@ func (a *HerdrAgent) armPostTurnBackgroundWatch(fromID, roomID string, replyToID
 	if expiresAt.After(maxExpiresAt) {
 		expiresAt = maxExpiresAt
 	}
+	// Only pin the peer to "working" when the turn has NOT produced a reply yet
+	// (timeout/still-working fallback or empty-settle fallback). A normal
+	// completed reply (cursorAdvanced) must leave the peer idle immediately.
+	holdActive := !outcome.cursorAdvanced
 	superseded = a.bgWatch
 	a.bgWatch = &herdrBgWatch{
 		fromID:             strings.TrimSpace(fromID),
@@ -2166,10 +2188,18 @@ func (a *HerdrAgent) armPostTurnBackgroundWatch(fromID, roomID string, replyToID
 		maxExpiresAt:       maxExpiresAt,
 		relaysLeft:         a.bgWatchMaxRelays(),
 		lastRelayedEventID: lastRelayedEventID,
+		holdingActivity:    holdActive,
 	}
 	a.mu.Unlock()
 
-	a.holdBgWatchActivity(context.Background(), "백그라운드 후속 작업 진행 중", expiresAt)
+	if holdActive {
+		a.holdBgWatchActivity(context.Background(), "백그라운드 후속 작업 진행 중", expiresAt)
+	} else {
+		// The reply for this turn was already delivered (or no turn is pending):
+		// keep the watch armed passively so future background subagent wakes are
+		// still detected and relayed, but let the peer show idle right away.
+		a.releaseBgWatchActivity(context.Background())
+	}
 
 	if superseded != nil && (superseded.fromID != strings.TrimSpace(fromID) || superseded.roomID != strings.TrimSpace(roomID)) {
 		a.log(fmt.Sprintf("[herdr:%s] superseded background follow-up watch for %s/%s while arming %s/%s", a.effectiveAlias(), superseded.fromID, superseded.roomID, fromID, roomID))
