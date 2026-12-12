@@ -104,6 +104,16 @@ import {
   type HubBotDreamCycleResult,
   type HubBotStuckDiagnosis,
 } from "./hubbot_skills";
+import {
+  HUBBOT_ROUTINE_KEEP_RUNS,
+  HubBotRoutinesError,
+  HubBotRoutinesStore,
+  ensureHubBotRoutinesSchema,
+  type CreateHubBotRoutineInput,
+  type HubBotRoutinePublic,
+  type HubBotRoutineRunPublic,
+  type UpdateHubBotRoutineInput,
+} from "./hubbot_routines";
 
 const FALLBACK_HUB_VERSION = "0.3.11";
 function readHubVersion(): string {
@@ -2267,6 +2277,9 @@ function hubBotHostPeerRejection(
   return null;
 }
 
+ensureHubBotRoutinesSchema(db);
+const hubBotRoutines = new HubBotRoutinesStore(db);
+
 const hubBotHostObject: HubBotHost = {
   listPeers(): HubBotPeerView[] {
     return buildHubBotPeerViews(dashboardPeers() as unknown as Array<Record<string, unknown>>);
@@ -2603,6 +2616,33 @@ const hubBotHostObject: HubBotHost = {
     lines.push("", "[선택지]", "미션 시작: 목표", "봇 현황 보여줘", "승인·미응답 확인", "공유 규칙 보여줘");
     return { ok: true, message: lines.join("\n"), data: { missions } };
   },
+  // -- scheduled routines ------------------------------------------------
+  listRoutines() {
+    return hubBotRoutines.listRoutines({ includeRuns: false });
+  },
+  createRoutine(input: CreateHubBotRoutineInput) {
+    const routine = hubBotRoutines.createRoutine(input);
+    broadcastSnapshot();
+    return routine;
+  },
+  updateRoutine(id: number, patch: UpdateHubBotRoutineInput) {
+    const routine = hubBotRoutines.updateRoutine(id, patch);
+    broadcastSnapshot();
+    return routine;
+  },
+  deleteRoutine(id: number) {
+    const deleted = hubBotRoutines.deleteRoutine(id);
+    if (deleted) broadcastSnapshot();
+    return deleted;
+  },
+  async runRoutineNow(id: number) {
+    return await executeAndRecordHubBotRoutine(id, "manual");
+  },
+  listGroupRooms() {
+    return listChatRooms()
+      .filter((room) => room.id.startsWith("grp:"))
+      .map((room) => ({ id: room.id, name: room.name, members: room.members }));
+  },
   getActiveSkillPromptSection() {
     try {
       return hubBotSkills.buildActiveSkillPromptSection();
@@ -2686,6 +2726,47 @@ const hubBotHostObject: HubBotHost = {
   },
 };
 const hubBotEngine = new HubBotEngine(hubBotHostObject);
+
+// Per-routine in-flight guard: a manual run and a scheduler tick (or two
+// overlapping ticks) can never execute the same routine at the same time.
+const hubBotRoutineInFlight = new Set<number>();
+
+/**
+ * Executes ONE scheduled routine and persists the outcome.
+ *
+ * Fail-quiet by contract: the engine already turns LLM/timeout failures into an
+ * `error` outcome, so this wrapper only has to guarantee that the in-flight
+ * guard is always released and that the run history is recorded exactly once.
+ */
+async function executeAndRecordHubBotRoutine(
+  id: number,
+  trigger: "schedule" | "manual",
+): Promise<{ routine: HubBotRoutinePublic; run: HubBotRoutineRunPublic }> {
+  const routine = hubBotRoutines.getRoutine(id);
+  if (!routine) throw new HubBotRoutinesError(`루틴 #${id}을(를) 찾을 수 없습니다.`, 404, "not_found");
+  if (hubBotRoutineInFlight.has(id)) {
+    throw new HubBotRoutinesError(`루틴 #${id}이(가) 이미 실행 중입니다.`, 409, "already_running");
+  }
+  hubBotRoutineInFlight.add(id);
+  const startedAt = Date.now();
+  try {
+    const config = loadHubBotConfig(hubBotSettingStore);
+    const outcome = await hubBotEngine.executeRoutineTurn({ config, routine, trigger });
+    const saved = hubBotRoutines.recordRunResult(id, {
+      trigger,
+      status: outcome.status,
+      notified: outcome.notified,
+      actions: outcome.actions,
+      summary: outcome.summary,
+      started_at: startedAt,
+      finished_at: Date.now(),
+    });
+    broadcastSnapshot();
+    return saved;
+  } finally {
+    hubBotRoutineInFlight.delete(id);
+  }
+}
 
 function hubBotMissionPlanMessage(mission: HubBotMissionView): string {
   const lines = [
@@ -3780,7 +3861,7 @@ async function handleHubBotRouteInner(req: Request, url: URL, path: string, meth
       throw error;
     }
   }
-  if (sub === "/briefing" || sub.startsWith("/watchdog/") || sub.startsWith("/memories") || sub.startsWith("/missions")) {
+  if (sub === "/briefing" || sub.startsWith("/watchdog/") || sub.startsWith("/memories") || sub.startsWith("/missions") || sub.startsWith("/routines")) {
     try {
       return await handleHubBotOpsRoute(req, url, sub, method);
     } catch (error) {
@@ -3835,6 +3916,13 @@ async function readOptionalJsonObject(req: Request): Promise<Record<string, unkn
 
 function hubBotMemoryResponse(memory: SharedMemoryCard): Record<string, unknown> {
   return { ok: true, memory };
+}
+
+function hubBotRoutinesErrorResponse(error: unknown): Response {
+  if (error instanceof HubBotRoutinesError) {
+    return Response.json({ ok: false, error: error.code, message: error.message }, { status: error.status });
+  }
+  throw error;
 }
 
 async function handleHubBotOpsRoute(req: Request, url: URL, sub: string, method: string): Promise<Response> {
@@ -3928,6 +4016,75 @@ async function handleHubBotOpsRoute(req: Request, url: URL, sub: string, method:
   if (method === "POST" && cancelRoute) {
     await readOptionalJsonObject(req);
     return Response.json({ ok: true, mission: hubBotOps.cancelMission(Number(cancelRoute[1])) });
+  }
+  // -- scheduled routines -------------------------------------------------
+  if (sub === "/routines") {
+    if (method === "GET") {
+      return Response.json(
+        { ok: true, routines: hubBotRoutines.listRoutines({ includeRuns: true, runsLimit: HUBBOT_ROUTINE_KEEP_RUNS }) },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    if (method === "POST") {
+      const body = await readJsonObject(req, { allowEmpty: true });
+      try {
+        const routine = hubBotRoutines.createRoutine(body as CreateHubBotRoutineInput);
+        broadcastSnapshot();
+        return Response.json({ ok: true, routine }, { status: 201 });
+      } catch (error) {
+        return hubBotRoutinesErrorResponse(error);
+      }
+    }
+  }
+  const routineRoute = /^\/routines\/(\d+)$/.exec(sub);
+  if (routineRoute) {
+    const routineId = Number(routineRoute[1]);
+    if (method === "GET") {
+      const routine = hubBotRoutines.getRoutine(routineId, true);
+      if (!routine) {
+        return Response.json(
+          { ok: false, error: "not_found", message: `루틴 #${routineId}을(를) 찾을 수 없습니다.` },
+          { status: 404 },
+        );
+      }
+      return Response.json({ ok: true, routine }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (method === "PATCH") {
+      const body = await readJsonObject(req, { allowEmpty: true });
+      try {
+        const routine = hubBotRoutines.updateRoutine(routineId, body as UpdateHubBotRoutineInput);
+        broadcastSnapshot();
+        return Response.json({ ok: true, routine });
+      } catch (error) {
+        return hubBotRoutinesErrorResponse(error);
+      }
+    }
+    if (method === "DELETE") {
+      try {
+        if (!hubBotRoutines.deleteRoutine(routineId)) {
+          return Response.json(
+            { ok: false, error: "not_found", message: `루틴 #${routineId}을(를) 찾을 수 없습니다.` },
+            { status: 404 },
+          );
+        }
+        broadcastSnapshot();
+        return Response.json({ ok: true, deleted_id: routineId });
+      } catch (error) {
+        return hubBotRoutinesErrorResponse(error);
+      }
+    }
+  }
+  const routineRunRoute = /^\/routines\/(\d+)\/run$/.exec(sub);
+  if (method === "POST" && routineRunRoute) {
+    // Empty/absent body is valid: Cloudflare can deliver a bodyless chunked POST.
+    await readOptionalJsonObject(req);
+    const routineId = Number(routineRunRoute[1]);
+    try {
+      const result = await executeAndRecordHubBotRoutine(routineId, "manual");
+      return Response.json({ ok: true, routine: result.routine, run: result.run });
+    } catch (error) {
+      return hubBotRoutinesErrorResponse(error);
+    }
   }
   return Response.json({ error: "not_found" }, { status: 404 });
 }
@@ -14841,6 +14998,10 @@ async function route(req: Request, url: URL): Promise<Response> {
     ((method === "PATCH" || method === "DELETE") && /^\/hubbot\/memories\/\d+$/.test(path)) ||
     ((method === "GET" || method === "POST") && path === "/hubbot/missions") ||
     (method === "POST" && /^\/hubbot\/missions\/\d+\/(?:launch|cancel)$/.test(path)) ||
+    ((method === "GET" || method === "POST") && path === "/hubbot/routines") ||
+    ((method === "PATCH" || method === "DELETE") && /^\/hubbot\/routines\/\d+$/.test(path)) ||
+    (method === "GET" && /^\/hubbot\/routines\/\d+$/.test(path)) ||
+    (method === "POST" && /^\/hubbot\/routines\/\d+\/run$/.test(path)) ||
     ((method === "GET" || method === "PUT") && path === "/hubbot/skills") ||
     (method === "POST" && (path === "/hubbot/dream" || path === "/hubbot/neverstuck/diagnose")) ||
     (method === "GET" && path === "/hubbot/dream/history") ||
@@ -14937,7 +15098,7 @@ async function route(req: Request, url: URL): Promise<Response> {
   const isTelephonyOptionalBodyPost = method === "POST" &&
     (path === "/api/telephony/config/reveal" || path === "/api/telephony/test");
   const isHubBotOptionalBodyPost = method === "POST" &&
-    /^\/api\/hubbot\/(?:welcome|test|auth\/start|auth\/submit-code|auth\/cancel|auth\/signout|watchdog\/scan|memories|memories\/seed-defaults|missions(?:\/\d+\/(?:launch|cancel))?|dream|neverstuck\/diagnose|evolutions|evolutions\/\d+\/decide|memories\/\d+\/supersede|decision\/test|decision\/local-install)$/.test(path);
+    /^\/api\/hubbot\/(?:welcome|test|auth\/start|auth\/submit-code|auth\/cancel|auth\/signout|watchdog\/scan|memories|memories\/seed-defaults|missions(?:\/\d+\/(?:launch|cancel))?|routines|routines\/\d+\/run|dream|neverstuck\/diagnose|evolutions|evolutions\/\d+\/decide|memories\/\d+\/supersede|decision\/test|decision\/local-install)$/.test(path);
   const isHiddenTaskRoomsOptionalBodyPost = method === "POST" && path === "/api/rooms/hide-completed";
   const contentType = req.headers.get("Content-Type")?.toLowerCase() ?? "";
   if (api && !isUpload && !isVoiceTranscribe && (method === "POST" || method === "PATCH" || method === "PUT") &&
@@ -15906,6 +16067,51 @@ const hubBotWatchdogTimer = HUBBOT_WATCHDOG_INTERVAL_MS > 0
   ? setInterval(runHubBotWatchdogTick, HUBBOT_WATCHDOG_INTERVAL_MS)
   : null;
 
+// Scheduled autonomous routines: `HUBBOT_ROUTINE_INTERVAL_MS=0` disables the
+// timer entirely (tests). Default 30s with bounded concurrency 2 sequential.
+const HUBBOT_ROUTINE_INTERVAL_MS = (() => {
+  const raw = process.env.HUBBOT_ROUTINE_INTERVAL_MS;
+  if (raw === undefined || raw.trim() === "") return 30_000;
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 ? value : 30_000;
+})();
+const HUBBOT_ROUTINE_MAX_CONCURRENCY = 2;
+let hubBotRoutineTickInFlight = false;
+
+/**
+ * One scheduler tick: claim due routines (the claim itself advances
+ * `next_run_at`, so a crash can never double-fire) and execute them one by one.
+ * Fail-quiet: a routine failure must never break the broker process.
+ */
+function runHubBotRoutineTick(): void {
+  if (hubBotRoutineTickInFlight) return;
+  let due: HubBotRoutinePublic[] = [];
+  try {
+    due = hubBotRoutines.claimDueRoutines(Date.now(), HUBBOT_ROUTINE_MAX_CONCURRENCY);
+  } catch {
+    return;
+  }
+  if (!due.length) return;
+  hubBotRoutineTickInFlight = true;
+  void (async () => {
+    try {
+      for (const routine of due) {
+        try {
+          await executeAndRecordHubBotRoutine(routine.id, "schedule");
+        } catch {
+          /* Single routine failure never stops the tick or the broker. */
+        }
+      }
+    } finally {
+      hubBotRoutineTickInFlight = false;
+    }
+  })();
+}
+
+const hubBotRoutineTimer = HUBBOT_ROUTINE_INTERVAL_MS > 0
+  ? setInterval(runHubBotRoutineTick, HUBBOT_ROUTINE_INTERVAL_MS)
+  : null;
+
 function requestUrl(req: Request): URL {
   try {
     return new URL(req.url);
@@ -15950,6 +16156,7 @@ function shutdownBroker(): void {
   clearInterval(stalePeersTimer);
   clearInterval(gcAttachmentsTimer);
   if (hubBotWatchdogTimer) clearInterval(hubBotWatchdogTimer);
+  if (hubBotRoutineTimer) clearInterval(hubBotRoutineTimer);
   for (const timer of wakeRetryTimers.values()) clearTimeout(timer);
   wakeRetryTimers.clear();
   try {

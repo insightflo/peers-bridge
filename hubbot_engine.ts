@@ -37,6 +37,23 @@ import {
   type HubBotDecisionResult,
 } from "./hubbot_decision";
 
+import {
+  clampRoutineIntervalMinutes,
+  describeRoutineSchedule,
+  formatRoutineNextRun,
+  normalizeNotifyPolicy,
+  normalizeScheduleKind,
+  normalizeTimeOfDay,
+  parseDaysOfWeekInput,
+  type CreateHubBotRoutineInput,
+  type HubBotRoutineNotifyPolicy,
+  type HubBotRoutinePublic,
+  type HubBotRoutineRunPublic,
+  type HubBotRoutineScheduleKind,
+  type HubBotRoutineTrigger,
+  type UpdateHubBotRoutineInput,
+} from "./hubbot_routines";
+
 export const HUBBOT_ID = "hubbot";
 export const HUBBOT_ROOM_ID = "direct:hubbot";
 export const HUBBOT_NAME = "허브봇";
@@ -500,6 +517,14 @@ export interface HubBotHost {
   /** Bulk-hides every completed (`status === "done"`) task room (idempotent). */
   hideDoneTaskRooms?(): { hidden_room_ids: string[]; added_count: number };
   loadHistory?(limit: number): HubBotHistoryMessage[];
+  // -- scheduled autonomous routines ------------------------------------
+  listRoutines?(): HubBotRoutinePublic[];
+  createRoutine?(input: CreateHubBotRoutineInput): HubBotRoutinePublic;
+  updateRoutine?(id: number, patch: UpdateHubBotRoutineInput): HubBotRoutinePublic;
+  deleteRoutine?(id: number): boolean;
+  runRoutineNow?(id: number): Promise<{ routine: HubBotRoutinePublic; run: HubBotRoutineRunPublic }>;
+  /** Group chat rooms (`grp:*`) so routines can inspect shared team rooms. */
+  listGroupRooms?(): Array<{ id: string; name: string; members: string[] }>;
   /**
    * Shares a proactive, already-triaged note with the operator's `direct:hubbot`
    * room. Background watchdog triage uses it instead of ever posting a raw
@@ -579,7 +604,40 @@ export type HubBotAction =
       target_memory_id?: number | null;
     }
   | { type: "hide_task_room"; task_id: number }
-  | { type: "hide_done_task_rooms" };
+  | { type: "hide_done_task_rooms" }
+  | { type: "list_routines" }
+  | {
+      type: "create_routine";
+      title: string;
+      prompt: string;
+      schedule_kind?: HubBotRoutineScheduleKind;
+      interval_minutes?: number;
+      time_of_day?: string;
+      days_of_week?: number[];
+      timezone?: string;
+      notify_policy?: HubBotRoutineNotifyPolicy;
+      allow_bot_outreach?: boolean;
+      quiet_hours_start?: string;
+      quiet_hours_end?: string;
+    }
+  | {
+      type: "update_routine";
+      routine_id: number;
+      title?: string;
+      prompt?: string;
+      schedule_kind?: HubBotRoutineScheduleKind;
+      interval_minutes?: number;
+      time_of_day?: string;
+      days_of_week?: number[];
+      timezone?: string;
+      notify_policy?: HubBotRoutineNotifyPolicy;
+      allow_bot_outreach?: boolean;
+      quiet_hours_start?: string;
+      quiet_hours_end?: string;
+      enabled?: boolean;
+    }
+  | { type: "delete_routine"; routine_id: number }
+  | { type: "run_routine_now"; routine_id: number };
 
 const READ_ACTIONS = new Set([
   "get_fleet_status",
@@ -590,6 +648,8 @@ const READ_ACTIONS = new Set([
   "list_shared_memories",
   "list_missions",
   "diagnose_stuck_task",
+  "list_routines",
+  "run_routine_now",
 ]);
 
 const MUTATING_ACTIONS = new Set([
@@ -607,6 +667,9 @@ const MUTATING_ACTIONS = new Set([
   "propose_harness_evolution",
   "hide_task_room",
   "hide_done_task_rooms",
+  "create_routine",
+  "update_routine",
+  "delete_routine",
 ]);
 
 export interface PendingHubBotAction {
@@ -671,6 +734,16 @@ export function evaluateHubBotAction(
   if (action.type === "delete_shared_memory" && (!Number.isInteger(action.memory_id) || action.memory_id <= 0)) return "deny";
   if (action.type === "plan_mission" && !action.goal?.trim()) return "deny";
   if (action.type === "launch_mission" && (!Number.isInteger(action.mission_id) || action.mission_id <= 0)) return "deny";
+  if (action.type === "create_routine") {
+    if (!action.title?.trim() || !action.prompt?.trim()) return "deny";
+    if (action.title.trim().length > 120 || action.prompt.trim().length > 4000) return "deny";
+    if (normalizeTimeOfDay(action.time_of_day ?? "09:00") === null) return "deny";
+    if (action.quiet_hours_start && normalizeTimeOfDay(action.quiet_hours_start) === null) return "deny";
+    if (action.quiet_hours_end && normalizeTimeOfDay(action.quiet_hours_end) === null) return "deny";
+  }
+  if (action.type === "update_routine" && (!Number.isInteger(action.routine_id) || action.routine_id <= 0)) return "deny";
+  if (action.type === "delete_routine" && (!Number.isInteger(action.routine_id) || action.routine_id <= 0)) return "deny";
+  if (action.type === "run_routine_now" && (!Number.isInteger(action.routine_id) || action.routine_id <= 0)) return "deny";
   if (confirmBeforeAction && !confirmed) return "require_confirmation";
   return "allow";
 }
@@ -791,6 +864,10 @@ export function buildHubBotSystemPrompt(input: HubBotSystemPromptInput): string 
     "한국어로 간결하고 실행 중심으로 답하세요. 이모지를 적절히 사용하세요.",
     "도구를 사용해 실제 브로커 상태를 확인하고, 업무 배정/재배치/재연결/미응답 정리를 실행할 수 있습니다.",
     "읽기 도구는 즉시 실행하세요. 변경 도구는 반드시 실제 도구 호출로 실행하고, 확인이 필요한 경우 시스템이 자동으로 미리보기를 반환합니다.",
+    "예약·반복 자동화는 내장 **루틴 스케줄러**로 처리합니다. 사용자가 '매일 오전 9시에 브리핑해줘', '2시간마다 배포 상태 확인해줘', '루틴으로 해커톤 진행 상황 감시해줘'처럼 주기적/예약 실행을 요청하면 반드시 create_routine 도구를 사용하고, 절대 save_shared_memory로 대신하지 마세요.",
+    "루틴은 브로커가 정해진 시각에 스스로 깨어나 실행합니다. '저는 예약된 백그라운드 작업을 할 수 없습니다'라고 답하지 말고 create_routine을 호출하세요.",
+    "루틴 관리 도구: list_routines(목록·다음 실행 시각), update_routine(일시중지/재개/주기·시각·프롬프트·알림 변경), delete_routine(삭제), run_routine_now(이미 승인된 루틴을 지금 즉시 1회 실행).",
+    "루틴은 무인 실행이라 삭제(delete_*)·숨김(hide_*)·전체 공지(broadcast_message)를 쓰지 않고, 읽기 도구와 (allow_bot_outreach=true일 때만) 안전한 진행 독려(send_message_to_bot·create_and_assign_task·plan_mission·launch_mission, 실행당 최대 3건)만 씁니다.",
     "2대 이상의 봇 또는 전체 봇에게 같은 내용을 보낼 때는 send_message_to_bot을 반복하지 말고 broadcast_message를 1회만 호출하세요 (target: online_bots/all_bots/room_all, 특정 봇은 bot_ids). 서버·호스트와 사람은 자동 제외됩니다.",
     ...(voiceCall
       ? [
@@ -1090,7 +1167,90 @@ export const HUBBOT_TOOLS: readonly HubBotToolSpec[] = [
     description: "현재 완료(done)된 모든 업무의 task:#N 주제방을 한 번에 숨깁니다. 진행 중인 업무방은 숨기지 않습니다. 실행 전 확인 설정이 켜져 있으면 먼저 미리보기를 반환합니다.",
     parameters: { type: "object", properties: {}, additionalProperties: false },
   },
+  {
+    name: "list_routines",
+    description: "예약된 자동 루틴(정해진 시간마다 스스로 점검·보고하는 반복 작업) 목록과 다음 실행 시각·최근 실행 결과를 조회합니다.",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "create_routine",
+    description: "반복·예약 자동 루틴을 만듭니다. '매일 오전 9시에 해커톤 진행 상황 점검', '2시간마다 배포 상태 확인' 같은 요청은 save_shared_memory가 아니라 반드시 이 도구를 쓰세요. 실행 전 확인 설정이 켜져 있으면 먼저 미리보기를 반환합니다.",
+    parameters: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "루틴 제목 (120자 이내)" },
+        prompt: { type: "string", description: "루틴이 할 일 (4000자 이내, 구체적으로)" },
+        schedule_kind: { type: "string", enum: ["interval", "daily", "weekly"], description: "반복 방식 (기본 interval)" },
+        interval_minutes: { type: "number", description: "interval일 때 반복 주기(분, 5~10080)" },
+        time_of_day: { type: "string", description: "daily/weekly 실행 시각 HH:MM (기본 09:00)" },
+        days_of_week: {
+          type: "array",
+          items: { type: "string" },
+          description: "weekly 요일 (0=일~6=토, mon/월 같은 문자열도 허용, 기본 월~금)",
+        },
+        timezone: { type: "string", description: "IANA 시간대 (기본 Asia/Seoul)" },
+        notify_policy: { type: "string", enum: ["changes_only", "always", "on_blocker"], description: "알림 정책 (기본 changes_only)" },
+        allow_bot_outreach: { type: "boolean", description: "봇에게 메시지·업무·미션을 자동 실행해도 되는지 (기본 true)" },
+        quiet_hours_start: { type: "string", description: "조용한 시간 시작 HH:MM (선택)" },
+        quiet_hours_end: { type: "string", description: "조용한 시간 종료 HH:MM (선택)" },
+      },
+      required: ["title", "prompt"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "update_routine",
+    description: "기존 루틴을 수정합니다. 일시중지(enabled=false)·재개(enabled=true)·주기/시각/프롬프트/알림 정책 변경에 사용합니다. 실행 전 확인 설정이 켜져 있으면 먼저 미리보기를 반환합니다.",
+    parameters: {
+      type: "object",
+      properties: {
+        routine_id: { type: "number", description: "루틴 번호" },
+        title: { type: "string", description: "새 제목 (선택)" },
+        prompt: { type: "string", description: "새 지시 내용 (선택)" },
+        schedule_kind: { type: "string", enum: ["interval", "daily", "weekly"], description: "새 반복 방식 (선택)" },
+        interval_minutes: { type: "number", description: "새 반복 주기(분, 선택)" },
+        time_of_day: { type: "string", description: "새 실행 시각 HH:MM (선택)" },
+        days_of_week: { type: "array", items: { type: "string" }, description: "새 요일 목록 (선택)" },
+        timezone: { type: "string", description: "새 IANA 시간대 (선택)" },
+        notify_policy: { type: "string", enum: ["changes_only", "always", "on_blocker"], description: "새 알림 정책 (선택)" },
+        allow_bot_outreach: { type: "boolean", description: "봇 자동 실행 허용 여부 (선택)" },
+        quiet_hours_start: { type: "string", description: "조용한 시간 시작 HH:MM (선택)" },
+        quiet_hours_end: { type: "string", description: "조용한 시간 종료 HH:MM (선택)" },
+        enabled: { type: "boolean", description: "false면 일시중지, true면 재개" },
+      },
+      required: ["routine_id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "delete_routine",
+    description: "루틴을 삭제합니다. 실행 전 확인 설정이 켜져 있으면 먼저 미리보기를 반환합니다.",
+    parameters: {
+      type: "object",
+      properties: { routine_id: { type: "number", description: "루틴 번호" } },
+      required: ["routine_id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "run_routine_now",
+    description: "이미 승인된 루틴을 기다리지 않고 지금 즉시 1회 실행합니다. 사용자가 '지금 루틴 돌려줘'라고 할 때 사용하세요.",
+    parameters: {
+      type: "object",
+      properties: { routine_id: { type: "number", description: "루틴 번호" } },
+      required: ["routine_id"],
+      additionalProperties: false,
+    },
+  },
 ];
+
+function safeParseDays(value: unknown): number[] | undefined {
+  try {
+    return parseDaysOfWeekInput(value) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function actionFromToolCall(name: string, rawArguments: string): HubBotAction | null {
   let args: Record<string, unknown> = {};
@@ -1164,6 +1324,40 @@ function actionFromToolCall(name: string, rawArguments: string): HubBotAction | 
     };
     case "hide_task_room": return { type: "hide_task_room", task_id: num("task_id") };
     case "hide_done_task_rooms": return { type: "hide_done_task_rooms" };
+    case "list_routines": return { type: "list_routines" };
+    case "create_routine": return {
+      type: "create_routine",
+      title: str("title"),
+      prompt: str("prompt") || str("rule") || str("text"),
+      schedule_kind: normalizeScheduleKind(str("schedule_kind")),
+      interval_minutes: args.interval_minutes === undefined ? undefined : clampRoutineIntervalMinutes(num("interval_minutes")),
+      time_of_day: normalizeTimeOfDay(str("time_of_day")) ?? undefined,
+      days_of_week: safeParseDays(args.days_of_week),
+      timezone: str("timezone") || undefined,
+      notify_policy: normalizeNotifyPolicy(str("notify_policy")),
+      allow_bot_outreach: args.allow_bot_outreach !== false,
+      quiet_hours_start: normalizeTimeOfDay(str("quiet_hours_start")) ?? undefined,
+      quiet_hours_end: normalizeTimeOfDay(str("quiet_hours_end")) ?? undefined,
+    };
+    case "update_routine": {
+      const patch: HubBotAction = { type: "update_routine", routine_id: num("routine_id") };
+      if (str("title")) patch.title = str("title");
+      if (str("prompt")) patch.prompt = str("prompt");
+      if (str("schedule_kind")) patch.schedule_kind = normalizeScheduleKind(str("schedule_kind"));
+      if (args.interval_minutes !== undefined) patch.interval_minutes = clampRoutineIntervalMinutes(num("interval_minutes"));
+      if (str("time_of_day")) patch.time_of_day = normalizeTimeOfDay(str("time_of_day")) ?? undefined;
+      const days = safeParseDays(args.days_of_week);
+      if (days) patch.days_of_week = days;
+      if (str("timezone")) patch.timezone = str("timezone");
+      if (str("notify_policy")) patch.notify_policy = normalizeNotifyPolicy(str("notify_policy"));
+      if (typeof args.allow_bot_outreach === "boolean") patch.allow_bot_outreach = args.allow_bot_outreach;
+      if (str("quiet_hours_start")) patch.quiet_hours_start = normalizeTimeOfDay(str("quiet_hours_start")) ?? undefined;
+      if (str("quiet_hours_end")) patch.quiet_hours_end = normalizeTimeOfDay(str("quiet_hours_end")) ?? undefined;
+      if (typeof args.enabled === "boolean") patch.enabled = args.enabled;
+      return patch;
+    }
+    case "delete_routine": return { type: "delete_routine", routine_id: num("routine_id") };
+    case "run_routine_now": return { type: "run_routine_now", routine_id: num("routine_id") };
     default: return null;
   }
 }
@@ -1727,6 +1921,44 @@ export interface HubBotTurnResult {
   fallback?: boolean;
 }
 
+// -- Scheduled autonomous routines ------------------------------------------
+
+export const HUBBOT_ROUTINE_MAX_TOOL_ROUNDS = 3;
+export const HUBBOT_ROUTINE_MAX_OUTREACH = 3;
+
+/** Read tools an unattended routine tick may execute without confirmation. */
+export const HUBBOT_ROUTINE_READ_TOOLS: readonly string[] = Object.freeze([
+  "get_fleet_status",
+  "list_tasks",
+  "list_pending_approvals",
+  "list_shared_memories",
+  "list_missions",
+  "list_routines",
+  "diagnose_stuck_task",
+]);
+
+/** Safe, progress-driving outreach (only when `allow_bot_outreach === true`). */
+export const HUBBOT_ROUTINE_OUTREACH_TOOLS: readonly string[] = Object.freeze([
+  "send_message_to_bot",
+  "create_and_assign_task",
+  "plan_mission",
+  "launch_mission",
+]);
+
+export interface HubBotRoutineTurnInput {
+  config: HubBotConfig;
+  routine: HubBotRoutinePublic;
+  trigger: HubBotRoutineTrigger;
+  timeoutMs?: number;
+}
+
+export interface HubBotRoutineTurnOutcome {
+  status: "ok" | "silent" | "error";
+  notified: boolean;
+  actions: string[];
+  summary: string;
+}
+
 export class HubBotEngine {
   private pending = new Map<string, PendingHubBotAction>();
   private pendingSeq = 0;
@@ -1802,6 +2034,284 @@ export class HubBotEngine {
 
   private externalPeers(): HubBotPeerView[] {
     return this.host.listPeers().filter((peer) => peer.id !== HUBBOT_ID && !isHuman(peer));
+  }
+
+  // -- scheduled autonomous routines --------------------------------------
+
+  /**
+   * Runs ONE routine tick. Completely isolated from interactive chat turns:
+   * it never touches the pending-action map, never uses `direct:hubbot`'s
+   * AbortController and never aborts an in-flight user turn.
+   */
+  async executeRoutineTurn(input: HubBotRoutineTurnInput): Promise<HubBotRoutineTurnOutcome> {
+    try {
+      if (resolveHubBotWatchdogMode(input.config) === "autonomous") {
+        return await this.runAutonomousRoutine(input);
+      }
+      return this.runStage1Routine(input);
+    } catch (error) {
+      const message = redactSecrets(error instanceof Error ? error.message : String(error), [
+        input.config.api_key,
+        input.config.oauth_token,
+        input.config.oauth_refresh_token,
+        input.config.decision_api_key,
+      ]);
+      return { status: "error", notified: false, actions: [], summary: clip(message, 400) };
+    }
+  }
+
+  /** Post a routine report into the operator's `direct:hubbot` room. */
+  private postRoutineReport(routine: HubBotRoutinePublic, reply: string): boolean {
+    const body = (reply ?? "").trim();
+    if (!body) return false;
+    const poster = this.host.postProactiveToHubChat;
+    if (!poster) return false;
+    try {
+      poster.call(this.host, `⏰ **[루틴 · ${clip(routine.title, 80)}]**\n\n${body}`);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Strip card fences and `[선택지]` menus: a routine report is plain prose. */
+  private cleanRoutineReply(text: string): string {
+    const raw = typeof text === "string" ? text : "";
+    if (!raw.trim()) return "";
+    const { remainingText } = extractHubBotCard(raw);
+    const withoutChoices = remainingText.split("[선택지]")[0];
+    return (withoutChoices || remainingText).trim();
+  }
+
+  private routineGroupRoomLines(): string[] {
+    let rooms: Array<{ id: string; name: string; members: string[] }> = [];
+    try {
+      rooms = this.host.listGroupRooms?.() ?? [];
+    } catch {
+      rooms = [];
+    }
+    if (!rooms.length) return ["[그룹 채팅방]", "• 없음"];
+    return [
+      "[그룹 채팅방]",
+      ...rooms.slice(0, 12).map((room) => `• ${room.id} ${room.name || "(이름 없음)"} · 멤버 ${room.members.length}명`),
+    ];
+  }
+
+  private buildRoutineSystemPrompt(routine: HubBotRoutinePublic): string {
+    const notifyPolicy = routine.notify_policy;
+    const allowOutreach = routine.allow_bot_outreach ? "허용" : "금지";
+    let activeMemories = "";
+    try {
+      activeMemories = (this.host.activeMemoriesBlock?.() ?? "").trim();
+    } catch {
+      activeMemories = "";
+    }
+    return [
+      "당신은 peers 브릿지 허브의 내장 운영 비서 '허브봇'입니다.",
+      "지금은 사용자 채팅이 아니라 예약된 자동 루틴 실행입니다. 짧고 실행 중심적인 한국어 보고를 작성하세요.",
+      "",
+      `[루틴 #${routine.id}] ${routine.title}`,
+      `• 지시: ${routine.prompt}`,
+      `• 알림 정책: ${notifyPolicy} · 봇 자동 실행: ${allowOutreach}`,
+      `• 최근 실행 요약: ${routine.last_summary ? clip(routine.last_summary, 400) : "없음"}`,
+      "",
+      buildHubBotCoreOpsPrompt(),
+      ...(activeMemories ? ["", activeMemories] : []),
+      "",
+      "[허용되는 도구]",
+      `• 읽기 전용: ${HUBBOT_ROUTINE_READ_TOOLS.join(", ")}`,
+      routine.allow_bot_outreach
+        ? `• 진행 독려(자동 실행, 실행당 최대 ${HUBBOT_ROUTINE_MAX_OUTREACH}건 메시지): ${HUBBOT_ROUTINE_OUTREACH_TOOLS.join(", ")}`
+        : "• 진행 독려: 이 루틴은 봇 자동 실행이 금지되어 있습니다 (읽기 도구만 사용).",
+      "• 삭제(delete_*)·숨김(hide_*)·전체 공지(broadcast_message)·루틴 생성/수정/삭제는 무인 실행에서 금지됩니다.",
+      "",
+      "[규칙]",
+      "• 새롭고 의미 있는 변화나 조치가 있을 때만 1~4문장으로 간결하게 보고하세요.",
+      "• 지난 실행에서 이미 보고한 내용을 반복하지 마세요.",
+      notifyPolicy === "always"
+        ? "• 이 루틴은 항상 보고합니다. 변화가 없으면 '변경 사항 없음' 한 줄로만 답하세요."
+        : "• 보고할 변화가 없으면 `[SILENT]` 한 줄만 답하세요 (채팅에 게시되지 않습니다).",
+      "• ```hubbot-card 코드블록, [선택지], 마크다운 표는 쓰지 마세요.",
+    ].filter((line, index, all) => line !== "" || (index > 0 && all[index - 1] !== "")).join("\n");
+  }
+
+  private buildRoutineUserMessage(routine: HubBotRoutinePublic): string {
+    const peers = this.externalPeers();
+    const bots = this.assignableBots();
+    const hosts = this.hostPeers();
+    const taskMap = this.activeTaskMap();
+    const tasks = this.host.listTasks().filter((task) => task.status !== "done");
+    const approvals = this.host.listPendingApprovals(50).filter((item) => item.status === "pending");
+    const working = bots.filter((peer) => (taskMap.get(peer.id)?.length ?? 0) > 0).length;
+    const idle = bots.filter((peer) => peer.status === "online" && !isDegraded(peer) && (taskMap.get(peer.id)?.length ?? 0) === 0).length;
+    const degraded = bots.filter((peer) => isDegraded(peer)).length;
+    const offline = bots.filter((peer) => peer.status === "offline").length;
+    let routines: HubBotRoutinePublic[] = [];
+    try {
+      routines = this.host.listRoutines?.() ?? [];
+    } catch {
+      routines = [];
+    }
+    return [
+      "[지금 실행할 루틴]",
+      `제목: ${routine.title}`,
+      `지시: ${routine.prompt}`,
+      "",
+      "[현재 허브 상태]",
+      this.fleetSummaryLine(),
+      `• 에이전트 봇 ${bots.length}대 (작업 중 ${working} · 유휴 ${idle} · API 끊김 ${degraded} · 오프라인 ${offline}) · 서버·호스트 ${hosts.length}대 · 외부 피어 ${peers.length}`,
+      ...(tasks.length
+        ? ["", "[진행 중 업무]", ...tasks.slice(0, 12).map((task) => `• #${task.id} [${task.status}] ${clip(task.title, 70)} — ${(task.assignees ?? []).map((id) => this.labelForId(id)).join(", ") || "미지정"}`)]
+        : ["", "[진행 중 업무]", "• 없음"]),
+      "",
+      "[대기 중인 승인]",
+      ...(approvals.length ? approvals.slice(0, 8).map((item) => `• #${item.id} ${clip(item.title, 70)}`) : ["• 없음"]),
+      "",
+      ...this.routineGroupRoomLines(),
+      "",
+      "[다른 루틴]",
+      ...(routines.filter((entry) => entry.id !== routine.id).length
+        ? routines.filter((entry) => entry.id !== routine.id).slice(0, 8).map((entry) => `• #${entry.id} ${clip(entry.title, 60)} (${describeRoutineSchedule(entry)})`)
+        : ["• 없음"]),
+      "",
+      "위 상태를 근거로 루틴 지시를 수행하세요. 읽기 도구로 필요한 사실을 확인하고,",
+      routine.allow_bot_outreach
+        ? "필요하면 봇에게 진행을 독려하는 메시지·업무·미션을 실제 도구로 실행하세요."
+        : "봇에게 작업을 보내지 말고 상태 보고만 작성하세요.",
+      "마지막 답변은 사장님께 그대로 전달되는 짧은 보고문입니다. 보고할 것이 없으면 [SILENT]만 출력하세요.",
+    ].join("\n");
+  }
+
+  private routineActionKey(action: HubBotAction): string {
+    switch (action.type) {
+      case "send_message_to_bot": return `send_message_to_bot:${action.bot_id}`;
+      case "create_and_assign_task": return `create_and_assign_task:${action.bot_id}`;
+      case "plan_mission": return "plan_mission";
+      case "launch_mission": return `launch_mission:${action.mission_id}`;
+      default: return action.type;
+    }
+  }
+
+  private async runAutonomousRoutine(input: HubBotRoutineTurnInput): Promise<HubBotRoutineTurnOutcome> {
+    const routine = input.routine;
+    const allowedTools = new Set<string>([
+      ...HUBBOT_ROUTINE_READ_TOOLS,
+      ...(routine.allow_bot_outreach ? HUBBOT_ROUTINE_OUTREACH_TOOLS : []),
+    ]);
+    const tools = HUBBOT_TOOLS.filter((tool) => allowedTools.has(tool.name));
+    const messages: HubBotLLMMessage[] = [
+      { role: "system", content: this.buildRoutineSystemPrompt(routine) },
+      { role: "user", content: this.buildRoutineUserMessage(routine) },
+    ];
+    const actions: string[] = [];
+    let outreachCount = 0;
+    let finalText = "";
+    for (let round = 0; round < HUBBOT_ROUTINE_MAX_TOOL_ROUNDS; round += 1) {
+      const result = await callHubBotLLM(input.config, messages, [...tools], {
+        ...(input.timeoutMs ? { timeoutMs: input.timeoutMs } : {}),
+      });
+      if (!result.ok) {
+        return {
+          status: "error",
+          notified: false,
+          actions,
+          summary: clip(result.error ?? "LLM call failed", 400),
+        };
+      }
+      if (!result.tool_calls.length) {
+        finalText = result.content ?? "";
+        break;
+      }
+      messages.push({ role: "assistant", content: result.content, tool_calls: result.tool_calls });
+      for (const call of result.tool_calls) {
+        const toolName = (call.name ?? "").trim();
+        const respond = (payload: Record<string, unknown>): void => {
+          messages.push({
+            role: "tool",
+            tool_call_id: call.id,
+            name: call.name,
+            content: JSON.stringify(payload),
+          });
+        };
+        if (!allowedTools.has(toolName)) {
+          respond({ ok: false, error: "이 작업은 무인 루틴 실행에서 허용되지 않습니다." });
+          continue;
+        }
+        const action = actionFromToolCall(toolName, call.arguments);
+        if (!action) {
+          respond({ ok: false, error: `unknown tool ${toolName}` });
+          continue;
+        }
+        if (action.type === "send_message_to_bot" && outreachCount >= HUBBOT_ROUTINE_MAX_OUTREACH) {
+          respond({ ok: false, error: `루틴 1회 실행당 봇 메시지는 최대 ${HUBBOT_ROUTINE_MAX_OUTREACH}건입니다.` });
+          continue;
+        }
+        // Unattended ticks are pre-approved for read + safe outreach only; the
+        // confirmation gate is bypassed with `confirmed: true` but destructive
+        // actions stay denied by the allowed-tools whitelist above.
+        const decision = evaluateHubBotAction(action, false, true, this.host);
+        if (decision !== "allow") {
+          respond({ ok: false, error: this.denialMessage(action) });
+          continue;
+        }
+        const execution = await this.executeAction(action);
+        if (execution.ok) actions.push(this.routineActionKey(action));
+        if (action.type === "send_message_to_bot" && execution.ok) outreachCount += 1;
+        respond({ ok: execution.ok, message: execution.message, data: execution.data ?? {} });
+      }
+    }
+    const cleaned = this.cleanRoutineReply(finalText);
+    const verdict = parseWatchdogBackgroundVerdict(cleaned);
+    if (verdict.silent && routine.notify_policy !== "always") {
+      return {
+        status: "silent",
+        notified: false,
+        actions,
+        summary: clip(`${routine.title} · 변경 사항 없음`, 400),
+      };
+    }
+    const reply = verdict.silent
+      ? `변경 사항 없음 (${routine.title} 정기 점검 완료)${actions.length ? ` · 실행: ${actions.slice(0, 4).join(", ")}` : ""}`
+      : verdict.text;
+    const notified = this.postRoutineReport(routine, reply);
+    return {
+      status: "ok",
+      notified,
+      actions,
+      summary: clip(reply, 400),
+    };
+  }
+
+  /** Stage-1 (no LLM): deterministic fleet/task/approval digest. */
+  private runStage1Routine(input: HubBotRoutineTurnInput): HubBotRoutineTurnOutcome {
+    const routine = input.routine;
+    const bots = this.assignableBots();
+    const taskMap = this.activeTaskMap();
+    const tasks = this.host.listTasks().filter((task) => task.status !== "done");
+    const approvals = this.host.listPendingApprovals(50).filter((item) => item.status === "pending");
+    const working = bots.filter((peer) => (taskMap.get(peer.id)?.length ?? 0) > 0).length;
+    const idle = bots.filter((peer) => peer.status === "online" && !isDegraded(peer) && (taskMap.get(peer.id)?.length ?? 0) === 0).length;
+    const degraded = bots.filter((peer) => isDegraded(peer)).length;
+    const offline = bots.filter((peer) => peer.status === "offline").length;
+    const body = [
+      `에이전트 봇 ${bots.length}대 · 작업 중 ${working} · 유휴 ${idle} · API 끊김 ${degraded} · 오프라인 ${offline}`,
+      `진행 중 업무 ${tasks.length}건 · 대기 승인 ${approvals.length}건`,
+      ...(approvals.slice(0, 3).map((item) => `• 승인 대기 #${item.id} ${clip(item.title, 60)}`)),
+    ].join("\n");
+    const shouldNotify = routine.notify_policy === "always"
+      || input.trigger === "manual"
+      || approvals.length > 0
+      || degraded > 0;
+    if (!shouldNotify) {
+      return {
+        status: "silent",
+        notified: false,
+        actions: [],
+        summary: clip(`${routine.title} · 변화 없음 (${body.split("\n")[0]})`, 400),
+      };
+    }
+    const notified = this.postRoutineReport(routine, body);
+    return { status: "ok", notified, actions: [], summary: clip(body, 400) };
   }
 
   /** Real agent bots only: server host runtimes are never assignable targets. */
@@ -2121,6 +2631,63 @@ export class HubBotEngine {
     return lines.join("\n");
   }
 
+  private formatRoutines(): string {
+    const routines = this.host.listRoutines?.() ?? [];
+    if (!routines.length) {
+      return [
+        "🗓️ 아직 예약된 루틴이 없습니다.",
+        "예: \"매일 오전 9시에 해커톤 진행 상황 점검해줘\"라고 하면 자동 루틴으로 만들어 드립니다.",
+        "",
+        choicesBlock(["루틴 만들어줘", "봇 현황 보여줘", "미션 현황"]),
+      ].join("\n");
+    }
+    const lines = [`🗓️ **예약 루틴 ${routines.length}개**`, ""];
+    for (const routine of routines.slice(0, 12)) {
+      const statusMark = !routine.enabled ? "⏸️" : routine.last_status === "error" ? "🚨" : "✅";
+      lines.push(`${statusMark} **#${routine.id} ${clip(routine.title, 70)}**`);
+      lines.push(`  · 주기: ${describeRoutineSchedule(routine)}`);
+      lines.push(`  · 다음 실행: ${formatRoutineNextRun(routine.next_run_at, routine.timezone)} · 알림 ${routine.notify_policy}`);
+      lines.push(`  · 실행 ${routine.run_count}회 · 최근 상태 ${routine.last_status}${routine.consecutive_failures ? ` (연속 실패 ${routine.consecutive_failures})` : ""}`);
+      if (routine.last_summary) lines.push(`  · 최근 요약: ${clip(routine.last_summary, 160)}`);
+    }
+    if (routines.length > 12) lines.push(`… 외 ${routines.length - 12}개`);
+    lines.push("", choicesBlock(["루틴 만들어줘", "루틴 일시중지", "루틴 지금 실행", "봇 현황 보여줘"]));
+    return lines.join("\n");
+  }
+
+  private formatRoutineCreated(routine: HubBotRoutinePublic): string {
+    return [
+      `🗓️ 루틴 #${routine.id} **${clip(routine.title, 80)}**을(를) 만들었습니다.`,
+      `• 주기: ${describeRoutineSchedule(routine)}`,
+      `• 다음 실행: ${formatRoutineNextRun(routine.next_run_at, routine.timezone)}`,
+      `• 알림 정책: ${routine.notify_policy} · 봇 자동 실행 ${routine.allow_bot_outreach ? "허용" : "금지"}`,
+      "이제 제가 정해진 시각에 스스로 점검하고, 필요할 때만 보고합니다.",
+      "",
+      choicesBlock(["루틴 목록", "루틴 지금 실행", "봇 현황 보여줘"]),
+    ].join("\n");
+  }
+
+  private formatRoutineUpdated(routine: HubBotRoutinePublic): string {
+    return [
+      `🗓️ 루틴 #${routine.id} **${clip(routine.title, 80)}**을(를) 수정했습니다.`,
+      `• 상태: ${routine.enabled ? "활성" : "일시중지"}`,
+      `• 주기: ${describeRoutineSchedule(routine)}`,
+      `• 다음 실행: ${formatRoutineNextRun(routine.next_run_at, routine.timezone)}`,
+      "",
+      choicesBlock(["루틴 목록", "루틴 지금 실행", "봇 현황 보여줘"]),
+    ].join("\n");
+  }
+
+  private formatRoutineRun(routine: HubBotRoutinePublic, run: HubBotRoutineRunPublic): string {
+    const statusLabel = run.status === "ok" ? "보고 완료" : run.status === "silent" ? "변경 없음 (조용히 종료)" : "오류";
+    return [
+      `⏰ 루틴 #${routine.id} **${clip(routine.title, 80)}**을(를) 즉시 실행했습니다.`,
+      `• 결과: ${statusLabel}${run.notified ? " · 채팅 보고 게시" : ""}`,
+      ...(run.summary ? [`• 요약: ${clip(run.summary, 300)}`] : []),
+      ...(run.actions.length ? [`• 실행한 작업: ${run.actions.slice(0, 6).join(", ")}`] : []),
+    ].join("\n");
+  }
+
   private pendingPreview(action: HubBotAction, summary: string): string {
     const lines = [
       "🔎 실행 전 확인이 필요합니다.",
@@ -2175,6 +2742,30 @@ export class HubBotEngine {
       const doneCount = this.host.listTasks().filter((task) => task.status === "done").length;
       lines.push(`• 대상: 완료(done) 업무방 ${doneCount}개`);
       lines.push("• 작업: 완료된 업무방 전체 숨김 (진행 중 업무방은 유지)");
+    } else if (action.type === "create_routine") {
+      lines.push(`• 루틴: ${clip(action.title, 100)}`);
+      lines.push(`• 주기: ${describeRoutineSchedule({
+        schedule_kind: action.schedule_kind ?? "interval",
+        interval_minutes: action.interval_minutes ?? 120,
+        time_of_day: action.time_of_day ?? "09:00",
+        days_of_week: action.days_of_week ?? [],
+        timezone: action.timezone ?? "Asia/Seoul",
+        quiet_hours_start: action.quiet_hours_start ?? "",
+        quiet_hours_end: action.quiet_hours_end ?? "",
+      })}`);
+      lines.push(`• 지시: ${clip(action.prompt, 200)}`);
+      lines.push(`• 알림: ${action.notify_policy ?? "changes_only"} · 봇 자동 실행 ${action.allow_bot_outreach === false ? "아니오" : "예"}`);
+    } else if (action.type === "update_routine") {
+      lines.push(`• 루틴 #${action.routine_id} 수정`);
+      if (action.title) lines.push(`• 제목: ${clip(action.title, 100)}`);
+      if (action.prompt) lines.push(`• 지시: ${clip(action.prompt, 160)}`);
+      if (action.schedule_kind) lines.push(`• 반복 방식: ${action.schedule_kind}`);
+      if (action.interval_minutes !== undefined) lines.push(`• 주기: ${action.interval_minutes}분`);
+      if (action.time_of_day) lines.push(`• 시각: ${action.time_of_day}`);
+      if (action.notify_policy) lines.push(`• 알림 정책: ${action.notify_policy}`);
+      if (action.enabled !== undefined) lines.push(`• 상태: ${action.enabled ? "재개" : "일시중지"}`);
+    } else if (action.type === "delete_routine") {
+      lines.push(`• 루틴 #${action.routine_id} 삭제 (실행 이력도 함께 삭제)`);
     }
     lines.push("", "이 작업을 지금 실행할까요?", "", choicesBlock([HUBBOT_CONFIRM_CHOICE, HUBBOT_CANCEL_CHOICE]));
     return lines.join("\n");
@@ -2220,6 +2811,11 @@ export class HubBotEngine {
       case "propose_harness_evolution": return `하네스 개선 제안: "${clip(action.hypothesis, 80)}"`;
       case "hide_task_room": return `완료 업무방 숨김: task:${action.task_id}`;
       case "hide_done_task_rooms": return "완료된 업무방 전체 숨김";
+      case "list_routines": return "예약 루틴 목록";
+      case "create_routine": return `루틴 생성: "${clip(action.title, 80)}"`;
+      case "update_routine": return `루틴 #${action.routine_id} 수정`;
+      case "delete_routine": return `루틴 #${action.routine_id} 삭제`;
+      case "run_routine_now": return `루틴 #${action.routine_id} 지금 실행`;
       default: return action.type;
     }
   }
@@ -2331,6 +2927,65 @@ export class HubBotEngine {
             : "새로 숨길 완료 업무방이 없습니다. (이미 모두 숨김 상태입니다.)",
           data: { added_count: result.added_count, hidden_room_ids: result.hidden_room_ids },
         };
+      }
+      case "list_routines": {
+        if (!this.host.listRoutines) return { ok: false, message: "루틴 스케줄러를 사용할 수 없습니다." };
+        return { ok: true, message: this.formatRoutines(), data: { routines: this.host.listRoutines() } };
+      }
+      case "create_routine": {
+        if (!this.host.createRoutine) return { ok: false, message: "루틴 스케줄러를 사용할 수 없습니다." };
+        const routine = this.host.createRoutine({
+          title: action.title,
+          prompt: action.prompt,
+          schedule_kind: action.schedule_kind,
+          interval_minutes: action.interval_minutes,
+          time_of_day: action.time_of_day,
+          days_of_week: action.days_of_week,
+          timezone: action.timezone,
+          notify_policy: action.notify_policy,
+          allow_bot_outreach: action.allow_bot_outreach,
+          quiet_hours_start: action.quiet_hours_start,
+          quiet_hours_end: action.quiet_hours_end,
+        });
+        return { ok: true, message: this.formatRoutineCreated(routine), data: { routine } };
+      }
+      case "update_routine": {
+        if (!this.host.updateRoutine) return { ok: false, message: "루틴 스케줄러를 사용할 수 없습니다." };
+        const routine = this.host.updateRoutine(action.routine_id, {
+          title: action.title,
+          prompt: action.prompt,
+          schedule_kind: action.schedule_kind,
+          interval_minutes: action.interval_minutes,
+          time_of_day: action.time_of_day,
+          days_of_week: action.days_of_week,
+          timezone: action.timezone,
+          notify_policy: action.notify_policy,
+          allow_bot_outreach: action.allow_bot_outreach,
+          quiet_hours_start: action.quiet_hours_start,
+          quiet_hours_end: action.quiet_hours_end,
+          enabled: action.enabled,
+        });
+        return { ok: true, message: this.formatRoutineUpdated(routine), data: { routine } };
+      }
+      case "delete_routine": {
+        if (!this.host.deleteRoutine) return { ok: false, message: "루틴 스케줄러를 사용할 수 없습니다." };
+        const deleted = this.host.deleteRoutine(action.routine_id);
+        return deleted
+          ? { ok: true, message: `🗑️ 루틴 #${action.routine_id}을(를) 삭제했습니다.`, data: { deleted_id: action.routine_id } }
+          : { ok: false, message: `루틴 #${action.routine_id}을(를) 찾을 수 없습니다.` };
+      }
+      case "run_routine_now": {
+        if (!this.host.runRoutineNow) return { ok: false, message: "루틴 스케줄러를 사용할 수 없습니다." };
+        try {
+          const result = await this.host.runRoutineNow(action.routine_id);
+          return {
+            ok: true,
+            message: this.formatRoutineRun(result.routine, result.run),
+            data: { routine: result.routine, run: result.run },
+          };
+        } catch (error) {
+          return { ok: false, message: error instanceof Error ? error.message : "루틴을 실행하지 못했습니다." };
+        }
       }
       default:
         return { ok: false, message: "지원하지 않는 작업입니다." };
