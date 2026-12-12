@@ -1901,5 +1901,60 @@ class BroadcastAndCardTests(HubBotOpsTestCase):
         self.assertEqual(self._room_texts(f"direct:{bot}"), [])
 
 
+class LLMTimeoutDefaultsTests(unittest.TestCase):
+    """Static contracts for the HubBot LLM timeout budget and fallback notice.
+
+    Raising the default to 120s must not touch the 20s connectivity probe, and a
+    timeout must never be reported as a broken AI connection. These are source
+    contracts because the behaviour lives in TypeScript.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.auth_source = (REPO_ROOT / "hubbot_auth.ts").read_text(encoding="utf-8")
+        cls.engine_source = (REPO_ROOT / "hubbot_engine.ts").read_text(encoding="utf-8")
+
+    def test_default_llm_timeout_constant_is_120_seconds(self) -> None:
+        self.assertIn("export const HUBBOT_LLM_TIMEOUT_DEFAULT_MS = 120_000;", self.auth_source)
+        self.assertIn(
+            "const timeoutMs = opts.timeoutMs ?? HUBBOT_LLM_TIMEOUT_DEFAULT_MS;",
+            self.auth_source,
+        )
+        self.assertNotIn("opts.timeoutMs ?? 45_000", self.auth_source)
+
+    def test_connection_probe_keeps_its_own_20_second_budget(self) -> None:
+        self.assertIn("{ timeoutMs: 20_000, ...opts }", self.auth_source)
+        probe_index = self.auth_source.index("export async function testHubBotConnection")
+        probe_body = self.auth_source[probe_index:]
+        self.assertIn("timeoutMs: 20_000", probe_body)
+        self.assertNotIn("HUBBOT_LLM_TIMEOUT_DEFAULT_MS", probe_body.split("return {", 1)[0])
+
+    def test_fetch_abort_becomes_an_explicit_timeout_error(self) -> None:
+        self.assertIn("name === \"AbortError\"", self.auth_source)
+        self.assertIn("/aborted/i.test(message)", self.auth_source)
+        self.assertIn("(timeout)`", self.auth_source)
+
+    def test_timeout_fallback_notice_says_connection_is_healthy(self) -> None:
+        self.assertIn("const timedOut = /timed out|timeout|aborted/i.test(redacted);", self.engine_source)
+        timeout_lines = [
+            line for line in self.engine_source.splitlines()
+            if "제한 시간을 초과해" in line
+        ]
+        self.assertEqual(len(timeout_lines), 1, timeout_lines)
+        timeout_notice = timeout_lines[0]
+        self.assertIn("AI 연결은 정상입니다", timeout_notice)
+        self.assertIn("긴 생성 요청은 나눠 보내거나 다시 시도해 주세요", timeout_notice)
+        self.assertNotIn("연결에 실패해", timeout_notice)
+
+    def test_non_timeout_fallback_notice_keeps_connection_failure_wording(self) -> None:
+        self.assertIn(
+            "⚠️ AI 두뇌 연결에 실패해 1단계 기본 모드로 응답합니다.",
+            self.engine_source,
+        )
+        # The failure wording must be behind the non-timeout branch, not the timeout one.
+        failure_index = self.engine_source.index("AI 두뇌 연결에 실패해")
+        self.assertGreater(failure_index, self.engine_source.index("const timedOut ="))
+
+
 if __name__ == "__main__":
     unittest.main()

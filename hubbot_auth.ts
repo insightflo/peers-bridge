@@ -1477,6 +1477,10 @@ export interface HubBotLLMOptions {
   fetchImpl?: typeof fetch;
 }
 
+// Long generations (e.g. SVG/story requests) routinely exceed 45s while the
+// provider connection itself is healthy, so the default budget is 120s.
+export const HUBBOT_LLM_TIMEOUT_DEFAULT_MS = 120_000;
+
 function configSecrets(config: HubBotConfig): string[] {
   return [config.api_key, config.oauth_token, config.oauth_refresh_token].filter(Boolean);
 }
@@ -1491,6 +1495,13 @@ async function fetchWithTimeout(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetchImpl(url, { ...init, signal: controller.signal });
+  } catch (error) {
+    const name = error instanceof Error ? error.name : "";
+    const message = error instanceof Error ? error.message : String(error);
+    if (controller.signal.aborted || name === "AbortError" || /aborted/i.test(message)) {
+      throw new Error(`LLM request timed out after ${Math.round(timeoutMs / 1000)}s (timeout)`);
+    }
+    throw error;
   } finally {
     clearTimeout(timer);
   }
@@ -1585,7 +1596,7 @@ export async function callHubBotLLM(
   opts: HubBotLLMOptions = {},
 ): Promise<HubBotLLMResult> {
   const started = Date.now();
-  const timeoutMs = opts.timeoutMs ?? 45_000;
+  const timeoutMs = opts.timeoutMs ?? HUBBOT_LLM_TIMEOUT_DEFAULT_MS;
   const fetchImpl = opts.fetchImpl ?? fetch;
   const spec = getHubBotProvider(config.provider);
   const secrets = configSecrets(config);

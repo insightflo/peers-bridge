@@ -2767,7 +2767,12 @@ export class HubBotEngine {
           turnInput.config.decision_api_key,
         ]);
         const fallback = await this.runStage1(turnInput.sender_id, turnInput.text, turnInput.config);
-        const notice = `⚠️ AI 두뇌 연결에 실패해 1단계 기본 모드로 응답합니다. (${clip(redacted, 140)})`;
+        // A slow generation is not a broken connection: timeouts fall back with a
+        // notice that says so, while real auth/network/API failures keep the warning.
+        const timedOut = /timed out|timeout|aborted/i.test(redacted);
+        const notice = timedOut
+          ? `⏱️ AI 응답이 제한 시간을 초과해 1단계 기본 모드로 응답합니다. (AI 연결은 정상입니다 — 긴 생성 요청은 나눠 보내거나 다시 시도해 주세요 · ${clip(redacted, 100)})`
+          : `⚠️ AI 두뇌 연결에 실패해 1단계 기본 모드로 응답합니다. (${clip(redacted, 140)})`;
         return { text: `${notice}\n\n${fallback.text}`, fallback: true };
       }
     }
