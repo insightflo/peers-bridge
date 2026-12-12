@@ -59,9 +59,10 @@ import {
   getDecisionProvider,
   normalizeDecisionProviderId,
   probeHubBotDecision,
-  probeLocalOllama,
+  probeLocalDecisionRuntime,
   publicHubBotDecisionProviders,
   recommendedLocalDecisionModels,
+  resolveLocalDecisionProvider,
   startLocalDecisionModelInstall,
   type HubBotDecisionEventInput,
   type HubBotDecisionOverride,
@@ -3187,7 +3188,7 @@ function hubBotDecisionRequestBody(body: Record<string, unknown>): HubBotDecisio
   return override;
 }
 
-async function handleHubBotDecisionRoute(req: Request, sub: string, method: string): Promise<Response> {
+async function handleHubBotDecisionRoute(req: Request, url: URL, sub: string, method: string): Promise<Response> {
   const noStore = { "Cache-Control": "no-store" };
   if (method === "POST" && sub === "/decision/test") {
     // Text-first body read: Cloudflare empty-chunked POSTs must never 500.
@@ -3222,14 +3223,25 @@ async function handleHubBotDecisionRoute(req: Request, sub: string, method: stri
     );
   }
   if (method === "GET" && sub === "/decision/local-status") {
-    const status = await probeLocalOllama();
+    // Optional local runtime selector; defaults to plain Ollama for legacy clients.
+    const rawProvider = (url.searchParams.get("provider") ?? "").trim();
+    const provider = rawProvider ? resolveLocalDecisionProvider(rawProvider) : "local-ollama";
+    if (!provider) {
+      throw new RequestValidationError("unsupported local decision provider");
+    }
+    const status = await probeLocalDecisionRuntime(provider);
     return Response.json(
       {
         ok: true,
-        ollama_installed: status.ollama_installed,
-        ollama_running: status.ollama_running,
+        provider,
+        runtime: status.runtime,
+        runtime_installed: status.runtime_installed,
+        runtime_running: status.runtime_running,
+        // Backward-compatible keys (older dashboards read `ollama_*`).
+        ollama_installed: status.runtime_installed,
+        ollama_running: status.runtime_running,
         installed_models: status.installed_models,
-        recommended_models: recommendedLocalDecisionModels(status.installed_models),
+        recommended_models: recommendedLocalDecisionModels(status.installed_models, provider),
         active_install: activeLocalDecisionInstall(),
       },
       { headers: noStore },
@@ -3238,7 +3250,11 @@ async function handleHubBotDecisionRoute(req: Request, sub: string, method: stri
   if (method === "POST" && sub === "/decision/local-install") {
     const body = await readOptionalJsonObject(req);
     // Fail-closed: `confirmed !== true` and non-allowlisted models never spawn.
-    const outcome = await startLocalDecisionModelInstall({ model: body.model, confirmed: body.confirmed });
+    const outcome = await startLocalDecisionModelInstall({
+      provider: body.provider,
+      model: body.model,
+      confirmed: body.confirmed,
+    });
     return Response.json(outcome.body, { status: outcome.status });
   }
   return Response.json({ ok: false, error: "not_found" }, { status: 404 });
@@ -3306,7 +3322,7 @@ async function handleHubBotRouteInner(req: Request, url: URL, path: string, meth
     return Response.json(await hubBotConfigResponse());
   }
   if (sub === "/decision/test" || sub === "/decision/stats" || sub === "/decision/local-status" || sub === "/decision/local-install") {
-    return await handleHubBotDecisionRoute(req, sub, method);
+    return await handleHubBotDecisionRoute(req, url, sub, method);
   }
   if (method === "POST" && sub === "/test") {
     const body = await readOptionalJsonObject(req);

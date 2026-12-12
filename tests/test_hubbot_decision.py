@@ -44,9 +44,14 @@ EXPECTED_DECISION_PROVIDER_IDS = {
     "anthropic-haiku",
     "zai-flash",
     "ocx-proxy",
+    "local-ollaya",
     "local-ollama",
     "custom-openai",
 }
+
+# Frozen System-1 allowlists (never generative LLM tags).
+OLLAYA_ALLOWLIST = ["laya:multilingual", "decima:agent", "largha", "decima:small", "winnow:e4b", "clef"]
+OLLAMA_ALLOWLIST = ["tev1:0.8b", "tev1:4b", "pplx-decider:flash", "d1-omni", "nimble", "clef-flash"]
 
 INTENT_LABELS = {
     "find_status",
@@ -63,16 +68,40 @@ DECISION_SECRET = "sk-decision-router-secret-12345678"
 
 OLLAMA_PROBE_MOCK = json.dumps(
     {
+        # Legacy `ollama_*` keys stay supported for backward compatibility.
         "ollama_installed": True,
         "ollama_running": True,
-        "installed_models": ["qwen3:1.7b", "llama3.2:3b"],
+        "installed_models": ["tev1:0.8b", "d1-omni", "laya:multilingual"],
     }
+)
+
+OLLAYA_PROBE_MOCK = json.dumps(
+    {
+        "runtime_installed": True,
+        "runtime_running": True,
+        "installed_models": ["laya:multilingual", "largha:latest"],
+    }
+)
+
+# Container deployment (e.g. A1): the daemon answers over HTTP so it counts as
+# installed even though the host PATH has no binary.
+OLLAYA_CONTAINER_PROBE_MOCK = json.dumps(
+    {
+        "runtime_running": True,
+        "installed_models": ["largha:latest"],
+    }
+)
+
+NOT_INSTALLED_PROBE_MOCK = json.dumps(
+    {"runtime_installed": False, "runtime_running": False, "installed_models": []}
 )
 
 # Force the decision env deterministically even if the developer shell exports mocks.
 BASE_DECISION_ENV = {
+    "HUBBOT_OLLAYA_PROBE_MOCK": "",
     "HUBBOT_OLLAMA_PROBE_MOCK": "",
     "HUBBOT_OLLAMA_INSTALL_MOCK": "",
+    "HUBBOT_LOCAL_INSTALL_MOCK": "",
 }
 
 
@@ -224,11 +253,25 @@ class DecisionCatalogTests(HubBotDecisionTestCase):
                 self.assertTrue(by_id["jev-openrouter"]["zero_output_tokens"])
                 self.assertTrue(by_id["google-decision"]["zero_output_tokens"])
                 self.assertFalse(by_id["openai-nano"]["zero_output_tokens"])
-                self.assertEqual(
-                    by_id["local-ollama"]["installable_models"],
-                    ["qwen3:1.7b", "qwen3:4b", "gemma3:4b", "llama3.2:3b"],
-                )
-                self.assertTrue(by_id["local-ollama"]["allow_private_http"])
+                self.assertEqual(len(providers), 11)
+                # Both local providers are TRUE System-1 (/v1/systemone) runtimes.
+                for provider_id in ("local-ollaya", "local-ollama"):
+                    with self.subTest(provider=provider_id):
+                        entry = by_id[provider_id]
+                        self.assertEqual(entry["category"], "local_decision")
+                        self.assertEqual(entry["api_style"], "decisions_openrouter")
+                        self.assertTrue(entry["zero_output_tokens"])
+                        self.assertTrue(entry["allow_private_http"])
+                        self.assertFalse(entry["requires_api_key"])
+                self.assertEqual(by_id["local-ollaya"]["default_base_url"], "http://127.0.0.1:11435/v1/systemone")
+                self.assertEqual(by_id["local-ollaya"]["default_model"], "laya:multilingual")
+                self.assertEqual(by_id["local-ollaya"]["installable_models"], OLLAYA_ALLOWLIST)
+                self.assertEqual(by_id["local-ollama"]["default_base_url"], "http://127.0.0.1:11434/v1/systemone")
+                self.assertEqual(by_id["local-ollama"]["default_model"], "tev1:0.8b")
+                self.assertEqual(by_id["local-ollama"]["installable_models"], OLLAMA_ALLOWLIST)
+                local_models = json.dumps([OLLAYA_ALLOWLIST, OLLAMA_ALLOWLIST]).lower()
+                for forbidden in ("qwen3", "gemma3", "llama3.2"):
+                    self.assertNotIn(forbidden, local_models)
                 self.assertTrue(by_id["ocx-proxy"]["allow_private_http"])
 
                 stats = payload["decision_stats"]
@@ -331,6 +374,10 @@ class DecisionConfigTests(HubBotDecisionTestCase):
             with self.subTest(alias=alias):
                 self.assertEqual(self.put_decision(decision_provider=alias)["decision_provider"], "jev-typesafe")
         self.assertEqual(self.put_decision(decision_provider="local")["decision_provider"], "local-ollama")
+        self.assertEqual(self.put_decision(decision_provider="ollama")["decision_provider"], "local-ollama")
+        for alias in ("ollaya", "laya", "local-laya", "decima", "largha", "local-decision"):
+            with self.subTest(alias=alias):
+                self.assertEqual(self.put_decision(decision_provider=alias)["decision_provider"], "local-ollaya")
         self.assertEqual(self.put_decision(decision_provider="ocx")["decision_provider"], "ocx-proxy")
         for bad in ("totally-made-up", "gpt-5-router; rm -rf /"):
             with self.subTest(provider=bad):
@@ -359,9 +406,12 @@ class DecisionConfigTests(HubBotDecisionTestCase):
 
         # Loopback + private LAN are allowed for local providers.
         for provider, url in (
+            ("local-ollama", "http://127.0.0.1:11434/v1/systemone"),
             ("local-ollama", "http://127.0.0.1:11434/v1"),
             ("local-ollama", "http://localhost:11434/v1"),
             ("local-ollama", "http://192.168.0.10:11434/v1"),
+            ("local-ollaya", "http://127.0.0.1:11435/v1/systemone"),
+            ("local-ollaya", "http://192.168.0.10:11435/v1/systemone"),
             ("ocx-proxy", "http://127.0.0.1:8080/v1"),
         ):
             with self.subTest(provider=provider, url=url):
@@ -695,7 +745,7 @@ class ActiveModeDecisionTests(HubBotDecisionTestCase):
         self.assertNotIn("true", noul_criteria)
         self.assertNotIn("false", noul_criteria)
 
-    def test_anthropic_and_local_ollama_openai_json_adapters(self) -> None:
+    def test_anthropic_adapter_uses_messages_api(self) -> None:
         anthropic = self.start_mock(
             responses=[{"content": [{"type": "text", "text": json.dumps({"intent": "bot_status", "local_prob": 0.8})}]}]
         )
@@ -715,21 +765,49 @@ class ActiveModeDecisionTests(HubBotDecisionTestCase):
         self.assertEqual(first["headers"].get("x-api-key"), "sk-ant-haiku-key-123456")
         self.assertEqual(first["headers"].get("anthropic-version"), "2023-06-01")
 
-        ollama = self.start_mock(responses=[_openai_decision(intent="triage_clean", local_prob=0.9)] * 3)
-        self.put_decision(
-            decision_mode="on",
-            decision_provider="local-ollama",
-            decision_base_url=ollama.base_url,
-            decision_model="qwen3:1.7b",
+    def test_local_systemone_adapters_are_keyless_with_zero_output_tokens(self) -> None:
+        # Ollaya's exact live `/v1/systemone` response shape.
+        ollaya_response = {
+            "model": "laya:multilingual",
+            "answers": {
+                "intent": {"type": "choice", "choice": "bot_status", "confidence": 0.9976},
+                "can_answer_locally": {"type": "noul", "noul": 0.8774},
+            },
+            "usage": {"input_tokens": 120, "output_tokens": 0},
+        }
+        runtimes = (
+            ("local-ollaya", ollaya_response, "laya:multilingual", "bot_status", 0.8774),
+            ("local-ollama", _jev_answers(noul=0.93), "tev1:0.8b", "find_status", 0.93),
         )
-        status, payload = self.request("POST", "/hubbot/decision/test", {})
-        self.assertEqual(status, 200, payload)
-        self.assertTrue(payload["ok"], payload)
-        self.assertEqual(payload["api_style"], "openai_json")
-        self.assertEqual(payload["intent"], "triage_clean")
-        self.assertEqual(payload["verdict"], "fast_path")
-        self.assertTrue(ollama.requests[0]["path"].endswith("/chat/completions"))
-        self.assertNotIn("authorization", ollama.requests[0]["headers"])
+        for provider, response, model, intent, local_prob in runtimes:
+            with self.subTest(provider=provider):
+                runtime = self.start_mock(responses=[response] * 4)
+                self.put_decision(
+                    decision_mode="on",
+                    decision_provider=provider,
+                    decision_base_url=f"{runtime.base_url}/v1/systemone",
+                )
+                status, payload = self.request("POST", "/api/hubbot/decision/test", {})
+                self.assertEqual(status, 200, payload)
+                self.assertTrue(payload["ok"], payload)
+                self.assertEqual(payload["api_style"], "decisions_openrouter")
+                self.assertEqual(payload["provider"], provider)
+                self.assertEqual(payload["model"], model)
+                self.assertEqual(payload["intent"], intent)
+                self.assertAlmostEqual(payload["local_prob"], local_prob, places=3)
+                self.assertEqual(payload["verdict"], "fast_path")
+
+                request = runtime.requests[0]
+                self.assertEqual(request["path"], "/v1/systemone")
+                # Keyless local runtimes never receive `Authorization: Bearer `.
+                self.assertNotIn("authorization", request["headers"])
+                body = request["body"]
+                self.assertEqual(body["model"], model)
+                self.assertIn(PROBE_TEXT, body["state"])
+                self.assertEqual(body["questions"]["intent"]["type"], "choice")
+                self.assertEqual(body["questions"]["can_answer_locally"]["type"], "noul")
+                criteria = body["questions"]["intent"]["criteria"]
+                self.assertEqual(set(criteria), INTENT_LABELS)
 
     def test_low_prob_and_unsure_abstain_silently(self) -> None:
         decider = self.start_mock(
@@ -841,6 +919,7 @@ class ActiveModeDecisionTests(HubBotDecisionTestCase):
 
 class LocalInstallGateTests(HubBotDecisionTestCase):
     env_overrides = {
+        "HUBBOT_OLLAYA_PROBE_MOCK": OLLAYA_PROBE_MOCK,
         "HUBBOT_OLLAMA_PROBE_MOCK": OLLAMA_PROBE_MOCK,
         "HUBBOT_OLLAMA_INSTALL_MOCK": "ok",
     }
@@ -851,81 +930,203 @@ class LocalInstallGateTests(HubBotDecisionTestCase):
                 status, payload = self.request("GET", path)
                 self.assertEqual(status, 200, payload)
                 self.assertTrue(payload["ok"])
+                # Default provider stays `local-ollama` for backward compatibility.
+                self.assertEqual(payload["provider"], "local-ollama")
+                self.assertEqual(payload["runtime"], "ollama")
+                self.assertTrue(payload["runtime_installed"])
+                self.assertTrue(payload["runtime_running"])
                 self.assertTrue(payload["ollama_installed"])
                 self.assertTrue(payload["ollama_running"])
-                self.assertIn("qwen3:1.7b", payload["installed_models"])
-                self.assertEqual(len(payload["recommended_models"]), 4)
+                self.assertIn("tev1:0.8b", payload["installed_models"])
+                self.assertEqual([item["id"] for item in payload["recommended_models"]], OLLAMA_ALLOWLIST)
                 installed = {item["id"]: item["installed"] for item in payload["recommended_models"]}
-                self.assertTrue(installed["qwen3:1.7b"])
-                self.assertFalse(installed["gemma3:4b"])
+                self.assertTrue(installed["tev1:0.8b"])
+                self.assertTrue(installed["d1-omni"])
+                self.assertFalse(installed["nimble"])
                 for item in payload["recommended_models"]:
                     self.assertIn("label", item)
                     self.assertIn("size_hint", item)
 
+    def test_local_status_provider_query_selects_the_ollaya_runtime(self) -> None:
+        cases = (
+            ("/api/hubbot/decision/local-status?provider=local-ollaya", "local-ollaya"),
+            ("/hubbot/decision/local-status?provider=ollaya", "local-ollaya"),
+            ("/api/hubbot/decision/local-status?provider=Local-Ollaya", "local-ollaya"),
+        )
+        for path, expected in cases:
+            with self.subTest(path=path):
+                status, payload = self.request("GET", path)
+                self.assertEqual(status, 200, payload)
+                self.assertEqual(payload["provider"], expected)
+                self.assertEqual(payload["runtime"], "ollaya")
+                self.assertTrue(payload["runtime_installed"])
+                self.assertTrue(payload["runtime_running"])
+                # Legacy keys mirror the runtime-aware keys for every provider.
+                self.assertEqual(payload["ollama_installed"], payload["runtime_installed"])
+                self.assertEqual(payload["ollama_running"], payload["runtime_running"])
+                self.assertEqual([item["id"] for item in payload["recommended_models"]], OLLAYA_ALLOWLIST)
+                installed = {item["id"]: item["installed"] for item in payload["recommended_models"]}
+                # `largha:latest` in the runtime matches the allowlisted `largha`.
+                self.assertTrue(installed["largha"])
+                self.assertTrue(installed["laya:multilingual"])
+                self.assertFalse(installed["clef"])
+
+    def test_local_status_rejects_unknown_non_local_providers(self) -> None:
+        for provider in ("jev-openrouter", "openai-nano", "totally-made-up", "custom-openai"):
+            with self.subTest(provider=provider):
+                status, payload = self.request(
+                    "GET", f"/api/hubbot/decision/local-status?provider={provider}"
+                )
+                self.assertEqual(status, 400, payload)
+
     def test_install_requires_explicit_boolean_confirmation(self) -> None:
-        for body in ({}, {"model": "qwen3:1.7b"}, {"model": "qwen3:1.7b", "confirmed": False},
-                     {"model": "qwen3:1.7b", "confirmed": "true"}, {"model": "qwen3:1.7b", "confirmed": 1}):
-            with self.subTest(body=body):
-                for path in ("/api/hubbot/decision/local-install", "/hubbot/decision/local-install"):
-                    status, payload = self.request("POST", path, body)
-                    self.assertEqual(status, 400, payload)
-                    self.assertFalse(payload["ok"])
-                    self.assertEqual(payload["error"], "confirmation_required")
-                    self.assertIn("confirmed: true", payload["message"])
+        for provider, model in (("local-ollaya", "laya:multilingual"), ("local-ollama", "tev1:0.8b")):
+            for body in (
+                {},
+                {"model": model},
+                {"provider": provider, "model": model, "confirmed": False},
+                {"provider": provider, "model": model, "confirmed": "true"},
+                {"provider": provider, "model": model, "confirmed": 1},
+                {"provider": provider, "model": model, "confirmed": None},
+            ):
+                with self.subTest(provider=provider, body=body):
+                    for path in ("/api/hubbot/decision/local-install", "/hubbot/decision/local-install"):
+                        status, payload = self.request("POST", path, body)
+                        self.assertEqual(status, 400, payload)
+                        self.assertFalse(payload["ok"])
+                        self.assertEqual(payload["error"], "confirmation_required")
+                        self.assertIn("confirmed: true", payload["message"])
 
     def test_install_rejects_non_allowlisted_models_before_spawning(self) -> None:
-        for model in ("evil;rm -rf /", "qwen3:72b", "", "ollama pull qwen3:4b", "qwen3:1.7b --force"):
-            with self.subTest(model=model):
-                status, payload = self.request(
-                    "POST",
-                    "/api/hubbot/decision/local-install",
-                    {"model": model, "confirmed": True},
-                )
+        cases = (
+            (None, "qwen3:1.7b"),
+            (None, "qwen3:4b"),
+            (None, "gemma3:4b"),
+            (None, "llama3.2:3b"),
+            ("local-ollama", "qwen3:1.7b"),
+            ("local-ollaya", "gemma3:4b"),
+            # Provider/model cross-routing is rejected: a model only installs into
+            # the runtime whose frozen allowlist owns it.
+            ("local-ollaya", "tev1:0.8b"),
+            ("local-ollama", "laya:multilingual"),
+            # Non-local providers can never be an install target.
+            ("jev-openrouter", "tev1:0.8b"),
+            (None, "evil;rm -rf /"),
+            (None, ""),
+            (None, "ollama pull tev1:0.8b"),
+            ("local-ollama", "tev1:0.8b --force"),
+        )
+        for provider, model in cases:
+            body: dict[str, Any] = {"model": model, "confirmed": True}
+            if provider is not None:
+                body["provider"] = provider
+            with self.subTest(provider=provider, model=model):
+                status, payload = self.request("POST", "/api/hubbot/decision/local-install", body)
                 self.assertEqual(status, 400, payload)
                 self.assertFalse(payload["ok"])
                 self.assertEqual(payload["error"], "unsupported_local_model")
 
-    def test_install_allowlisted_model_succeeds_under_mock(self) -> None:
+    def test_install_allowlisted_models_succeeds_under_mock(self) -> None:
+        for provider, model, status_path in (
+            ("local-ollaya", "largha", "/api/hubbot/decision/local-status?provider=local-ollaya"),
+            # Provider omitted: inferred from the owning frozen allowlist.
+            (None, "laya:multilingual", "/api/hubbot/decision/local-status?provider=local-ollaya"),
+            ("local-ollama", "pplx-decider:flash", "/api/hubbot/decision/local-status?provider=local-ollama"),
+        ):
+            body: dict[str, Any] = {"model": model, "confirmed": True}
+            if provider is not None:
+                body["provider"] = provider
+            with self.subTest(provider=provider, model=model):
+                status, payload = self.request("POST", "/api/hubbot/decision/local-install", body)
+                self.assertEqual(status, 202, payload)
+                self.assertTrue(payload["ok"])
+                self.assertEqual(payload["model"], model)
+                self.assertIn(payload["status"], ("running", "succeeded"))
+                active = payload["active_install"]
+                self.assertIsNotNone(active)
+                self.assertEqual(active["provider"], provider or "local-ollaya")
+                self.assertEqual(active["model"], model)
+                for key in ("provider", "model", "status", "message", "started_at", "updated_at"):
+                    self.assertIn(key, active)
+
+                status, status_payload = self.request("GET", status_path)
+                self.assertEqual(status, 200, status_payload)
+                self.assertEqual(status_payload["active_install"]["provider"], provider or "local-ollaya")
+                self.assertEqual(status_payload["active_install"]["model"], model)
+                self.assertEqual(status_payload["active_install"]["status"], "succeeded")
+
+
+class LocalStatusContainerModeTests(HubBotDecisionTestCase):
+    """Container deployments (e.g. A1) have a reachable daemon but no host binary."""
+
+    env_overrides = {
+        "HUBBOT_OLLAYA_PROBE_MOCK": OLLAYA_CONTAINER_PROBE_MOCK,
+        "HUBBOT_OLLAMA_PROBE_MOCK": NOT_INSTALLED_PROBE_MOCK,
+        "HUBBOT_LOCAL_INSTALL_MOCK": "ok",
+    }
+
+    def test_running_container_runtime_implies_installed(self) -> None:
+        status, payload = self.request("GET", "/api/hubbot/decision/local-status?provider=local-ollaya")
+        self.assertEqual(status, 200, payload)
+        self.assertTrue(payload["runtime_running"])
+        # runtime_running => runtime_installed even without a host PATH binary.
+        self.assertTrue(payload["runtime_installed"])
+        self.assertTrue(payload["ollama_installed"])
+        self.assertTrue(payload["ollama_running"])
+        installed = {item["id"]: item["installed"] for item in payload["recommended_models"]}
+        self.assertTrue(installed["largha"])
+        self.assertFalse(installed["laya:multilingual"])
+
+    def test_container_runtime_still_honours_the_install_gates(self) -> None:
         status, payload = self.request(
             "POST",
             "/api/hubbot/decision/local-install",
-            {"model": "qwen3:1.7b", "confirmed": True},
+            {"provider": "local-ollaya", "model": "largha", "confirmed": True},
         )
         self.assertEqual(status, 202, payload)
-        self.assertTrue(payload["ok"])
-        self.assertEqual(payload["model"], "qwen3:1.7b")
-        self.assertIn(payload["status"], ("running", "succeeded"))
-        self.assertIsNotNone(payload["active_install"])
+        self.assertEqual(payload["active_install"]["provider"], "local-ollaya")
+        self.assertEqual(payload["active_install"]["status"], "succeeded")
 
-        status, status_payload = self.request("GET", "/hubbot/decision/local-status")
-        self.assertEqual(status, 200, status_payload)
-        self.assertEqual(status_payload["active_install"]["model"], "qwen3:1.7b")
-        self.assertEqual(status_payload["active_install"]["status"], "succeeded")
+        status, payload = self.request(
+            "POST",
+            "/api/hubbot/decision/local-install",
+            {"provider": "local-ollaya", "model": "largha", "confirmed": "yes"},
+        )
+        self.assertEqual(status, 400, payload)
+        self.assertEqual(payload["error"], "confirmation_required")
 
 
 class LocalInstallWithoutOllamaTests(HubBotDecisionTestCase):
     env_overrides = {
-        "HUBBOT_OLLAMA_PROBE_MOCK": json.dumps(
-            {"ollama_installed": False, "ollama_running": False, "installed_models": []}
-        ),
+        "HUBBOT_OLLAYA_PROBE_MOCK": NOT_INSTALLED_PROBE_MOCK,
+        "HUBBOT_OLLAMA_PROBE_MOCK": NOT_INSTALLED_PROBE_MOCK,
         "HUBBOT_OLLAMA_INSTALL_MOCK": "",
+        "HUBBOT_LOCAL_INSTALL_MOCK": "",
     }
 
-    def test_install_fails_closed_when_ollama_is_missing(self) -> None:
-        status, payload = self.request("GET", "/api/hubbot/decision/local-status")
-        self.assertEqual(status, 200, payload)
-        self.assertFalse(payload["ollama_installed"])
-        self.assertEqual(payload["installed_models"], [])
+    def test_install_fails_closed_when_the_runtime_is_missing(self) -> None:
+        for provider, model, error in (
+            ("local-ollama", "tev1:0.8b", "ollama_not_installed"),
+            ("local-ollaya", "laya:multilingual", "ollaya_not_installed"),
+        ):
+            with self.subTest(provider=provider):
+                status, payload = self.request(
+                    "GET", f"/api/hubbot/decision/local-status?provider={provider}"
+                )
+                self.assertEqual(status, 200, payload)
+                self.assertFalse(payload["runtime_installed"])
+                self.assertFalse(payload["runtime_running"])
+                self.assertFalse(payload["ollama_installed"])
+                self.assertEqual(payload["installed_models"], [])
 
-        status, payload = self.request(
-            "POST",
-            "/api/hubbot/decision/local-install",
-            {"model": "qwen3:1.7b", "confirmed": True},
-        )
-        # Real spawn path: no Ollama binary in this environment.
-        self.assertEqual(status, 400, payload)
-        self.assertFalse(payload["ok"])
-        self.assertEqual(payload["error"], "ollama_not_installed")
+                status, payload = self.request(
+                    "POST",
+                    "/api/hubbot/decision/local-install",
+                    {"provider": provider, "model": model, "confirmed": True},
+                )
+                self.assertEqual(status, 400, payload)
+                self.assertFalse(payload["ok"])
+                self.assertEqual(payload["error"], error)
 
 
 # ---------------------------------------------------------------------------
@@ -946,6 +1147,7 @@ import {
   hashDecisionInput,
   normalizeDecisionProviderId,
   parseDecisionSlashCommand,
+  publicHubBotDecisionProviders,
   resolveEffectiveDecisionMode,
 } from "./hubbot_decision.ts";
 
@@ -1017,6 +1219,24 @@ out.aliasTypesafe = normalizeDecisionProviderId("typesafe");
 out.aliasTypesafeJev = normalizeDecisionProviderId("typesafe-jev");
 out.aliasSystemone = normalizeDecisionProviderId("systemone");
 out.aliasJevDirect = normalizeDecisionProviderId("jev-direct");
+out.aliasOllaya = normalizeDecisionProviderId("ollaya");
+out.aliasLaya = normalizeDecisionProviderId("laya");
+out.aliasLocalDecision = normalizeDecisionProviderId("local-decision");
+out.aliasLocalOllama = normalizeDecisionProviderId("ollama");
+out.localDecisionProviders = HUBBOT_DECISION_PROVIDERS
+  .filter((p) => p.category === "local_decision")
+  .map((p) => ({
+    id: p.id,
+    api_style: p.api_style,
+    zero_output_tokens: p.zero_output_tokens,
+    requires_api_key: p.requires_api_key,
+    allow_private_http: p.allow_private_http,
+    default_model: p.default_model,
+    installable_models: p.installable_models,
+  }));
+out.publicProviders = publicHubBotDecisionProviders()
+  .filter((p) => p.category === "local_decision")
+  .map((p) => ({ id: p.id, installable_models: p.installable_models }));
 out.timeoutClamp = [clampDecisionTimeout(1), clampDecisionTimeout(999999), clampDecisionTimeout(1200)];
 console.log(JSON.stringify(out));
 """
@@ -1051,6 +1271,28 @@ class DecisionModuleContractTests(unittest.TestCase):
 
     def test_catalog_ids(self) -> None:
         self.assertEqual(set(self.out["providerIds"]), EXPECTED_DECISION_PROVIDER_IDS)
+        self.assertEqual(len(self.out["providerIds"]), 11)
+
+    def test_local_decision_providers_are_systemone_and_allowlisted(self) -> None:
+        by_id = {entry["id"]: entry for entry in self.out["localDecisionProviders"]}
+        self.assertEqual(set(by_id), {"local-ollaya", "local-ollama"})
+        expected = {
+            "local-ollaya": ("laya:multilingual", OLLAYA_ALLOWLIST),
+            "local-ollama": ("tev1:0.8b", OLLAMA_ALLOWLIST),
+        }
+        for provider, (default_model, allowlist) in expected.items():
+            with self.subTest(provider=provider):
+                entry = by_id[provider]
+                self.assertEqual(entry["api_style"], "decisions_openrouter")
+                self.assertTrue(entry["zero_output_tokens"])
+                self.assertFalse(entry["requires_api_key"])
+                self.assertTrue(entry["allow_private_http"])
+                self.assertEqual(entry["default_model"], default_model)
+                self.assertEqual(list(entry["installable_models"]), allowlist)
+        # `installable_models` is exposed in the public catalog for both.
+        public = {entry["id"]: entry["installable_models"] for entry in self.out["publicProviders"]}
+        self.assertEqual(list(public["local-ollaya"]), OLLAYA_ALLOWLIST)
+        self.assertEqual(list(public["local-ollama"]), OLLAMA_ALLOWLIST)
 
     def test_tier0_slash_and_guards(self) -> None:
         self.assertEqual(self.out["slash"], "status")
@@ -1135,6 +1377,10 @@ class DecisionModuleContractTests(unittest.TestCase):
         self.assertEqual(self.out["aliasTypesafeJev"], "jev-typesafe")
         self.assertEqual(self.out["aliasSystemone"], "jev-typesafe")
         self.assertEqual(self.out["aliasJevDirect"], "jev-typesafe")
+        self.assertEqual(self.out["aliasOllaya"], "local-ollaya")
+        self.assertEqual(self.out["aliasLaya"], "local-ollaya")
+        self.assertEqual(self.out["aliasLocalDecision"], "local-ollaya")
+        self.assertEqual(self.out["aliasLocalOllama"], "local-ollama")
         self.assertEqual(self.out["timeoutClamp"], [500, 15000, 1200])
 
 
