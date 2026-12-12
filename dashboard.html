@@ -990,6 +990,23 @@ body.board-mode #workspace,body.board-mode #instrumentsBar,body.board-mode #view
 .hubbot-toggle-row label{display:flex;align-items:flex-start;gap:9px;font-size:12px;line-height:1.45;color:var(--text);cursor:pointer}
 .hubbot-toggle-row input{margin-top:2px;width:16px;height:16px;accent-color:var(--teal);flex:0 0 auto}
 .hubbot-key-hint{font-size:11px;color:var(--soft);overflow-wrap:anywhere}
+/* --- HubBot decision model (3-stage off/shadow/on + telemetry) --- */
+.hubbot-decision{display:grid;gap:9px;border:1px solid var(--border);border-radius:12px;background:var(--panel-card-head);padding:12px}
+.hubbot-decision[hidden]{display:none!important}
+.hubbot-decision-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.hubbot-decision-badge{font-size:10.5px;font-weight:700;border:1px solid var(--border);border-radius:999px;padding:3px 8px;color:var(--soft);background:var(--input-bg);white-space:nowrap;overflow-wrap:anywhere}
+.hubbot-decision-fields{display:grid;gap:8px;min-width:0;margin:0;padding:0;border:0}
+.hubbot-decision-strip{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px dashed var(--border);border-radius:10px;background:var(--input-bg);padding:8px 10px;min-height:34px}
+.hubbot-decision-metric{display:inline-flex;align-items:baseline;gap:4px;font-size:11px;color:var(--soft);overflow-wrap:anywhere}
+.hubbot-decision-metric strong{font-size:11.5px;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums}
+.hubbot-decision-local{display:grid;gap:8px;border:1px solid var(--border);border-radius:10px;background:var(--input-bg);padding:10px}
+.hubbot-decision-local[hidden]{display:none!important}
+.hubbot-decision-model{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border:1px solid var(--border);border-radius:9px;background:var(--panel-card-head);padding:8px 10px}
+.hubbot-decision-model-body{display:grid;gap:1px;min-width:0}
+.hubbot-decision-model-name{font-size:11.5px;font-weight:700;color:var(--text);overflow-wrap:anywhere}
+.hubbot-decision-model-size{font-size:10.5px;color:var(--soft);white-space:nowrap}
+.hubbot-decision-model-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+@media(max-width:560px){.hubbot-decision-model{align-items:flex-start;flex-direction:column}.hubbot-decision-model-acts button{min-height:38px}}
 .ktm-room-mode-pill{margin-left:6px;padding:1px 6px;border:1px solid var(--border);border-radius:999px;background:var(--input-bg);color:var(--soft);font-size:9.5px;font-weight:700;line-height:1.5;white-space:nowrap}
 .ktm-room-working-dot{display:inline-block;width:7px;height:7px;margin-left:5px;border-radius:50%;background:var(--cyan);animation:hubbotWorkingPulse 1.6s ease-in-out infinite}
 .ktm-room-working-dot[hidden]{display:none!important}
@@ -3525,6 +3542,58 @@ dialog.code-artifact-dialog[open]{display:flex;flex-direction:column}
    <label class="hubbot-toggle-row" for="hubbotProactiveWatchdog"><span><strong id="hubbotProactiveWatchdogLabel">능동 멈춤·장애 감지</strong><br><span class="hubbot-key-hint">허브봇이 스스로 멈춘 업무와 끊긴 봇을 찾아 대화방에 알립니다.</span></span><input id="hubbotProactiveWatchdog" name="proactive_watchdog" type="checkbox" checked></label>
    <label class="hubbot-toggle-row" for="hubbotStallMinutes"><span><strong id="hubbotStallMinutesLabel">멈춤 감지 기준 (분)</strong><br><span class="hubbot-key-hint">이 시간 동안 진짜 변화가 없으면 멈춘 업무로 판단합니다. 5~240분 사이로 설정하세요.</span></span><input id="hubbotStallMinutes" class="hubbot-stall-input" name="stall_threshold_minutes" type="number" min="5" max="240" step="5" value="15" inputmode="numeric" aria-describedby="hubbotStallMinutesHint"></label>
    <span id="hubbotStallMinutesHint" class="hubbot-key-hint">기본값은 15분입니다.</span>
+   <section id="hubbotDecisionSection" class="hubbot-decision" role="group" aria-labelledby="hubbotDecisionTitle">
+    <div class="hubbot-decision-head"><strong id="hubbotDecisionTitle" class="hubbot-card-title">빠른 판단(디시전) 모델 (선택)</strong><span id="hubbotDecisionProviderBadge" class="hubbot-decision-badge">출력 토큰 0 · 네이티브 디시전</span></div>
+    <p class="hubbot-card-note" id="hubbotDecisionIntro">짧은 분류만 빠른 모델이 먼저 처리해 응답을 빠르게 만듭니다. 관찰 모드는 실제 응답을 바꾸지 않고 속도·절감만 측정합니다.</p>
+    <div class="hubbot-field-grid">
+     <label for="hubbotDecisionMode">동작 모드</label>
+     <select id="hubbotDecisionMode" name="decision_mode" aria-describedby="hubbotDecisionModeHint">
+      <option value="off">끄기</option>
+      <option value="shadow">관찰 모드 (안전 측정)</option>
+      <option value="on">적용 (빠른 분류·절감)</option>
+     </select>
+     <span id="hubbotDecisionModeHint" class="hubbot-key-hint">관찰 모드는 응답을 바꾸지 않고 속도·절감만 측정합니다. 적용을 선택해야 토큰 절감이 시작됩니다.</span>
+    </div>
+    <input id="hubbotDecisionEnabled" name="decision_enabled" type="checkbox" hidden aria-hidden="true" tabindex="-1">
+    <fieldset id="hubbotDecisionFields" class="hubbot-decision-fields">
+     <div class="hubbot-field-grid">
+      <label for="hubbotDecisionProvider">판단 모델 제공자</label>
+      <select id="hubbotDecisionProvider" name="decision_provider" aria-describedby="hubbotDecisionProviderHint">
+       <option value="jev-openrouter">TypeSafe Jev (typesafe/jev-1.14)</option>
+       <option value="google-decision">Google Gemini Decision 1 (gemini-decision-1)</option>
+       <option value="google-flash-lite">Google Gemini Flash-Lite</option>
+       <option value="openai-nano">OpenAI GPT-5 nano (gpt-5-nano)</option>
+       <option value="anthropic-haiku">Anthropic Claude Haiku</option>
+       <option value="zai-flash">Z.AI GLM Flash</option>
+       <option value="ocx-proxy">OpenCodex 게이트웨이 (ocx)</option>
+       <option value="local-ollama">로컬 Ollama (사용자 승인 후 설치)</option>
+       <option value="custom-openai">직접 입력 (OpenAI 호환)</option>
+      </select>
+      <span id="hubbotDecisionProviderHint" class="hubbot-key-hint">선택하면 기본 모델과 Base URL이 자동으로 채워집니다.</span>
+      <label for="hubbotDecisionModel">모델</label>
+      <input id="hubbotDecisionModel" name="decision_model" type="text" autocomplete="off" placeholder="typesafe/jev-1.14">
+      <label for="hubbotDecisionBaseUrl">Base URL</label>
+      <input id="hubbotDecisionBaseUrl" name="decision_base_url" type="url" autocomplete="off" placeholder="https://openrouter.ai/api/v1">
+      <label for="hubbotDecisionApiKey">API Key (선택)</label>
+      <input id="hubbotDecisionApiKey" name="decision_api_key" type="password" autocomplete="new-password" placeholder="저장된 키를 유지하려면 비워두세요" aria-describedby="hubbotDecisionApiKeyHint">
+      <span id="hubbotDecisionApiKeyHint" class="hubbot-key-hint">저장된 키는 다시 표시하지 않습니다. 비워두면 기존 키를 그대로 유지합니다.</span>
+      <label for="hubbotDecisionThreshold">신뢰 임계값</label>
+      <input id="hubbotDecisionThreshold" name="decision_confidence_threshold" type="number" min="0.40" max="0.95" step="0.05" value="0.70" inputmode="decimal" aria-describedby="hubbotDecisionThresholdHint">
+      <span id="hubbotDecisionThresholdHint" class="hubbot-key-hint">확신이 이 값보다 낮으면 기존 모델이 그대로 답합니다. 기본값은 0.70입니다.</span>
+     </div>
+    </fieldset>
+    <div id="hubbotDecisionStats" class="hubbot-decision-strip" role="status" aria-live="polite"><span class="hubbot-decision-metric">아직 사용 기록이 없습니다. 관찰 모드로 켜면 속도·절감을 측정합니다.</span></div>
+    <div class="hubbot-ops-actions">
+     <button type="button" id="hubbotDecisionTestBtn"><span class="kub-ico-slot" data-kub-ico="bolt" data-kub-size="sm" aria-hidden="true"></span><span class="kub-lbl">디시전 테스트</span></button>
+     <span id="hubbotDecisionStatus" class="inline-status" role="status" aria-live="polite" hidden></span>
+    </div>
+    <div id="hubbotDecisionLocalPanel" class="hubbot-decision-local" role="group" aria-labelledby="hubbotDecisionLocalTitle" hidden>
+     <div class="hubbot-card-head"><strong id="hubbotDecisionLocalTitle" class="hubbot-card-title">로컬 Ollama (승인 후 설치)</strong><span id="hubbotDecisionLocalState" class="hubbot-card-state">확인 중…</span></div>
+     <p class="hubbot-card-note" id="hubbotDecisionLocalHint">서버에서 실행되는 초경량 모델입니다. 설치 전에 모델 이름과 대략적인 다운로드 크기를 확인하고 한 번 더 승인해 주세요.</p>
+     <div id="hubbotDecisionLocalList" class="hubbot-ops-list" role="list" aria-live="polite"></div>
+     <span id="hubbotDecisionLocalStatus" class="inline-status" role="status" aria-live="polite" hidden></span>
+    </div>
+   </section>
    <div id="hubbotSkillsSection" class="hubbot-ops-form" hidden>
     <div class="hubbot-card-head"><strong id="hubbotSkillsTitle" class="hubbot-card-title">기본 탑재 스킬</strong><span id="hubbotSkillsCount" class="hubbot-card-state">0/0</span></div>
     <p class="hubbot-card-note" id="hubbotSkillsHint">허브봇이 항상 따르는 내장 운영 스킬입니다. 필요한 스킬만 켜 두세요.</p>
@@ -29265,7 +29334,7 @@ function hubBotSidebarSignature(hb) {
 function hubBotPlainObject(value) {
  return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
 }
-const HUBBOT_CONFIG_TOP_LEVEL_KEYS = Object.freeze(['subscription_clis', 'providers', 'active_auth_flow', 'subscriptions', 'cli_status', 'default_guidelines', 'default_system_prompt']);
+const HUBBOT_CONFIG_TOP_LEVEL_KEYS = Object.freeze(['subscription_clis', 'providers', 'active_auth_flow', 'subscriptions', 'cli_status', 'default_guidelines', 'default_system_prompt', 'decision_providers', 'decision_stats']);
 function hubBotConfigFromResponse(res) {
  if (!hubBotPlainObject(res)) return {};
  const config = hubBotPlainObject(res.config);
@@ -29429,6 +29498,200 @@ function hubBotSettingsSummaryText(cfg, hb) {
  const brain = [provider, model].filter(Boolean).join('/');
  if (mode === 'autonomous') return t('현재: AI 자율 운영', 'Current: AI autonomous') + (brain ? ' · ' + brain : '');
  return t('현재: 1단계 기본 모드', 'Current: Stage 1 basic mode') + (brain ? ' · ' + brain : '');
+}
+// --- HubBot decision model helpers (3-stage off/shadow/on) ---
+const HUBBOT_DECISION_MODES = Object.freeze(['off', 'shadow', 'on']);
+const HUBBOT_DECISION_DEFAULT_THRESHOLD = 0.7;
+const HUBBOT_DECISION_PROVIDER_FALLBACK = Object.freeze([
+ { id: 'jev-openrouter', label: 'TypeSafe Jev (typesafe/jev-1.14)', baseUrl: 'https://openrouter.ai/api/v1', model: 'typesafe/jev-1.14', needsKey: true, descKo: '출력 토큰 0 · 네이티브 디시전', descEn: 'Zero output tokens · native decision' },
+ { id: 'google-decision', label: 'Google Gemini Decision 1', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-decision-1', needsKey: true, descKo: '출력 토큰 0 · 네이티브 디시전', descEn: 'Zero output tokens · native decision' },
+ { id: 'google-flash-lite', label: 'Google Gemini Flash-Lite', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash-lite', needsKey: true, descKo: '초경량 분류', descEn: 'Ultra-light classifier' },
+ { id: 'openai-nano', label: 'OpenAI GPT-5 nano', baseUrl: 'https://api.openai.com/v1', model: 'gpt-5-nano', needsKey: true, descKo: '초경량 분류', descEn: 'Ultra-light classifier' },
+ { id: 'anthropic-haiku', label: 'Anthropic Claude Haiku', baseUrl: 'https://api.anthropic.com', model: 'claude-haiku-4-5', needsKey: true, descKo: '초경량 분류', descEn: 'Ultra-light classifier' },
+ { id: 'zai-flash', label: 'Z.AI GLM Flash', baseUrl: 'https://api.z.ai/api/coding/paas/v4', model: 'glm-4.5-flash', needsKey: true, descKo: '초경량 분류', descEn: 'Ultra-light classifier' },
+ { id: 'ocx-proxy', label: 'OpenCodex 게이트웨이 (ocx)', baseUrl: 'http://127.0.0.1:8080/v1', model: 'glm-zcode/glm-5.3', needsKey: false, descKo: '출력 토큰 0 · 로컬 게이트웨이', descEn: 'Zero output tokens · local gateway' },
+ { id: 'local-ollama', label: '로컬 Ollama (사용자 승인 후 설치)', baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen3:1.7b', needsKey: false, descKo: '로컬 실행', descEn: 'Runs locally' },
+ { id: 'custom-openai', label: '직접 입력 (OpenAI 호환)', baseUrl: '', model: '', needsKey: true, descKo: '직접 설정', descEn: 'Custom setup' },
+]);
+const HUBBOT_DECISION_LOCAL_MODELS = Object.freeze([
+ { model: 'qwen3:1.7b', label: 'Qwen 3 1.7B', size: '~1.4 GB' },
+ { model: 'qwen3:4b', label: 'Qwen 3 4B', size: '~2.6 GB' },
+ { model: 'gemma3:4b', label: 'Gemma 3 4B', size: '~3.3 GB' },
+ { model: 'llama3.2:3b', label: 'Llama 3.2 3B', size: '~2.0 GB' },
+]);
+function hubBotDecisionMode(value, legacyEnabled) {
+ const raw = text(value).trim().toLowerCase();
+ if (HUBBOT_DECISION_MODES.indexOf(raw) >= 0) return raw;
+ return legacyEnabled === true ? 'on' : 'off';
+}
+function hubBotDecisionModeFromConfig(cfg) {
+ const src = hubBotPlainObject(cfg) || {};
+ return hubBotDecisionMode(src.decision_mode, src.decision_enabled === true);
+}
+function hubBotDecisionEnabledForMode(mode) {
+ return hubBotDecisionMode(mode) !== 'off';
+}
+function hubBotDecisionModeLabel(mode) {
+ const m = hubBotDecisionMode(mode);
+ if (m === 'shadow') return t('관찰 모드', 'Shadow');
+ if (m === 'on') return t('적용', 'On');
+ return t('끄기', 'Off');
+}
+function hubBotDecisionProviderEntry(raw) {
+ const src = hubBotPlainObject(raw);
+ if (!src) return null;
+ const id = text(src.id || src.provider).trim();
+ if (!id) return null;
+ const fallback = HUBBOT_DECISION_PROVIDER_FALLBACK.find(entry => entry.id === id);
+ const fb = fallback || { baseUrl: '', model: '', needsKey: src.needs_key !== false, descKo: '직접 설정', descEn: 'Custom setup' };
+ return {
+  id,
+  label: text(src.label || src.name).trim() || (fallback ? fallback.label : id),
+  baseUrl: text(src.default_base_url || src.base_url).trim() || fb.baseUrl,
+  model: text(src.default_model || src.model).trim() || fb.model,
+  needsKey: src.needs_key === undefined ? fb.needsKey : src.needs_key !== false,
+  descKo: text(src.description).trim() || fb.descKo,
+  descEn: text(src.description_en).trim() || fb.descEn,
+ };
+}
+function hubBotDecisionProviderCatalog(config) {
+ const src = hubBotPlainObject(config) || {};
+ const raw = Array.isArray(src.decision_providers) ? src.decision_providers : [];
+ const catalog = [];
+ for (const entry of raw) {
+  const normalized = hubBotDecisionProviderEntry(entry);
+  if (normalized) catalog.push(normalized);
+ }
+ if (catalog.length) return catalog;
+ return HUBBOT_DECISION_PROVIDER_FALLBACK.map(entry => ({ ...entry }));
+}
+function hubBotDecisionProviderDefaultsFor(config, providerId) {
+ const id = text(providerId).trim();
+ const found = hubBotDecisionProviderCatalog(config).find(entry => entry.id === id);
+ if (found) return found;
+ const fallback = HUBBOT_DECISION_PROVIDER_FALLBACK.find(entry => entry.id === id);
+ if (fallback) return { ...fallback };
+ return { id, label: id || 'none', baseUrl: '', model: '', needsKey: true, descKo: '직접 설정', descEn: 'Custom setup' };
+}
+function hubBotDecisionProviderNeedsKey(config, providerId) {
+ return hubBotDecisionProviderDefaultsFor(config, providerId).needsKey !== false;
+}
+function hubBotDecisionProviderDescription(config, providerId) {
+ const def = hubBotDecisionProviderDefaultsFor(config, providerId);
+ return t(def.descKo, def.descEn);
+}
+function hubBotDecisionThreshold(value) {
+ const raw = text(value).trim();
+ const num = raw === '' ? NaN : Number(raw);
+ const base = Number.isFinite(num) ? num : HUBBOT_DECISION_DEFAULT_THRESHOLD;
+ const clamped = Math.min(0.95, Math.max(0.4, base));
+ return Math.round(clamped * 100) / 100;
+}
+function hubBotDecisionStats(raw) {
+ const src = hubBotPlainObject(raw) || {};
+ const latency = Number(src.avg_latency_ms);
+ return {
+  total_calls: hubBotCount(src.total_calls),
+  fast_path_hits: hubBotCount(src.fast_path_hits),
+  compressed_llm_hits: hubBotCount(src.compressed_llm_hits),
+  shadow_calls: hubBotCount(src.shadow_calls),
+  local_skips: hubBotCount(src.local_skips),
+  abstains: hubBotCount(src.abstains),
+  fallbacks: hubBotCount(src.fallbacks),
+  avg_latency_ms: Number.isFinite(latency) && latency > 0 ? Math.round(latency) : 0,
+  estimated_tokens_saved: hubBotCount(src.estimated_tokens_saved),
+ };
+}
+function hubBotDecisionStatsText(raw) {
+ const stats = hubBotDecisionStats(raw);
+ if (!stats.total_calls) return t('아직 사용 기록이 없습니다. 관찰 모드로 켜면 속도·절감을 측정합니다.', 'No usage yet. Switch to shadow mode to measure speed and savings.');
+ return [
+  t('호출 ' + stats.total_calls, stats.total_calls + ' calls'),
+  t('즉시 응답 ' + stats.fast_path_hits, stats.fast_path_hits + ' fast'),
+  t('관찰 ' + stats.shadow_calls, stats.shadow_calls + ' shadow'),
+  t('평균 ' + stats.avg_latency_ms + 'ms', 'avg ' + stats.avg_latency_ms + 'ms'),
+  t('절감 토큰 ' + stats.estimated_tokens_saved, stats.estimated_tokens_saved + ' tokens saved'),
+ ].join(' · ');
+}
+function hubBotDecisionStatsItems(raw) {
+ const stats = hubBotDecisionStats(raw);
+ const items = [
+  { label: t('호출', 'Calls'), value: stats.total_calls },
+  { label: t('즉시 응답', 'Fast'), value: stats.fast_path_hits },
+  { label: t('관찰', 'Shadow'), value: stats.shadow_calls },
+  { label: t('평균 응답', 'Avg'), value: stats.avg_latency_ms + 'ms' },
+  { label: t('절감 토큰', 'Saved'), value: stats.estimated_tokens_saved },
+ ];
+ if (stats.local_skips) items.push({ label: t('로컬 생략', 'Local skips'), value: stats.local_skips });
+ if (stats.abstains) items.push({ label: t('보류', 'Abstains'), value: stats.abstains });
+ if (stats.fallbacks) items.push({ label: t('폴백', 'Fallbacks'), value: stats.fallbacks });
+ return items;
+}
+function hubBotDecisionTestSummary(res) {
+ const src = hubBotPlainObject(res) || {};
+ const verdict = text(src.verdict || src.decision || src.label).trim();
+ const prob = Number(src.local_prob != null ? src.local_prob : src.confidence);
+ const latency = Number(src.latency_ms != null ? src.latency_ms : src.latencyMs);
+ const parts = [];
+ if (verdict) parts.push(t('판정: ', 'Verdict: ') + verdict);
+ if (Number.isFinite(prob)) parts.push(t('확신도 ', 'Confidence ') + prob.toFixed(2));
+ if (Number.isFinite(latency) && latency >= 0) parts.push(t('응답 ', 'Latency ') + Math.round(latency) + 'ms');
+ const message = text(src.message || src.detail || src.error).trim();
+ if (message) parts.push(message);
+ return parts.length ? parts.join(' · ') : t('디시전 테스트 결과를 받았습니다.', 'Decision test returned.');
+}
+function hubBotDecisionTestFailed(res) {
+ const src = hubBotPlainObject(res) || {};
+ if (src.ok === false || src.success === false) return true;
+ return Boolean(text(src.error).trim());
+}
+function hubBotDecisionModelSpec(model) {
+ const id = text(model).trim();
+ const found = HUBBOT_DECISION_LOCAL_MODELS.find(entry => entry.model === id);
+ if (found) return { ...found };
+ return { model: id, label: id || t('로컬 모델', 'local model'), size: t('크기 미확인', 'size unknown') };
+}
+function hubBotDecisionInstallConfirmText(model) {
+ const spec = hubBotDecisionModelSpec(model);
+ const label = text(spec.label).trim() || spec.model;
+ const size = text(spec.size).trim();
+ return t(label + (size ? ' (' + size + ')' : '') + ' 로컬 모델을 서버에 다운로드·설치할까요?', 'Download and install ' + label + (size ? ' (' + size + ')' : '') + ' on the server now?');
+}
+function hubBotDecisionInstallBody(model) {
+ return { model: text(model).trim(), confirmed: true };
+}
+function hubBotDecisionLocalStatus(raw) {
+ const src = hubBotPlainObject(raw) || {};
+ const installed = src.installed === true || src.ollama_installed === true || src.available === true;
+ const running = src.running === true || src.ollama_running === true || (installed && src.running !== false);
+ const listRaw = Array.isArray(src.models) ? src.models : (Array.isArray(src.installed_models) ? src.installed_models : []);
+ const models = [];
+ for (const entry of listRaw) {
+  const obj = hubBotPlainObject(entry);
+  const name = typeof entry === 'string' ? entry.trim() : text(obj && (obj.model || obj.name)).trim();
+  if (name && models.indexOf(name) < 0) models.push(name);
+ }
+ const label = installed ? (running ? t('설치됨 · 실행 중', 'Installed · running') : t('설치됨', 'Installed')) : t('미설치', 'Not installed');
+ return { installed, running, models, label, tone: installed ? 'is-ok' : 'is-off' };
+}
+function hubBotDecisionLocalModelInstalled(raw, model) {
+ return hubBotDecisionLocalStatus(raw).models.indexOf(text(model).trim()) >= 0;
+}
+function buildHubBotDecisionPayload(values = {}) {
+ const v = hubBotPlainObject(values) || {};
+ const mode = hubBotDecisionMode(v.mode, v.enabled === true);
+ const payload = {
+  decision_mode: mode,
+  decision_enabled: mode !== 'off',
+  decision_provider: text(v.provider).trim() || 'none',
+  decision_model: text(v.model).trim(),
+  decision_base_url: text(v.baseUrl).trim(),
+  decision_confidence_threshold: hubBotDecisionThreshold(v.threshold),
+ };
+ const apiKey = text(v.apiKey).trim();
+ if (apiKey) payload.decision_api_key = apiKey;
+ if (v.clearApiKey === true) payload.clear_decision_api_key = true;
+ return payload;
 }
 // --- HubBot ops helpers (briefing / shared rules / missions) ---
 const HUBBOT_MEMORY_SCOPES = Object.freeze(['global', 'tasks', 'bots']);
@@ -29833,6 +30096,7 @@ function syncHubBotDialog() {
  const summary = $('hubbotSettingsSummary');
  if (summary) summary.textContent = hubBotSettingsSummaryText(cfg, hb);
  renderHubBotApiProviderOptions();
+ renderHubBotDecisionSection();
  const providerSel = $('hubbotApiProvider');
  const provider = text(cfg.provider).trim();
  if (providerSel && provider && Array.from(providerSel.options).some(o => o.value === provider)) providerSel.value = provider;
@@ -30085,6 +30349,7 @@ async function saveHubBotConfig() {
  setHubBotSettingsStatus(t('저장 중…', 'Saving…'), 'success');
  try {
   const payload = buildHubBotConfigPayload(collectHubBotConfigFormValues(), hubBotConfigCache || {});
+ Object.assign(payload, buildHubBotDecisionPayload(collectHubBotDecisionFormValues()));
   const res = await api('/api/hubbot/config', { method: 'PUT', body: JSON.stringify(payload) });
   hubBotConfigCache = hubBotConfigFromResponse(res);
   syncHubBotDialog();
@@ -30108,6 +30373,238 @@ async function testHubBotConnection() {
   setHubBotSettingsStatus(error && error.message ? error.message : t('연결 테스트에 실패했습니다.', 'Connection test failed.'), 'error');
  } finally {
   if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+ }
+}
+let hubBotDecisionLocalStatusCache = null;
+let hubBotDecisionLocalLoading = false;
+let hubBotDecisionInstalling = false;
+
+function collectHubBotDecisionFormValues() {
+ return {
+  mode: $('hubbotDecisionMode') ? $('hubbotDecisionMode').value : 'off',
+  enabled: Boolean($('hubbotDecisionEnabled') && $('hubbotDecisionEnabled').checked),
+  provider: $('hubbotDecisionProvider') ? $('hubbotDecisionProvider').value : '',
+  model: $('hubbotDecisionModel') ? $('hubbotDecisionModel').value : '',
+  baseUrl: $('hubbotDecisionBaseUrl') ? $('hubbotDecisionBaseUrl').value : '',
+  apiKey: $('hubbotDecisionApiKey') ? $('hubbotDecisionApiKey').value : '',
+  threshold: $('hubbotDecisionThreshold') ? $('hubbotDecisionThreshold').value : HUBBOT_DECISION_DEFAULT_THRESHOLD,
+ };
+}
+function renderHubBotDecisionProviderOptions() {
+ const sel = $('hubbotDecisionProvider');
+ if (!sel) return;
+ const previous = text(sel.value).trim() || text((hubBotConfigCache || {}).decision_provider).trim();
+ sel.replaceChildren();
+ for (const provider of hubBotDecisionProviderCatalog(hubBotConfigCache)) {
+  const option = document.createElement('option');
+  option.value = provider.id;
+  option.textContent = provider.label || provider.id;
+  sel.appendChild(option);
+ }
+ if (previous && !Array.from(sel.options).some(option => option.value === previous)) {
+  const option = document.createElement('option');
+  option.value = previous;
+  option.textContent = previous;
+  sel.appendChild(option);
+ }
+ if (previous && Array.from(sel.options).some(option => option.value === previous)) sel.value = previous;
+}
+function syncHubBotDecisionModeUi() {
+ const modeEl = $('hubbotDecisionMode');
+ const mode = hubBotDecisionMode(modeEl ? modeEl.value : 'off');
+ const enabledEl = $('hubbotDecisionEnabled');
+ if (enabledEl) enabledEl.checked = hubBotDecisionEnabledForMode(mode);
+ renderHubBotDecisionLocalPanel();
+}
+function renderHubBotDecisionStats() {
+ const host = $('hubbotDecisionStats');
+ if (!host) return;
+ const stats = hubBotDecisionStats((hubBotConfigCache || {}).decision_stats);
+ host.replaceChildren();
+ if (!stats.total_calls) {
+  host.append(el('span', 'hubbot-decision-metric', hubBotDecisionStatsText(stats)));
+  return;
+ }
+ for (const item of hubBotDecisionStatsItems(stats)) {
+  const chip = el('span', 'hubbot-decision-metric', item.label + ' ');
+  chip.append(el('strong', null, String(item.value)));
+  host.append(chip);
+ }
+}
+function renderHubBotDecisionLocalPanel() {
+ const panel = $('hubbotDecisionLocalPanel');
+ if (!panel) return;
+ const sel = $('hubbotDecisionProvider');
+ const provider = text(sel ? sel.value : '').trim();
+ if (provider !== 'local-ollama') {
+  panel.hidden = true;
+  return;
+ }
+ panel.hidden = false;
+ const cache = hubBotDecisionLocalStatusCache;
+ const stateEl = $('hubbotDecisionLocalState');
+ if (stateEl) {
+  stateEl.textContent = cache ? cache.label : t('확인 중…', 'Checking…');
+  stateEl.className = 'hubbot-card-state ' + (cache ? cache.tone : '');
+ }
+ const host = $('hubbotDecisionLocalList');
+ if (!host) return;
+ host.replaceChildren();
+ if (!cache) {
+  host.append(el('p', 'hubbot-ops-empty', t('로컬 Ollama 상태를 확인하는 중입니다.', 'Checking the local Ollama status.')));
+  return;
+ }
+ if (!cache.installed) {
+  host.append(el('p', 'hubbot-card-note', t('서버에 Ollama가 설치되어 있지 않습니다. 아래 모델을 설치하면 로컬에서 바로 판단합니다.', 'Ollama is not installed on the server. Install one of the models below to decide locally.')));
+ }
+ for (const spec of HUBBOT_DECISION_LOCAL_MODELS) {
+  const installed = cache.models.indexOf(spec.model) >= 0;
+  const row = el('div', 'hubbot-decision-model');
+  row.setAttribute('role', 'listitem');
+  const body = el('span', 'hubbot-decision-model-body');
+  body.append(el('span', 'hubbot-decision-model-name', spec.label + ' · ' + spec.model));
+  body.append(el('span', 'hubbot-decision-model-size', spec.size));
+  row.append(body);
+  const acts = el('div', 'hubbot-decision-model-acts');
+  const btn = el('button', installed ? 'hubbot-ops-badge is-active' : '', installed ? t('선택', 'Select') : t('승인 후 설치', 'Install with approval'));
+  btn.type = 'button';
+  btn.setAttribute('aria-label', installed ? t(spec.label + ' 모델 선택', 'Select the ' + spec.label + ' model') : t(spec.label + ' 모델 승인 후 설치', 'Install the ' + spec.label + ' model after approval'));
+  if (installed) {
+   btn.addEventListener('click', () => {
+    if ($('hubbotDecisionModel')) $('hubbotDecisionModel').value = spec.model;
+    status('hubbotDecisionLocalStatus', t(spec.label + ' 모델을 선택했습니다.', 'Selected the ' + spec.label + ' model.'), 'success');
+   });
+  } else {
+   btn.addEventListener('click', () => { void installHubBotDecisionLocalModel(spec.model); });
+  }
+  acts.append(btn);
+  row.append(acts);
+  host.append(row);
+ }
+}
+async function loadHubBotDecisionLocalStatus(force = false) {
+ if (!hubBotSnapshot()) return null;
+ if (hubBotDecisionLocalLoading) return hubBotDecisionLocalStatusCache;
+ if (!force && hubBotDecisionLocalStatusCache) return hubBotDecisionLocalStatusCache;
+ hubBotDecisionLocalLoading = true;
+ const unavailable = { installed: false, running: false, models: [], label: t('확인 불가', 'Unavailable'), tone: '' };
+ try {
+  const res = await hubBotOptionalGet('/api/hubbot/decision/local-status');
+  hubBotDecisionLocalStatusCache = res ? hubBotDecisionLocalStatus(res) : unavailable;
+ } catch {
+  hubBotDecisionLocalStatusCache = unavailable;
+ } finally {
+  hubBotDecisionLocalLoading = false;
+ }
+ renderHubBotDecisionLocalPanel();
+ return hubBotDecisionLocalStatusCache;
+}
+function applyHubBotDecisionProviderDefaults() {
+ const sel = $('hubbotDecisionProvider');
+ if (!sel) return;
+ const provider = text(sel.value).trim();
+ const def = hubBotDecisionProviderDefaultsFor(hubBotConfigCache, provider);
+ if ($('hubbotDecisionModel')) $('hubbotDecisionModel').value = def.model;
+ if ($('hubbotDecisionBaseUrl')) $('hubbotDecisionBaseUrl').value = def.baseUrl;
+ const needsKey = hubBotDecisionProviderNeedsKey(hubBotConfigCache, provider);
+ const keyInput = $('hubbotDecisionApiKey');
+ if (keyInput) {
+  keyInput.disabled = !needsKey;
+  if (!needsKey) keyInput.value = '';
+ }
+ const badge = $('hubbotDecisionProviderBadge');
+ if (badge) badge.textContent = hubBotDecisionProviderDescription(hubBotConfigCache, provider);
+ const hint = $('hubbotDecisionApiKeyHint');
+ if (hint) {
+  hint.textContent = needsKey
+   ? t('저장된 키는 다시 표시하지 않습니다. 비워두면 기존 키를 그대로 유지합니다.', 'Saved keys are never shown again. Leave blank to keep the existing key.')
+   : t('이 제공자는 API 키가 필요 없습니다.', 'This provider does not need an API key.');
+ }
+ if (provider === 'local-ollama') void loadHubBotDecisionLocalStatus(false);
+ syncHubBotDecisionModeUi();
+}
+function renderHubBotDecisionSection() {
+ const section = $('hubbotDecisionSection');
+ if (!section) return;
+ const cfg = hubBotPlainObject(hubBotConfigCache) || {};
+ renderHubBotDecisionProviderOptions();
+ const providerSel = $('hubbotDecisionProvider');
+ const savedProvider = text(cfg.decision_provider).trim();
+ if (providerSel && savedProvider && Array.from(providerSel.options).some(option => option.value === savedProvider)) providerSel.value = savedProvider;
+ const provider = providerSel ? text(providerSel.value).trim() : savedProvider;
+ if ($('hubbotDecisionMode')) $('hubbotDecisionMode').value = hubBotDecisionModeFromConfig(cfg);
+ const def = hubBotDecisionProviderDefaultsFor(cfg, provider);
+ if ($('hubbotDecisionModel')) $('hubbotDecisionModel').value = text(cfg.decision_model).trim() || def.model;
+ if ($('hubbotDecisionBaseUrl')) $('hubbotDecisionBaseUrl').value = text(cfg.decision_base_url).trim() || def.baseUrl;
+ if ($('hubbotDecisionApiKey')) $('hubbotDecisionApiKey').value = '';
+ if ($('hubbotDecisionThreshold')) $('hubbotDecisionThreshold').value = hubBotDecisionThreshold(cfg.decision_confidence_threshold).toFixed(2);
+ const needsKey = hubBotDecisionProviderNeedsKey(cfg, provider);
+ if ($('hubbotDecisionApiKey')) $('hubbotDecisionApiKey').disabled = !needsKey;
+ const badge = $('hubbotDecisionProviderBadge');
+ if (badge) badge.textContent = hubBotDecisionProviderDescription(cfg, provider);
+ const hint = $('hubbotDecisionApiKeyHint');
+ const savedHint = text(cfg.decision_api_key_hint).trim();
+ if (hint) {
+  if (!needsKey) hint.textContent = t('이 제공자는 API 키가 필요 없습니다.', 'This provider does not need an API key.');
+  else if (savedHint) hint.textContent = t('저장된 키: ', 'Saved key: ') + savedHint;
+  else hint.textContent = t('저장된 키는 다시 표시하지 않습니다. 비워두면 기존 키를 그대로 유지합니다.', 'Saved keys are never shown again. Leave blank to keep the existing key.');
+ }
+ renderHubBotDecisionStats();
+ syncHubBotDecisionModeUi();
+ if (provider === 'local-ollama' && !hubBotDecisionLocalStatusCache) void loadHubBotDecisionLocalStatus(false);
+}
+async function testHubBotDecision() {
+ const btn = $('hubbotDecisionTestBtn');
+ if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
+ status('hubbotDecisionStatus', t('디시전 모델을 확인하는 중…', 'Testing the decision model…'), 'success');
+ const values = collectHubBotDecisionFormValues();
+ const body = {
+  decision_provider: text(values.provider).trim(),
+  decision_model: text(values.model).trim(),
+  decision_base_url: text(values.baseUrl).trim(),
+  decision_api_key: text(values.apiKey).trim(),
+  decision_confidence_threshold: hubBotDecisionThreshold(values.threshold),
+ };
+ try {
+  let res = null;
+  try {
+   res = await api('/api/hubbot/decision/test', { method: 'POST', body: JSON.stringify(body) });
+  } catch (error) {
+   if (!isHubBotEndpointMissing(error)) throw error;
+  }
+  if (!res) {
+   status('hubbotDecisionStatus', t('이 허브는 디시전 모델 테스트를 지원하지 않습니다.', 'This hub does not support decision model tests.'), 'error');
+   return;
+  }
+  status('hubbotDecisionStatus', hubBotDecisionTestSummary(res), hubBotDecisionTestFailed(res) ? 'error' : 'success');
+ } catch (error) {
+  status('hubbotDecisionStatus', error && error.message ? error.message : t('디시전 테스트에 실패했습니다.', 'Decision test failed.'), 'error');
+ } finally {
+  if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+ }
+}
+async function installHubBotDecisionLocalModel(model) {
+ const name = text(model).trim();
+ if (!name || hubBotDecisionInstalling) return;
+ const confirmed = window.confirm(hubBotDecisionInstallConfirmText(name));
+ if (!confirmed) {
+  status('hubbotDecisionLocalStatus', t('설치를 취소했습니다.', 'Installation cancelled.'), 'success');
+  return;
+ }
+ hubBotDecisionInstalling = true;
+ status('hubbotDecisionLocalStatus', t(name + ' 모델을 설치하는 중… 다운로드에는 몇 분이 걸릴 수 있습니다.', 'Installing ' + name + '… the download can take a few minutes.'), 'success');
+ try {
+  await api('/api/hubbot/decision/local-install', { method: 'POST', body: JSON.stringify(hubBotDecisionInstallBody(name)) });
+  status('hubbotDecisionLocalStatus', t(name + ' 모델 설치를 요청했습니다.', 'Requested installation of ' + name + '.'), 'success');
+  await loadHubBotDecisionLocalStatus(true);
+ } catch (error) {
+  if (isHubBotEndpointMissing(error)) {
+   status('hubbotDecisionLocalStatus', t('이 허브는 로컬 모델 설치를 지원하지 않습니다.', 'This hub does not support local model installation.'), 'error');
+  } else {
+   status('hubbotDecisionLocalStatus', error && error.message ? error.message : t('로컬 모델을 설치하지 못했습니다.', 'Could not install the local model.'), 'error');
+  }
+ } finally {
+  hubBotDecisionInstalling = false;
  }
 }
 async function resetHubBotConfig() {
@@ -30885,6 +31382,13 @@ for (const id of HUBBOT_TAB_IDS) {
 }
 if ($('hubbotSettingsForm')) $('hubbotSettingsForm').addEventListener('submit', event => { event.preventDefault(); void saveHubBotConfig(); });
 if ($('hubbotTestBtn')) $('hubbotTestBtn').addEventListener('click', () => { void testHubBotConnection(); });
+if ($('hubbotDecisionMode')) $('hubbotDecisionMode').addEventListener('change', syncHubBotDecisionModeUi);
+if ($('hubbotDecisionProvider')) $('hubbotDecisionProvider').addEventListener('change', applyHubBotDecisionProviderDefaults);
+if ($('hubbotDecisionTestBtn')) $('hubbotDecisionTestBtn').addEventListener('click', () => { void testHubBotDecision(); });
+if ($('hubbotDecisionThreshold')) $('hubbotDecisionThreshold').addEventListener('change', () => {
+ const input = $('hubbotDecisionThreshold');
+ if (input) input.value = hubBotDecisionThreshold(input.value).toFixed(2);
+});
 if ($('hubbotResetBtn')) $('hubbotResetBtn').addEventListener('click', () => { void resetHubBotConfig(); });
 if ($('hubbotApiProvider')) $('hubbotApiProvider').addEventListener('change', applyHubBotProviderDefaults);
 if ($('hubbotAuthSubmitCodeBtn')) $('hubbotAuthSubmitCodeBtn').addEventListener('click', () => { void submitHubBotAuthCode(); });

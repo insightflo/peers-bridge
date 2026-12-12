@@ -557,5 +557,300 @@ console.log(JSON.stringify({ oauthSave, oauthNoBaseUrl, apiKeySave, keepKey, cle
                 self.assertIn(token, self.html)
 
 
+DECISION_SECTION_TOKEN = 'id="hubbotDecisionSection"'
+
+
+class HubBotDecisionWebTests(unittest.TestCase):
+    """Locks the 3-stage HubBot decision-model settings UI to the shared API contract."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.html = DASHBOARD_PATH.read_text(encoding="utf-8")
+        cls.helpers = _extract_between(cls.html, HELPERS_START, HELPERS_END)
+
+    def _run_helpers(self, assertions: str) -> dict:
+        script = (
+            "const t = (ko, en) => ko;\n"
+            "const text = value => value == null ? '' : String(value);\n"
+            "function clipText(value, max) { const s = text(value); return s.length > max ? s.slice(0, max) + '…' : s; }\n"
+            + self.helpers
+            + "\n"
+            + assertions
+        )
+        return _run_node_json(script)
+
+    def test_decision_section_markup_lives_in_settings_modal_only(self) -> None:
+        for element_id in (
+            "hubbotDecisionSection",
+            "hubbotDecisionMode",
+            "hubbotDecisionEnabled",
+            "hubbotDecisionProvider",
+            "hubbotDecisionModel",
+            "hubbotDecisionBaseUrl",
+            "hubbotDecisionApiKey",
+            "hubbotDecisionThreshold",
+            "hubbotDecisionStats",
+            "hubbotDecisionTestBtn",
+            "hubbotDecisionStatus",
+            "hubbotDecisionLocalPanel",
+        ):
+            with self.subTest(element_id=element_id):
+                self.assertIn(f'id="{element_id}"', self.html)
+        self.assertIn('id="hubbotDecisionFields"', self.html)
+        # The section stays inside the HubBot settings dialog, never in the chat header.
+        section = self.html.index(DECISION_SECTION_TOKEN)
+        self.assertGreater(section, self.html.index('id="hubbotSettingsDialog"'))
+        self.assertGreater(section, self.html.index('id="hubbotPanelOps"'))
+        self.assertLess(section, self.html.index('id="hubbotPanelMemories"'))
+        self.assertLess(section, self.html.index('id="ktmHubBotSettingsBtn"'))
+        block = self.html[section : self.html.index("</section>", section)]
+        for value in ("off", "shadow", "on"):
+            with self.subTest(mode=value):
+                self.assertIn(f'<option value="{value}"', block)
+        for name in (
+            'name="decision_mode"',
+            'name="decision_provider"',
+            'name="decision_model"',
+            'name="decision_base_url"',
+            'name="decision_api_key"',
+            'name="decision_confidence_threshold"',
+        ):
+            with self.subTest(name=name):
+                self.assertIn(name, block)
+        for forbidden in FORBIDDEN_HTML_WRITERS + FORBIDDEN_EVAL:
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, self.html)
+                self.assertNotIn(forbidden, block)
+
+    def test_fallback_provider_catalog_and_three_stage_modes(self) -> None:
+        result = self._run_helpers(
+            """
+const fallback = hubBotDecisionProviderCatalog({});
+const broker = hubBotDecisionProviderCatalog({ decision_providers: [{ id: 'local-ollama', label: 'Local Ollama', default_model: 'qwen3:4b' }] });
+const out = {
+ fallbackIds: fallback.map(p => p.id),
+ jevModel: hubBotDecisionProviderDefaultsFor({}, 'jev-openrouter').model,
+ googleModel: hubBotDecisionProviderDefaultsFor({}, 'google-decision').model,
+ nanoModel: hubBotDecisionProviderDefaultsFor({}, 'openai-nano').model,
+ localModel: hubBotDecisionProviderDefaultsFor({}, 'local-ollama').model,
+ localBaseUrl: hubBotDecisionProviderDefaultsFor({}, 'local-ollama').baseUrl,
+ localNeedsKey: hubBotDecisionProviderNeedsKey({}, 'local-ollama'),
+ jevNeedsKey: hubBotDecisionProviderNeedsKey({}, 'jev-openrouter'),
+ brokerIds: broker.map(p => p.id),
+ brokerModel: hubBotDecisionProviderDefaultsFor({ decision_providers: [{ id: 'local-ollama', default_model: 'qwen3:4b' }] }, 'local-ollama').model,
+ jevDescription: hubBotDecisionProviderDescription({}, 'jev-openrouter'),
+ localDescription: hubBotDecisionProviderDescription({}, 'local-ollama'),
+ modes: ['off', 'shadow', 'on', '', null, 'SHADOW'].map(m => hubBotDecisionMode(m)),
+ legacyOff: hubBotDecisionModeFromConfig({ decision_enabled: false }),
+ legacyOn: hubBotDecisionModeFromConfig({ decision_enabled: true }),
+ explicitShadow: hubBotDecisionModeFromConfig({ decision_mode: 'shadow', decision_enabled: true }),
+ enabledForMode: ['off', 'shadow', 'on'].map(hubBotDecisionEnabledForMode),
+};
+console.log(JSON.stringify(out));
+"""
+        )
+        self.assertEqual(
+            result["fallbackIds"],
+            [
+                "jev-openrouter",
+                "google-decision",
+                "google-flash-lite",
+                "openai-nano",
+                "anthropic-haiku",
+                "zai-flash",
+                "ocx-proxy",
+                "local-ollama",
+                "custom-openai",
+            ],
+        )
+        self.assertEqual(result["jevModel"], "typesafe/jev-1.14")
+        self.assertEqual(result["googleModel"], "gemini-decision-1")
+        self.assertEqual(result["nanoModel"], "gpt-5-nano")
+        self.assertEqual(result["localModel"], "qwen3:1.7b")
+        self.assertEqual(result["localBaseUrl"], "http://127.0.0.1:11434/v1")
+        self.assertFalse(result["localNeedsKey"])
+        self.assertTrue(result["jevNeedsKey"])
+        self.assertEqual(result["brokerIds"], ["local-ollama"])
+        self.assertEqual(result["brokerModel"], "qwen3:4b")
+        self.assertEqual(result["jevDescription"], "출력 토큰 0 · 네이티브 디시전")
+        self.assertEqual(result["localDescription"], "로컬 실행")
+        self.assertEqual(result["modes"], ["off", "shadow", "on", "off", "off", "shadow"])
+        self.assertEqual(result["legacyOff"], "off")
+        self.assertEqual(result["legacyOn"], "on")
+        self.assertEqual(result["explicitShadow"], "shadow")
+        self.assertEqual(result["enabledForMode"], [False, True, True])
+
+    def test_decision_payload_matches_shared_api_contract(self) -> None:
+        result = self._run_helpers(
+            """
+const out = {
+ shadow: buildHubBotDecisionPayload({ mode: 'shadow', provider: 'local-ollama', model: 'qwen3:1.7b', baseUrl: 'http://127.0.0.1:11434/v1', threshold: '0.82', apiKey: '  sk-dec  ' }),
+ off: buildHubBotDecisionPayload({ mode: 'off', provider: 'jev-openrouter', model: 'typesafe/jev-1.14' }),
+ legacy: buildHubBotDecisionPayload({ enabled: true, provider: 'openai-nano' }),
+ clear: buildHubBotDecisionPayload({ mode: 'on', provider: 'openai-nano', clearApiKey: true }),
+ thresholds: [0.1, 0.4, 0.7, 0.95, 2, 'x', null].map(hubBotDecisionThreshold),
+};
+console.log(JSON.stringify(out));
+"""
+        )
+        shadow = result["shadow"]
+        self.assertEqual(shadow["decision_mode"], "shadow")
+        self.assertTrue(shadow["decision_enabled"])
+        self.assertEqual(shadow["decision_provider"], "local-ollama")
+        self.assertEqual(shadow["decision_model"], "qwen3:1.7b")
+        self.assertEqual(shadow["decision_base_url"], "http://127.0.0.1:11434/v1")
+        self.assertEqual(shadow["decision_confidence_threshold"], 0.82)
+        self.assertEqual(shadow["decision_api_key"], "sk-dec")
+        self.assertEqual(result["off"]["decision_mode"], "off")
+        self.assertFalse(result["off"]["decision_enabled"])
+        self.assertEqual(result["off"]["decision_provider"], "jev-openrouter")
+        self.assertNotIn("decision_api_key", result["off"])
+        self.assertEqual(result["legacy"]["decision_mode"], "on")
+        self.assertTrue(result["legacy"]["decision_enabled"])
+        self.assertTrue(result["clear"]["clear_decision_api_key"])
+        self.assertEqual(result["thresholds"], [0.4, 0.4, 0.7, 0.95, 0.95, 0.7, 0.7])
+
+    def test_telemetry_stats_and_test_summary(self) -> None:
+        result = self._run_helpers(
+            """
+const stats = hubBotDecisionStats({ total_calls: 12, fast_path_hits: 7, compressed_llm_hits: 2, shadow_calls: 3, local_skips: 1, abstains: 2, fallbacks: 1, avg_latency_ms: 84.6, estimated_tokens_saved: 1520 });
+console.log(JSON.stringify({
+ stats,
+ emptyText: hubBotDecisionStatsText({}),
+ text: hubBotDecisionStatsText(stats),
+ items: hubBotDecisionStatsItems(stats).map(item => item.label + '=' + item.value),
+ summary: hubBotDecisionTestSummary({ verdict: 'fast', local_prob: 0.87, latency_ms: 41.4 }),
+ failed: [hubBotDecisionTestFailed({ ok: false }), hubBotDecisionTestFailed({ verdict: 'fast' }), hubBotDecisionTestFailed({ error: 'boom' })],
+ localStatus: hubBotDecisionLocalStatus({ installed: true, running: true, models: [{ model: 'qwen3:1.7b' }, 'gemma3:4b'] }),
+ localMissing: hubBotDecisionLocalStatus({}),
+ installed: hubBotDecisionLocalModelInstalled({ models: ['qwen3:1.7b'] }, 'qwen3:1.7b'),
+ notInstalled: hubBotDecisionLocalModelInstalled({ models: ['gemma3:4b'] }, 'qwen3:1.7b'),
+}));
+"""
+        )
+        stats = result["stats"]
+        self.assertEqual(stats["total_calls"], 12)
+        self.assertEqual(stats["fast_path_hits"], 7)
+        self.assertEqual(stats["shadow_calls"], 3)
+        self.assertEqual(stats["avg_latency_ms"], 85)
+        self.assertEqual(stats["estimated_tokens_saved"], 1520)
+        self.assertIn("관찰 모드", result["emptyText"])
+        self.assertIn("12", result["text"])
+        self.assertIn("85ms", result["text"])
+        self.assertIn("1520", result["text"])
+        self.assertIn("호출=12", result["items"])
+        self.assertIn("즉시 응답=7", result["items"])
+        self.assertIn("평균 응답=85ms", result["items"])
+        self.assertIn("절감 토큰=1520", result["items"])
+        self.assertIn("fast", result["summary"])
+        self.assertIn("0.87", result["summary"])
+        self.assertIn("41ms", result["summary"])
+        self.assertEqual(result["failed"], [True, False, True])
+        self.assertEqual(result["localStatus"]["models"], ["qwen3:1.7b", "gemma3:4b"])
+        self.assertIn("설치됨", result["localStatus"]["label"])
+        self.assertEqual(result["localStatus"]["tone"], "is-ok")
+        self.assertEqual(result["localMissing"]["label"], "미설치")
+        self.assertTrue(result["installed"])
+        self.assertFalse(result["notInstalled"])
+
+    def test_local_install_requires_explicit_user_confirmation(self) -> None:
+        start = self.html.index("async function installHubBotDecisionLocalModel(")
+        end = self.html.index("async function resetHubBotConfig(", start)
+        install_fn = self.html[start:end]
+        self.assertIn("window.confirm(hubBotDecisionInstallConfirmText(name))", install_fn)
+        self.assertIn("if (!confirmed) {", install_fn)
+        self.assertIn("hubBotDecisionInstallBody(name)", install_fn)
+        post_index = install_fn.index("/api/hubbot/decision/local-install")
+        self.assertLess(install_fn.index("window.confirm("), post_index)
+        self.assertLess(install_fn.index("if (!confirmed) {"), post_index)
+        self.assertIn("return;", install_fn[install_fn.index("if (!confirmed) {") : post_index])
+        # The confirmed flag is only produced by the helper invoked after the prompt.
+        self.assertNotIn("confirmed: true", install_fn)
+        self.assertIn("function hubBotDecisionInstallBody(model)", self.helpers)
+        result = self._run_helpers(
+            """
+console.log(JSON.stringify({
+ body: hubBotDecisionInstallBody(' qwen3:1.7b '),
+ confirm: hubBotDecisionInstallConfirmText('qwen3:1.7b'),
+ unknown: hubBotDecisionInstallConfirmText('mystery:1b'),
+ spec: hubBotDecisionModelSpec('qwen3:1.7b'),
+}));
+"""
+        )
+        self.assertEqual(result["body"], {"model": "qwen3:1.7b", "confirmed": True})
+        self.assertEqual(result["confirm"], "Qwen 3 1.7B (~1.4 GB) 로컬 모델을 서버에 다운로드·설치할까요?")
+        self.assertEqual(result["spec"]["model"], "qwen3:1.7b")
+        self.assertIn("mystery:1b", result["unknown"])
+
+    def test_decision_endpoints_and_dom_wiring(self) -> None:
+        for endpoint in (
+            "/api/hubbot/config",
+            "/api/hubbot/decision/test",
+            "/api/hubbot/decision/local-status",
+            "/api/hubbot/decision/local-install",
+        ):
+            with self.subTest(endpoint=endpoint):
+                self.assertIn(endpoint, self.html)
+        for token in (
+            "decision_mode:",
+            "decision_enabled:",
+            "decision_provider:",
+            "decision_model:",
+            "decision_base_url:",
+            "decision_confidence_threshold:",
+            "decision_api_key",
+            "clear_decision_api_key",
+            "decision_providers",
+            "decision_stats",
+            "decision_api_key_hint",
+            "function renderHubBotDecisionProviderOptions()",
+            "function renderHubBotDecisionSection()",
+            "function renderHubBotDecisionStats()",
+            "function renderHubBotDecisionLocalPanel()",
+            "function testHubBotDecision()",
+            "function installHubBotDecisionLocalModel(model)",
+            "hubBotDecisionProviderCatalog(hubBotConfigCache)",
+            "renderHubBotDecisionSection();",
+            "buildHubBotDecisionPayload(collectHubBotDecisionFormValues())",
+            "hubBotOptionalGet('/api/hubbot/decision/local-status')",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, self.html)
+        # Options and telemetry rows are built with DOM APIs only.
+        stats_start = self.html.index("function renderHubBotDecisionStats()")
+        stats_fn = self.html[stats_start : self.html.index("function renderHubBotDecisionLocalPanel(", stats_start)]
+        self.assertIn("host.replaceChildren();", stats_fn)
+        self.assertIn("createElement", self.html[: stats_start])
+        self.assertIn("sel.replaceChildren();", self.html)
+        for forbidden in FORBIDDEN_HTML_WRITERS:
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, stats_fn)
+        for wiring in (
+            "$('hubbotDecisionMode').addEventListener('change', syncHubBotDecisionModeUi)",
+            "$('hubbotDecisionProvider').addEventListener('change', applyHubBotDecisionProviderDefaults)",
+            "$('hubbotDecisionTestBtn').addEventListener('click'",
+        ):
+            with self.subTest(wiring=wiring):
+                self.assertIn(wiring, self.html)
+        # HubBot chat header helpers must stay untouched by the decision section.
+        self.assertIn("function renderMessengerMain(", self.html)
+
+    def test_decision_inline_scripts_pass_node_check(self) -> None:
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is required for inline script checks")
+        scripts = _extract_scripts(self.html)
+        self.assertGreaterEqual(len(scripts), 1)
+        for idx, script in enumerate(scripts):
+            if not script.strip():
+                continue
+            with self.subTest(script_index=idx):
+                with tempfile.NamedTemporaryFile("w", suffix=".js", encoding="utf-8", delete=True) as fh:
+                    fh.write(script)
+                    fh.flush()
+                    proc = subprocess.run([node, "--check", fh.name], capture_output=True, text=True)
+                    self.assertEqual(proc.returncode, 0, f"script[{idx}] failed node --check: {proc.stderr}")
+
+
 if __name__ == "__main__":
     unittest.main()
