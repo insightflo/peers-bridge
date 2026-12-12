@@ -632,5 +632,279 @@ class ReplyQueueTests(unittest.TestCase):
         self.assertIn("except (RuntimeError, asyncio.QueueFull):", source)
 
 
+class _JsonResponse:
+    """Minimal stand-in for a JSON HTTP response from the hub."""
+
+    def __init__(self, payload: bytes) -> None:
+        self._payload = payload
+        self.headers = _FakeHeaders()
+
+    def read(self) -> bytes:
+        return self._payload
+
+    def close(self) -> None:
+        return None
+
+    def __enter__(self) -> "_JsonResponse":
+        return self
+
+    def __exit__(self, *_exc: Any) -> None:
+        self.close()
+
+
+# --------------------------------------------------------------------------------------
+# Test 5: self-echo detection (speakerphone feedback of HubBot's own voice)
+# --------------------------------------------------------------------------------------
+
+
+class SelfEchoTests(unittest.TestCase):
+    def test_substring_of_just_spoken_reply_is_echo(self) -> None:
+        spoken = "네, 지금 바로 확인해 드릴게요. 잠시만 기다려 주세요."
+        self.assertTrue(WORKER.is_probable_self_echo("지금 바로 확인", spoken))
+        self.assertTrue(
+            WORKER.is_probable_self_echo("바로 확인해 드릴게요", spoken, elapsed_since_speech_sec=0.4)
+        )
+
+    def test_high_bigram_overlap_is_echo_even_without_spacing(self) -> None:
+        spoken = "네 지금 바로 확인해 드릴게요"
+        # Same phrase heard through a lossy speakerphone: spacing/punctuation differ.
+        self.assertTrue(WORKER.is_probable_self_echo("바로확인해드릴게요", spoken))
+
+    def test_explicit_interrupt_words_are_never_echo(self) -> None:
+        spoken = "네, 잠깐만 기다려 주세요. 아니 그건 그만하고 다른 걸 볼까요?"
+        for phrase in ("잠깐", "잠깐만", "멈춰", "그만", "스톱", "아니", "아니요", "stop", "wait", "cancel"):
+            with self.subTest(phrase=phrase):
+                self.assertFalse(WORKER.is_probable_self_echo(phrase, spoken, elapsed_since_speech_sec=0.2))
+
+    def test_unrelated_real_speech_is_not_echo(self) -> None:
+        spoken = "네, 지금 바로 확인해 드릴게요."
+        self.assertFalse(WORKER.is_probable_self_echo("오늘 날씨 어때?", spoken, elapsed_since_speech_sec=0.5))
+        self.assertFalse(WORKER.is_probable_self_echo("배포 로그 좀 보여줘", spoken))
+
+    def test_short_noise_and_empty_inputs_are_not_echo(self) -> None:
+        self.assertFalse(WORKER.is_probable_self_echo("어", "네 지금 확인합니다"))
+        self.assertFalse(WORKER.is_probable_self_echo("", "네 지금 확인합니다"))
+        self.assertFalse(WORKER.is_probable_self_echo("지금", ""))
+
+    def test_echo_window_expires_after_four_seconds(self) -> None:
+        spoken = "네, 지금 바로 확인해 드릴게요."
+        self.assertTrue(WORKER.is_probable_self_echo("지금 바로 확인", spoken, elapsed_since_speech_sec=4.0))
+        self.assertFalse(WORKER.is_probable_self_echo("지금 바로 확인", spoken, elapsed_since_speech_sec=4.5))
+
+
+# --------------------------------------------------------------------------------------
+# Test 6: interim barge-in thresholds (2-char echo must not kill the pause guard)
+# --------------------------------------------------------------------------------------
+
+
+class InterimBargeInGateTests(unittest.TestCase):
+    spoken = "네, 지금 바로 확인해 드릴게요. 잠시만 기다려 주세요."
+
+    def test_two_char_noise_during_false_interruption_guard_never_barges_in(self) -> None:
+        for noise in ("어", "음", "네", "아아", "어어어"):
+            with self.subTest(noise=noise):
+                self.assertFalse(
+                    WORKER.should_barge_in_on_interim(
+                        noise,
+                        spoken_text=self.spoken,
+                        elapsed_since_speech_sec=0.1,
+                        false_interruption_active=True,
+                    )
+                )
+
+    def test_explicit_interrupt_word_still_barges_in_during_guard(self) -> None:
+        for phrase in ("잠깐", "멈춰", "그만", "아니", "stop"):
+            with self.subTest(phrase=phrase):
+                self.assertTrue(
+                    WORKER.should_barge_in_on_interim(
+                        phrase,
+                        spoken_text=self.spoken,
+                        elapsed_since_speech_sec=0.1,
+                        false_interruption_active=True,
+                    )
+                )
+
+    def test_eight_char_real_speech_confirms_barge_in_during_guard(self) -> None:
+        self.assertTrue(
+            WORKER.should_barge_in_on_interim(
+                "완전히 다른 얘기입니다",
+                spoken_text=self.spoken,
+                elapsed_since_speech_sec=0.2,
+                false_interruption_active=True,
+            )
+        )
+
+    def test_echo_interim_never_confirms_barge_in(self) -> None:
+        self.assertFalse(
+            WORKER.should_barge_in_on_interim(
+                "지금 바로 확인해 드릴게요",
+                spoken_text=self.spoken,
+                elapsed_since_speech_sec=0.1,
+                false_interruption_active=True,
+            )
+        )
+
+    def test_normal_mid_utterance_interim_needs_six_chars(self) -> None:
+        self.assertFalse(
+            WORKER.should_barge_in_on_interim(
+                "어어",
+                spoken_text="",
+                elapsed_since_speech_sec=2.0,
+                false_interruption_active=False,
+            )
+        )
+        self.assertTrue(
+            WORKER.should_barge_in_on_interim(
+                "다른 얘기 해줘",
+                spoken_text="",
+                elapsed_since_speech_sec=2.0,
+                false_interruption_active=False,
+            )
+        )
+        self.assertFalse(WORKER.should_barge_in_on_interim("   ", spoken_text=""))
+
+    def test_consumer_wires_the_gate_before_interim_barge_in(self) -> None:
+        source = WORKER_PATH.read_text(encoding="utf-8")
+        consume = source[source.rindex("async def _consume()") :]
+        interim_start = consume.index("event.type == stt.SpeechEventType.INTERIM_TRANSCRIPT")
+        final_start = consume.index("event.type == stt.SpeechEventType.FINAL_TRANSCRIPT")
+        interim_branch = consume[interim_start:final_start]
+        self.assertIn("should_barge_in_on_interim(", interim_branch)
+        self.assertIn("is_probable_self_echo(", interim_branch)
+        self.assertNotIn("and len(text) >= 2:", interim_branch)
+        self.assertIn("last_bot_spoken_text", source)
+        self.assertIn("last_bot_speech_ts", source)
+
+    def test_final_transcript_drops_echo_and_skips_pending_parts(self) -> None:
+        source = WORKER_PATH.read_text(encoding="utf-8")
+        consume = source[source.rindex("async def _consume()") :]
+        final_branch = consume[consume.index("event.type == stt.SpeechEventType.FINAL_TRANSCRIPT") :]
+        echo_guard = final_branch.split("pending_parts.append(text)")[0]
+        self.assertIn("is_probable_self_echo(", echo_guard)
+        self.assertIn("continue", echo_guard)
+        self.assertLess(
+            final_branch.index("is_probable_self_echo("),
+            final_branch.index("pending_parts.append(text)"),
+            "echo must be rejected before it can become a user turn",
+        )
+
+
+# --------------------------------------------------------------------------------------
+# Test 7: hub utterance dispatch is explicitly tagged as a voice call
+# --------------------------------------------------------------------------------------
+
+
+class VoiceCallTagTests(unittest.TestCase):
+    def test_send_message_payload_includes_voice_call_true(self) -> None:
+        captured: dict[str, Any] = {}
+        response = _JsonResponse(b'{"ok": true, "to_id": "bot-1"}')
+
+        def _fake_urlopen(request: Any, timeout: float | None = None) -> Any:
+            captured["url"] = request.full_url
+            captured["method"] = request.get_method()
+            captured["body"] = json.loads(request.data.decode("utf-8"))
+            captured["timeout"] = timeout
+            return response
+
+        with mock.patch.dict(WORKER.os.environ, BROKER_ENV, clear=False), mock.patch.object(
+            WORKER.urllib.request, "urlopen", side_effect=_fake_urlopen
+        ):
+            result = WORKER._hub_send_user_utterance_sync("human-1", "bot-1", "direct:bot-1", "안녕하세요")
+
+        self.assertEqual(result.get("ok"), True)
+        self.assertEqual(captured["method"], "POST")
+        self.assertTrue(str(captured["url"]).endswith("/send-message"))
+        body = captured["body"]
+        self.assertIs(body.get("voice_call"), True)
+        self.assertEqual(body.get("from_id"), "human-1")
+        self.assertEqual(body.get("to_id"), "bot-1")
+        self.assertEqual(body.get("room_id"), "direct:bot-1")
+        self.assertEqual(body.get("text"), "안녕하세요")
+
+
+# --------------------------------------------------------------------------------------
+# Test 8: TTS sanitizer (cards, [선택지], markdown, emoji, stale-queue drain)
+# --------------------------------------------------------------------------------------
+
+
+def _card_json() -> str:
+    return json.dumps(
+        {
+            "type": "hubbot-card",
+            "title": "배포 현황",
+            "callout": "3개 서비스 모두 정상입니다",
+            "items": [{"label": "api", "value": "ok"}],
+        },
+        ensure_ascii=False,
+        indent=2,
+    )
+
+
+class TtsSanitizerTests(unittest.TestCase):
+    def test_standard_card_is_not_read_aloud_and_choices_are_stripped(self) -> None:
+        text = (
+            "점검을 마쳤습니다.\n```hubbot-card\n"
+            + _card_json()
+            + "\n```\n[선택지]\n- 배포하기\n- 롤백하기"
+        )
+        spoken = WORKER.clean_text_for_speech(text)
+        self.assertEqual(spoken, "점검을 마쳤습니다.")
+        self.assertNotIn("title", spoken)
+        self.assertNotIn("{", spoken)
+        self.assertNotIn("배포하기", spoken)
+
+    def test_nested_card_fence_is_removed(self) -> None:
+        nested = "```\n```hubbot-card\n" + _card_json() + "\n```\n```"
+        text = "요약입니다.\n" + nested
+        spoken = WORKER.clean_text_for_speech(text)
+        self.assertEqual(spoken, "요약입니다.")
+        self.assertNotIn("callout", spoken)
+
+    def test_card_only_message_falls_back_to_title_and_callout(self) -> None:
+        card_only = "```\n```hubbot-card\n" + _card_json() + "\n```\n```"
+        spoken = WORKER.clean_text_for_speech(card_only)
+        self.assertIn("배포 현황", spoken)
+        self.assertIn("3개 서비스 모두 정상입니다", spoken)
+        for token in ("{", "}", '"title"', '"callout"', "items"):
+            self.assertNotIn(token, spoken)
+        self.assertLessEqual(len(spoken), 220, "card summary must stay short and speakable")
+
+    def test_unparseable_card_json_is_never_read_aloud(self) -> None:
+        spoken = WORKER.clean_text_for_speech('```hubbot-card\n{"title": "broken",\n```')
+        self.assertNotIn("{", spoken)
+        self.assertNotIn("title", spoken)
+
+    def test_markdown_bullets_and_emoji_are_stripped(self) -> None:
+        rocket = chr(0x1F680)
+        text = f"## {rocket} **중요** `코드` • 항목\n- 첫째 줄\n- 둘째 줄"
+        spoken = WORKER.clean_text_for_speech(text)
+        for token in ("#", "**", "`", "•", rocket):
+            self.assertNotIn(token, spoken)
+        for expected in ("중요", "코드", "항목", "첫째 줄", "둘째 줄"):
+            self.assertIn(expected, spoken)
+
+    def test_aliases_share_the_same_sanitizer(self) -> None:
+        text = "완료했습니다.\n```hubbot-card\n" + _card_json() + "\n```"
+        self.assertEqual(WORKER._clean_text_for_tts(text), WORKER.clean_text_for_speech(text))
+        self.assertEqual(WORKER._normalize_tts_text(text), WORKER.clean_text_for_speech(text))
+        self.assertEqual(WORKER._clean_text_for_tts(text), "완료했습니다.")
+
+    def test_choices_section_after_prose_is_dropped_as_a_whole_block(self) -> None:
+        spoken = WORKER.clean_text_for_speech("알겠습니다.\n[Choices]\n1. 예\n2. 아니오")
+        self.assertEqual(spoken, "알겠습니다.")
+
+    def test_new_user_turn_drains_stale_queued_replies(self) -> None:
+        source = WORKER_PATH.read_text(encoding="utf-8")
+        dispatch_block = source.split("async def _dispatch_user_text(text: str) -> None:")[1]
+        dispatch_block = dispatch_block.split("async def _speak_replies_loop")[0]
+        self.assertIn("reply_queue.get_nowait()", dispatch_block)
+        self.assertIn("asyncio.QueueEmpty", dispatch_block)
+        self.assertLess(
+            dispatch_block.index("reply_queue.get_nowait()"),
+            dispatch_block.index('await _trigger_barge_in("user_turn")'),
+            "stale replies must be drained before the new turn is dispatched",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
