@@ -219,7 +219,7 @@ class DecisionCatalogTests(HubBotDecisionTestCase):
                 self.assertTrue(by_id["jev-typesafe"]["zero_output_tokens"])
                 self.assertEqual(by_id["jev-typesafe"]["api_style"], "decisions_openrouter")
                 self.assertEqual(by_id["jev-typesafe"]["default_base_url"], "https://api.typesafe.ai/v1/systemone")
-                self.assertEqual(by_id["jev-typesafe"]["default_model"], "jev-1.14")
+                self.assertEqual(by_id["jev-typesafe"]["default_model"], "jev-1.13.0")
                 self.assertTrue(by_id["jev-typesafe"]["requires_api_key"])
                 self.assertTrue(by_id["jev-openrouter"]["zero_output_tokens"])
                 self.assertTrue(by_id["google-decision"]["zero_output_tokens"])
@@ -649,7 +649,7 @@ class ActiveModeDecisionTests(HubBotDecisionTestCase):
         self.assertEqual(request["headers"].get("authorization"), f"Bearer {DECISION_SECRET}")
         body = request["body"]
         # Provider default model when the request does not override it.
-        self.assertEqual(body["model"], "jev-1.14")
+        self.assertEqual(body["model"], "jev-1.13.0")
         self.assertIn(PROBE_TEXT, body["state"])
         intent_criteria = body["questions"]["intent"]["criteria"]
         self.assertIsInstance(intent_criteria, dict)
