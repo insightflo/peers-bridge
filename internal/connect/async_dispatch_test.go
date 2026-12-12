@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/insightflo/peers-bridge/internal/config"
 	"github.com/insightflo/peers-bridge/internal/hub"
@@ -1855,5 +1856,166 @@ func TestAsyncReceptionConfigFromEnvAutoSplitDelay(t *testing.T) {
 	t.Setenv("PEERS_AUTO_SPLIT_DELAY", "")
 	if got := AsyncReceptionConfigFromEnv().SplitDelay; got != 0 {
 		t.Fatalf("empty SplitDelay env = %v, want 0", got)
+	}
+}
+
+// assertConciseAutoSplitTitle enforces the shared contract for auto-split task
+// room titles: compact, single-line, and never chopped mid-word.
+func assertConciseAutoSplitTitle(t *testing.T, title, source string) {
+	t.Helper()
+	if title == "" {
+		t.Fatal("auto-split title must not be empty")
+	}
+	if n := utf8.RuneCountInString(title); n > maxAutoSplitTitleRunes {
+		t.Fatalf("auto-split title %q has %d runes, want <= %d", title, n, maxAutoSplitTitleRunes)
+	}
+	if strings.ContainsAny(title, "\n\r\t") || strings.Contains(title, "  ") {
+		t.Fatalf("auto-split title %q must be a single collapsed line", title)
+	}
+	if !utf8.ValidString(title) {
+		t.Fatalf("auto-split title %q is not valid UTF-8", title)
+	}
+	// Every surviving word must still exist in the source, which proves the cap
+	// cut on a word boundary instead of slicing a word (or a rune) in half.
+	core := strings.TrimSuffix(title, "…")
+	for _, tok := range strings.Fields(core) {
+		if !strings.Contains(source, tok) {
+			t.Fatalf("auto-split title %q contains a partial word %q that is not in the source", title, tok)
+		}
+	}
+}
+
+func TestAutoSplitTaskTitleStripsKoreanSTTFillers(t *testing.T) {
+	source := "아, 그리고 대화 목록에서 업무 대화방은 완료된 것도 계속 보이는데 완료된 거는 사용자가 목록에 안나오게 할수 있는 방법을 제공해 줘."
+	got := autoSplitTaskTitle(source)
+	assertConciseAutoSplitTitle(t, got, source)
+
+	for _, banned := range []string{"아,", "그리고", "그,", "음,", "어..."} {
+		if strings.HasPrefix(got, banned) {
+			t.Fatalf("auto-split title %q must not start with the STT filler %q", got, banned)
+		}
+	}
+	if strings.Contains(got, "  ") {
+		t.Fatalf("auto-split title %q must collapse whitespace", got)
+	}
+	if !strings.Contains(strings.ReplaceAll(source, " ", ""), strings.ReplaceAll(strings.TrimSuffix(got, "…"), " ", "")) {
+		t.Fatalf("auto-split title %q is not a faithful substring of the request", got)
+	}
+}
+
+func TestAutoSplitTaskTitlePrefersConcreteClause(t *testing.T) {
+	source := "그리고 허브봇 좀 이상한데. 그 점검해갖고 미응답이나 뭐 미완료 뭐 이런 것들을 계속 몇 건씩 보여주잖아."
+	got := autoSplitTaskTitle(source)
+	assertConciseAutoSplitTitle(t, got, source)
+
+	if strings.HasPrefix(got, "그리고") || strings.HasPrefix(got, "허브봇 좀 이상한데") {
+		t.Fatalf("auto-split title %q must prefer the informative clause over the vague lead-in", got)
+	}
+	if !strings.Contains(got, "점검") && !strings.Contains(got, "미완료") {
+		t.Fatalf("auto-split title %q should carry a concrete detail from the bug report", got)
+	}
+	if strings.HasSuffix(got, "보여주잖아") || strings.HasSuffix(got, "잖아.") {
+		t.Fatalf("auto-split title %q must drop trailing conversational chatter", got)
+	}
+}
+
+func TestAutoSplitTaskTitleStripsInlineURL(t *testing.T) {
+	source := "이거 확인해봐 https://github.com/foo/bar API 500 오류 수정해줘"
+	got := autoSplitTaskTitle(source)
+	assertConciseAutoSplitTitle(t, got, source)
+
+	if strings.Contains(got, "http") || strings.Contains(got, "github.com/foo") {
+		t.Fatalf("auto-split title %q must not leak the raw URL", got)
+	}
+	if !strings.Contains(got, "API 500 오류 수정") {
+		t.Fatalf("auto-split title %q should keep the actionable core \"API 500 오류 수정\"", got)
+	}
+	if utf8.RuneCountInString(got) > maxAutoSplitTitleRunes {
+		t.Fatalf("auto-split title %q is longer than %d runes", got, maxAutoSplitTitleRunes)
+	}
+}
+
+func TestAutoSplitTaskTitleURLOnyExtractsHostname(t *testing.T) {
+	got := autoSplitTaskTitle("https://github.com/foo/bar")
+	if got != "github.com" {
+		t.Fatalf("URL-only request title = %q, want hostname github.com", got)
+	}
+}
+
+func TestAutoSplitTaskTitleKeepsShortCleanTitle(t *testing.T) {
+	for _, source := range []string{"캐시 TTL 튜닝", "배포 파이프라인 점검", "캐시 TTL 튜닝."} {
+		got := autoSplitTaskTitle(source)
+		want := strings.TrimSuffix(source, ".")
+		if got != want {
+			t.Fatalf("autoSplitTaskTitle(%q) = %q, want %q unchanged", source, got, want)
+		}
+	}
+}
+
+func TestAutoSplitTaskTitleFallsBackOnHeadersOnly(t *testing.T) {
+	for _, source := range []string{"", "   ", "[Room:direct:bot-main]\n[ROOM task:7]\n[peers-bridge v1.2.0]"} {
+		if got := autoSplitTaskTitle(source); got != "백그라운드 요청" {
+			t.Fatalf("autoSplitTaskTitle(%q) = %q, want fallback 백그라운드 요청", source, got)
+		}
+	}
+	got := autoSplitTaskTitle("[Room:direct:bot-main]\n대화방 목록에서 완료된 방 숨기기 구현해줘")
+	if got != "대화방 목록에서 완료된 방 숨기기 구현" {
+		t.Fatalf("header lines must be skipped, got %q", got)
+	}
+}
+
+func TestAutoSplitTaskTitleNeverBreaksRunes(t *testing.T) {
+	long := strings.Repeat("가나다라마", 12) // 60 runes, one unbroken token
+	got := autoSplitTaskTitle(long)
+	if !utf8.ValidString(got) {
+		t.Fatalf("auto-split title %q broke a multi-byte rune", got)
+	}
+	if n := utf8.RuneCountInString(got); n > maxAutoSplitTitleRunes {
+		t.Fatalf("auto-split title %q has %d runes, want <= %d", got, n, maxAutoSplitTitleRunes)
+	}
+	if strings.ContainsRune(got, utf8.RuneError) {
+		t.Fatalf("auto-split title %q contains a replacement rune", got)
+	}
+
+	// Word-boundary cap: many short words must be cut on a space, never mid-word.
+	source := "서버 로그 분석해서 미응답 요청 원인 찾아서 보고서 작성해줘요"
+	got = autoSplitTaskTitle(source)
+	assertConciseAutoSplitTitle(t, got, source)
+	if !strings.HasSuffix(got, "…") {
+		t.Fatalf("auto-split title %q should be ellipsized when capped", got)
+	}
+}
+
+func TestSplitAutoTaskSendsConciseTitle(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	broker.splitTaskID = 91
+	hc := broker.newHubClient(t, "bot-main")
+	disp := NewAsyncDispatcher(&funcTestHandler{}, AsyncReceptionConfig{
+		Enabled:       true,
+		AutoSplitTask: true,
+		Hub:           hc,
+	})
+
+	source := "아, 그리고 대화 목록에서 업무 대화방은 완료된 것도 계속 보이는데 완료된 거는 사용자가 목록에 안나오게 할수 있는 방법을 제공해 줘."
+	msg := hub.Message{
+		ID:       711,
+		FromID:   "human-ceo",
+		FromRole: "human",
+		FromKind: "human",
+		RoomID:   "direct:bot-main",
+		Text:     source,
+	}
+	taskID, roomID := disp.splitAutoTask(context.Background(), nil, msg, "direct:bot-main", "bot-main")
+	if taskID != 91 || roomID != "task:91" {
+		t.Fatalf("splitAutoTask = (%d, %q), want (91, \"task:91\")", taskID, roomID)
+	}
+	splits := broker.splitSnapshot()
+	if len(splits) != 1 {
+		t.Fatalf("expected 1 split request, got %d: %+v", len(splits), splits)
+	}
+	title := splits[0].Title
+	assertConciseAutoSplitTitle(t, title, source)
+	if strings.HasPrefix(title, "아,") || strings.HasPrefix(title, "그리고") {
+		t.Fatalf("split task title %q must not copy the raw spoken lead-in", title)
 	}
 }

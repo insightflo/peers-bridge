@@ -3,6 +3,8 @@ package connect
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,7 +21,12 @@ const (
 	DefaultAsyncMaxConcurrentRooms = 6
 	defaultAsyncAckHTTPTimeout     = 10 * time.Second
 	defaultAsyncUpdateTaskTimeout  = 5 * time.Second
-	maxAutoSplitTitleRunes         = 60
+	// maxAutoSplitTitleRunes keeps auto-split task room titles compact: a title
+	// reads like a work item, not like the raw spoken sentence that triggered it.
+	maxAutoSplitTitleRunes = 28
+	// autoSplitTitleMinCoreRunes is the shortest core left behind after trimming
+	// conversational chatter (e.g. "수정해줘" -> "수정").
+	autoSplitTitleMinCoreRunes = 2
 
 	// DefaultAsyncSplitMinRunes is the minimum message length required before
 	// auto-splitting a slow human request into a task:#N room by default. It keeps
@@ -778,16 +785,368 @@ func isHumanAsyncMessage(m hub.Message, responderID string) bool {
 	return true
 }
 
-func autoSplitTaskTitle(text string) string {
-	for _, rawLine := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		line := strings.Join(strings.Fields(rawLine), " ")
-		if line == "" {
+// autoSplitCutset is the punctuation every title-shaping step trims, so
+// normalisation, chatter trimming and the word-boundary cap agree.
+const autoSplitCutset = " \t\n\r.,!?…~·:;、。\"'()]"
+
+// autoSplitURLRe matches inline URLs so they never leak into a task room title.
+var autoSplitURLRe = regexp.MustCompile(`https?://\S+`)
+
+// autoSplitHeaderPrefixes are transport/gateway header lines that carry no task
+// intent (lower-cased prefix match).
+var autoSplitHeaderPrefixes = []string{"[room:", "[room ", "[peers-bridge ", "[자동", "[시스템"}
+
+// autoSplitLeadFillers are conversational / STT lead-in fillers stripped
+// iteratively from the front of the candidate title. They are matched only on a
+// word boundary, so "그" never eats the "그" of "그리고" or "그래서".
+var autoSplitLeadFillers = normalizeAutoSplitTokens([]string{
+	"아", "어", "음", "응", "네", "예", "그",
+	"저기", "있잖아", "잠깐만", "근데", "그런데", "그리고", "그다음에",
+	"일단", "혹시", "지금", "방금", "이거", "그거",
+	"그니까", "그러니까", "그래서",
+	"hey", "hi", "well", "so", "and", "also", "actually", "please",
+})
+
+// autoSplitTrailChatter are polite / filler endings trimmed from the end of the
+// candidate title when a clear core survives.
+var autoSplitTrailChatter = normalizeAutoSplitTokens([]string{
+	"해줘요", "해주세요", "해줘", "해 줘", "부탁해요", "부탁해", "좀",
+	"거든", "잖아", "같아", "같거든", "말이야", "보여주잖아", "있잖아",
+})
+
+// autoSplitConcreteMarkers are nouns that make a clause worth putting on the
+// task board, as opposed to a vague lead-in such as "허브봇 좀 이상한데".
+var autoSplitConcreteMarkers = []string{
+	"점검", "미응답", "미완료", "완료", "버그", "오류", "에러", "로그",
+	"목록", "화면", "서버", "데이터", "설정", "알림", "캐시", "테스트",
+	"배포", "수정", "추가", "삭제", "정리", "확인", "api", "ttl", "db",
+}
+
+// autoSplitVagueMarkers weaken a clause: these are complaints / hedges without
+// any actionable content of their own.
+var autoSplitVagueMarkers = []string{"이상한데", "이상해", "이상하다", "뭔가", "어때", "어떻게", "좀"}
+
+// autoSplitConnectives are Korean clause boundaries used only when the sentence
+// candidates are still too long to fit a concise title.
+var autoSplitConnectives = []string{"는데 ", "거든", "잖아", "니까 "}
+
+// normalizeAutoSplitTokens trims trailing punctuation from filler tokens and
+// sorts them longest-first so "그러니까" wins over "그".
+func normalizeAutoSplitTokens(raw []string) []string {
+	out := make([]string, 0, len(raw))
+	for _, tok := range raw {
+		tok = strings.TrimSpace(tok)
+		tok = strings.TrimRight(tok, ".,!?…~·")
+		if tok == "" {
 			continue
 		}
-		if strings.HasPrefix(line, "[Room:") || strings.HasPrefix(line, "[ROOM ") {
-			continue
-		}
-		return textutil.TruncateRunes(line, maxAutoSplitTitleRunes)
+		out = append(out, tok)
 	}
-	return "백그라운드 요청"
+	sort.SliceStable(out, func(i, j int) bool {
+		return utf8.RuneCountInString(out[i]) > utf8.RuneCountInString(out[j])
+	})
+	return out
+}
+
+// isAutoSplitTitleBoundary reports whether r separates a filler token from the
+// meaningful text that follows it.
+func isAutoSplitTitleBoundary(r rune) bool {
+	switch r {
+	case ' ', '\t', '\n', ',', '.', '!', '?', '~', '…', '·', ':', ';', '、', '。', ')', ']', '"', '\'', '\r':
+		return true
+	}
+	return false
+}
+
+// stripAutoSplitLeadFillers removes conversational / STT lead-in fillers from the
+// front of s, one token at a time, until no filler matches.
+func stripAutoSplitLeadFillers(s string) string {
+	for {
+		trimmed := strings.TrimLeft(s, " \t\n\r,.!?…~·:;")
+		low := strings.ToLower(trimmed)
+		matched := false
+		for _, filler := range autoSplitLeadFillers {
+			fl := strings.ToLower(filler)
+			if !strings.HasPrefix(low, fl) {
+				continue
+			}
+			rest := trimmed[len(fl):]
+			if rest != "" {
+				r, _ := utf8.DecodeRuneInString(rest)
+				if !isAutoSplitTitleBoundary(r) {
+					continue
+				}
+			}
+			s = strings.TrimLeft(rest, " \t\n\r,.!?…~·:;")
+			matched = true
+			break
+		}
+		if !matched {
+			return trimmed
+		}
+	}
+}
+
+// trimAutoSplitTrailingChatter drops trailing punctuation and polite / filler
+// endings while a clear core remains.
+func trimAutoSplitTrailingChatter(s string) string {
+	for {
+		s = strings.TrimRight(s, autoSplitCutset)
+		if s == "" {
+			return ""
+		}
+		low := strings.ToLower(s)
+		trimmed := false
+		for _, chatter := range autoSplitTrailChatter {
+			cl := strings.ToLower(chatter)
+			if !strings.HasSuffix(low, cl) {
+				continue
+			}
+			core := strings.TrimRight(s[:len(s)-len(cl)], autoSplitCutset)
+			if utf8.RuneCountInString(core) < autoSplitTitleMinCoreRunes {
+				continue
+			}
+			s = core
+			trimmed = true
+			break
+		}
+		if !trimmed {
+			return s
+		}
+	}
+}
+
+// splitAutoSplitSentences splits on sentence terminators. A "." only ends a
+// sentence when whitespace or the end of the text follows it, so dotted tokens
+// such as hostnames survive intact.
+func splitAutoSplitSentences(s string) []string {
+	runes := []rune(s)
+	var out []string
+	var b strings.Builder
+	flush := func() {
+		segment := strings.Trim(b.String(), autoSplitCutset)
+		b.Reset()
+		if segment != "" {
+			out = append(out, segment)
+		}
+	}
+	for i, r := range runes {
+		terminator := false
+		switch r {
+		case '\n', '\r', '。':
+			terminator = true
+		case '.', '!', '?', '！', '？':
+			terminator = i == len(runes)-1 || runes[i+1] == ' ' || runes[i+1] == '\t' || runes[i+1] == '\n'
+		}
+		if terminator {
+			flush()
+			continue
+		}
+		b.WriteRune(r)
+	}
+	flush()
+	return out
+}
+
+// firstAutoSplitConnective returns the earliest byte index of a Korean
+// connective boundary in s (and its byte length), or (-1, 0).
+func firstAutoSplitConnective(s string) (int, int) {
+	bestIdx, bestLen := -1, 0
+	for _, marker := range autoSplitConnectives {
+		search := 0
+		for search <= len(s)-len(marker) {
+			rel := strings.Index(s[search:], marker)
+			if rel < 0 {
+				break
+			}
+			idx := search + rel
+			if utf8.RuneStart(s[idx]) {
+				if bestIdx < 0 || idx < bestIdx {
+					bestIdx, bestLen = idx, len(marker)
+				}
+				break
+			}
+			search = idx + 1
+		}
+	}
+	return bestIdx, bestLen
+}
+
+// splitAutoSplitConnectives splits s at Korean connective boundaries, keeping
+// each boundary attached to the clause it closes.
+func splitAutoSplitConnectives(s string) []string {
+	var out []string
+	rest := s
+	for {
+		idx, length := firstAutoSplitConnective(rest)
+		if idx <= 0 {
+			if seg := strings.TrimSpace(rest); seg != "" {
+				out = append(out, seg)
+			}
+			return out
+		}
+		cut := idx + length
+		if seg := strings.TrimSpace(rest[:cut]); seg != "" {
+			out = append(out, seg)
+		}
+		rest = rest[cut:]
+	}
+}
+
+// autoSplitClauseScore ranks how actionable / informative a clause is. Concrete
+// details and work markers win over vague complaints.
+func autoSplitClauseScore(clause string) int {
+	low := strings.ToLower(clause)
+	score := 0
+	for _, kw := range autoSplitWorkKeywords {
+		if strings.Contains(low, kw) {
+			score += 4
+			break
+		}
+	}
+	for _, kw := range autoSplitConcreteMarkers {
+		if strings.Contains(low, kw) {
+			score += 3
+		}
+	}
+	if strings.ContainsAny(clause, "0123456789") {
+		score += 2
+	}
+	for _, kw := range autoSplitVagueMarkers {
+		if strings.Contains(low, kw) {
+			score -= 2
+		}
+	}
+	if score < 0 {
+		score = 0
+	}
+	return score
+}
+
+// bestAutoSplitClause cleans every candidate clause and returns the most
+// informative one (earliest wins on a tie).
+func bestAutoSplitClause(clauses []string) string {
+	best := ""
+	bestScore := -1
+	for _, raw := range clauses {
+		clause := trimAutoSplitTrailingChatter(stripAutoSplitLeadFillers(strings.TrimSpace(raw)))
+		if clause == "" {
+			continue
+		}
+		score := autoSplitClauseScore(clause)
+		if score > bestScore {
+			best, bestScore = clause, score
+		}
+	}
+	return best
+}
+
+// selectAutoSplitClause picks the clause that best summarises the request,
+// falling back to Korean connective boundaries when the sentence is still long.
+func selectAutoSplitClause(text string) string {
+	best := bestAutoSplitClause(splitAutoSplitSentences(text))
+	if best == "" {
+		return ""
+	}
+	if utf8.RuneCountInString(best) > maxAutoSplitTitleRunes {
+		if sub := bestAutoSplitClause(splitAutoSplitConnectives(best)); sub != "" {
+			return sub
+		}
+	}
+	return best
+}
+
+// capAutoSplitTitleRunes trims a title to maxAutoSplitTitleRunes on a word
+// boundary, appending "…" only when something was actually cut. Rune-safe.
+func capAutoSplitTitleRunes(s string) string {
+	runes := []rune(s)
+	if len(runes) <= maxAutoSplitTitleRunes {
+		return s
+	}
+	limit := maxAutoSplitTitleRunes - 1
+	cut := -1
+	for i := limit; i > 0; i-- {
+		if runes[i] == ' ' || runes[i] == '\t' {
+			cut = i
+			break
+		}
+	}
+	var head string
+	if cut > 0 {
+		head = strings.TrimRight(string(runes[:cut]), autoSplitCutset)
+	} else {
+		// A single token longer than the cap: the only case where a chop is fine.
+		head = string(runes[:limit])
+	}
+	if head == "" {
+		head = string(runes[:limit])
+	}
+	return head + "…"
+}
+
+// stripAutoSplitURLs drops inline URLs when meaningful words surround them and
+// falls back to the bare hostname when the URL is all there is.
+func stripAutoSplitURLs(line string) string {
+	locs := autoSplitURLRe.FindAllStringIndex(line, -1)
+	if len(locs) == 0 {
+		return line
+	}
+	stripped := strings.Join(strings.Fields(autoSplitURLRe.ReplaceAllString(line, " ")), " ")
+	if utf8.RuneCountInString(strings.Trim(stripped, autoSplitCutset)) >= 2 {
+		return stripped
+	}
+	url := line[locs[0][0]:locs[0][1]]
+	url = strings.TrimPrefix(url, "https://")
+	url = strings.TrimPrefix(url, "http://")
+	if idx := strings.IndexAny(url, "/?#"); idx >= 0 {
+		url = url[:idx]
+	}
+	url = strings.TrimPrefix(url, "www.")
+	url = strings.TrimSpace(url)
+	if url == "" {
+		return stripped
+	}
+	return url
+}
+
+// autoSplitTaskTitle derives a concise task room title from the raw human text
+// that triggered the split. It is fully deterministic (no LLM, no network):
+// normalize, strip STT fillers, pick the most informative clause, drop trailing
+// chatter, then cap on a word boundary.
+func autoSplitTaskTitle(text string) string {
+	line := ""
+	for _, rawLine := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		candidate := strings.Join(strings.Fields(rawLine), " ")
+		if candidate == "" {
+			continue
+		}
+		low := strings.ToLower(candidate)
+		skip := false
+		for _, prefix := range autoSplitHeaderPrefixes {
+			if strings.HasPrefix(low, prefix) {
+				skip = true
+				break
+			}
+		}
+		if skip {
+			continue
+		}
+		line = candidate
+		break
+	}
+	if line == "" {
+		return "백그라운드 요청"
+	}
+
+	line = stripAutoSplitURLs(line)
+	clause := selectAutoSplitClause(line)
+	if clause == "" {
+		clause = stripAutoSplitLeadFillers(line)
+	}
+	clause = trimAutoSplitTrailingChatter(clause)
+	clause = strings.Join(strings.Fields(clause), " ")
+	if clause == "" {
+		return "백그라운드 요청"
+	}
+	return capAutoSplitTitleRunes(clause)
 }
