@@ -529,7 +529,7 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: accent.withValues(alpha: isDark ? 0.14 : 0.09),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppRadius.card),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -708,7 +708,7 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
                 color: cs.onSurface.withValues(alpha: 0.04),
-                borderRadius: BorderRadius.circular(9),
+                borderRadius: BorderRadius.circular(AppRadius.sm),
               ),
               child: Text(
                 item,
@@ -839,7 +839,10 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
               color: isDark
                   ? AppColors.darkCard
                   : cs.surfaceContainerLowest,
-              borderRadius: BorderRadius.circular(12),
+              // Concentric: outer = inner (AppRadius.md actions) + padding + border.
+              borderRadius: BorderRadius.circular(
+                AppRadius.concentric(AppRadius.md, padding: 12),
+              ),
               border: Border.all(
                 color: cs.onSurface.withValues(alpha: 0.08),
                 width: 0.8,
@@ -945,7 +948,10 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
         color: accent.withValues(alpha: isDark ? 0.12 : 0.07),
-        borderRadius: BorderRadius.circular(12),
+        // Concentric: outer = inner (AppRadius.md controls) + padding + border.
+        borderRadius: BorderRadius.circular(
+          AppRadius.concentric(AppRadius.md, padding: 12),
+        ),
         border: Border.all(color: accent.withValues(alpha: 0.30)),
       ),
       child: Column(
@@ -1100,7 +1106,10 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
         color: isDark ? AppColors.darkCard : cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(12),
+        // Concentric: outer = inner (AppRadius.md controls) + padding + border.
+        borderRadius: BorderRadius.circular(
+          AppRadius.concentric(AppRadius.md, padding: 12),
+        ),
         border: Border.all(
           color: cs.onSurface.withValues(alpha: 0.08),
           width: 0.8,
@@ -1214,7 +1223,7 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.16),
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(AppRadius.pill),
         border: Border.all(color: color.withValues(alpha: 0.36)),
       ),
       child: Text(
@@ -1304,7 +1313,10 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: isDark ? AppColors.darkCard : cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(12),
+        // Concentric: outer = inner (AppRadius.md actions) + padding + border.
+        borderRadius: BorderRadius.circular(
+          AppRadius.concentric(AppRadius.md, padding: 12),
+        ),
         border: Border.all(
           color: cs.onSurface.withValues(alpha: 0.08),
           width: 0.8,
@@ -1334,7 +1346,7 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
                 ),
                 decoration: BoxDecoration(
                   color: accent.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
                 ),
                 child: Text(
                   mission.statusLabel,
@@ -1368,7 +1380,7 @@ class _HubBotOpsSheetState extends State<HubBotOpsSheet> {
               children: [
                 Expanded(
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(999),
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
                     child: LinearProgressIndicator(
                       key: ValueKey('hubbot-ops-mission-progress-${mission.id}'),
                       value: mission.progress.clamp(0.0, 1.0),

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_theme.dart';
+
 /// Protects modal bottom sheet content against both Android 15+ edge-to-edge
 /// bottom system navigation bars (`SafeArea(top: false)`) and the soft
 /// keyboard (`MediaQuery.viewInsetsOf(context).bottom`) with zero
@@ -56,6 +58,10 @@ class AppSheetSafeArea extends StatelessWidget {
 
 /// Opens a modal bottom sheet with top/side safe-area protection
 /// (`useSafeArea: true`) and [AppSheetSafeArea] bottom protection.
+///
+/// Unless the caller overrides them, the sheet keeps the soft concentric
+/// [AppRadius.sheet] top corners from `bottomSheetTheme` and clips its content
+/// to that silhouette, so no child surface paints a sharper corner over it.
 Future<T?> showAppModalBottomSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -73,8 +79,14 @@ Future<T?> showAppModalBottomSheet<T>({
     useSafeArea: true,
     showDragHandle: showDragHandle,
     backgroundColor: backgroundColor,
-    shape: shape,
-    clipBehavior: clipBehavior,
+    shape:
+        shape ??
+        const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(AppRadius.sheet),
+          ),
+        ),
+    clipBehavior: clipBehavior ?? Clip.antiAlias,
     isDismissible: isDismissible,
     enableDrag: enableDrag,
     builder: (ctx) => AppSheetSafeArea(child: builder(ctx)),

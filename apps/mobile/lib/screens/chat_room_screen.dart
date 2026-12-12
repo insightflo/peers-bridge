@@ -37,6 +37,15 @@ import 'voice_call_screen.dart';
 typedef PendingAttachmentPicker = Future<List<PendingAttachment>> Function();
 typedef AttachmentLauncher = Future<bool> Function(Uri uri);
 
+/// Soft, shared conversational geometry for every chat bubble variant
+/// (regular, optimistic pending, typing indicator).
+const Radius _kBubbleRadius = Radius.circular(AppRadius.bubble);
+const Radius _kBubbleTailRadius = Radius.circular(AppRadius.bubbleTail);
+
+/// Composer field is a stadium: `AppRadius.pill` keeps the sent/received pill
+/// and the text input on the same geometry.
+const double _kComposerFieldRadius = AppRadius.pill;
+
 /// Splits a chat message into low-latency speech chunks: the first chunk stays
 /// short (<= [firstMax] chars) so cloud TTS begins audible playback quickly,
 /// while remaining sentences are grouped into smooth ~[chunkMax]-char segments.
@@ -1616,7 +1625,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
                 color: cardBg,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(AppRadius.lg),
                 border: Border.all(color: borderColor, width: 1),
               ),
               child: Column(
@@ -6571,10 +6580,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                             )
                           : null,
                       borderRadius: const BorderRadius.only(
-                        topLeft: Radius.circular(14),
-                        topRight: Radius.circular(3),
-                        bottomLeft: Radius.circular(14),
-                        bottomRight: Radius.circular(14),
+                        topLeft: _kBubbleRadius,
+                        topRight: _kBubbleTailRadius,
+                        bottomLeft: _kBubbleRadius,
+                        bottomRight: _kBubbleRadius,
                       ),
                     ),
                     child: Text(
@@ -9486,7 +9495,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                             ),
                                             borderRadius:
                                                 const BorderRadius.horizontal(
-                                                  left: Radius.circular(23),
+                                                  left: Radius.circular(
+                                                    _kComposerFieldRadius,
+                                                  ),
                                                 ),
                                             onTap: () => setState(
                                               () => _createTask = false,
@@ -9543,7 +9554,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                 ),
                               ),
                               border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(23),
+                                borderRadius: BorderRadius.circular(
+                                  _kComposerFieldRadius,
+                                ),
                                 borderSide: BorderSide(
                                   color: isDark
                                       ? Colors.white.withValues(alpha: 0.08)
@@ -9551,7 +9564,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                 ),
                               ),
                               enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(23),
+                                borderRadius: BorderRadius.circular(
+                                  _kComposerFieldRadius,
+                                ),
                                 borderSide: BorderSide(
                                   color: isDark
                                       ? Colors.white.withValues(alpha: 0.08)
@@ -9559,7 +9574,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                 ),
                               ),
                               focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(23),
+                                borderRadius: BorderRadius.circular(
+                                  _kComposerFieldRadius,
+                                ),
                                 borderSide: BorderSide(
                                   color: isDark
                                       ? AppColors.teal
@@ -9829,7 +9846,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           ],
                         ),
                         borderRadius: BorderRadius.circular(
-                          isCompact ? 11 : 14,
+                          AppRadius.avatar(avatarSize),
                         ),
                         boxShadow: [
                           BoxShadow(
@@ -10278,16 +10295,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                         ),
                                       ],
                                       borderRadius: BorderRadius.only(
-                                        topLeft: Radius.circular(
-                                          !alignRight && isFirstInGroup
-                                              ? 3
-                                              : 14,
-                                        ),
-                                        topRight: Radius.circular(
-                                          alignRight && isFirstInGroup ? 3 : 14,
-                                        ),
-                                        bottomLeft: const Radius.circular(14),
-                                        bottomRight: const Radius.circular(14),
+                                        topLeft:
+                                            !alignRight && isFirstInGroup
+                                            ? _kBubbleTailRadius
+                                            : _kBubbleRadius,
+                                        topRight:
+                                            alignRight && isFirstInGroup
+                                            ? _kBubbleTailRadius
+                                            : _kBubbleRadius,
+                                        bottomLeft: _kBubbleRadius,
+                                        bottomRight: _kBubbleRadius,
                                       ),
                                     ),
                                     child: AbsorbPointer(
@@ -12100,8 +12117,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       showDragHandle: true,
       backgroundColor: isDark ? AppColors.darkPanel : AppColors.lightCard,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadius.sheet),
+        ),
       ),
+      clipBehavior: Clip.antiAlias,
       builder: (ctx) {
         final maxHeight = MediaQuery.of(ctx).size.height * 0.78;
         final textColor = isDark ? AppColors.darkText : const Color(0xFF0F172A);
@@ -12340,10 +12360,10 @@ class _TypingIndicatorRowState extends State<_TypingIndicatorRow> {
                               ? AppColors.peerBubbleDark
                               : AppColors.peerBubbleLight,
                           borderRadius: const BorderRadius.only(
-                            topLeft: Radius.circular(4),
-                            topRight: Radius.circular(15),
-                            bottomLeft: Radius.circular(15),
-                            bottomRight: Radius.circular(15),
+                            topLeft: _kBubbleTailRadius,
+                            topRight: _kBubbleRadius,
+                            bottomLeft: _kBubbleRadius,
+                            bottomRight: _kBubbleRadius,
                           ),
                           border: Border.all(
                             color: phaseColor.withValues(alpha: 0.45),
@@ -12858,9 +12878,12 @@ class _LiveWorkDetailSheetState extends State<_LiveWorkDetailSheet> {
         constraints: BoxConstraints(
           maxHeight: MediaQuery.of(context).size.height * 0.72,
         ),
+        clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           color: isDark ? AppColors.darkPanel : AppColors.lightCard,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(AppRadius.sheet),
+          ),
           border: Border(
             top: BorderSide(
               color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
@@ -17131,7 +17154,9 @@ class _ChatSkeletonListState extends State<_ChatSkeletonList>
                                 height: 34,
                                 decoration: BoxDecoration(
                                   color: barColor,
-                                  borderRadius: BorderRadius.circular(12),
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.avatar(34),
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -17141,7 +17166,9 @@ class _ChatSkeletonListState extends State<_ChatSkeletonList>
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
                                 color: baseColor,
-                                borderRadius: BorderRadius.circular(14),
+                                borderRadius: const BorderRadius.all(
+                                  _kBubbleRadius,
+                                ),
                                 border: Border.all(color: barColor, width: 0.8),
                               ),
                               child: Column(
@@ -17153,7 +17180,9 @@ class _ChatSkeletonListState extends State<_ChatSkeletonList>
                                     width: bubbleWidth * 0.72,
                                     decoration: BoxDecoration(
                                       color: barColor,
-                                      borderRadius: BorderRadius.circular(6),
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.xs,
+                                      ),
                                     ),
                                   ),
                                   const SizedBox(height: 8),
@@ -17162,7 +17191,9 @@ class _ChatSkeletonListState extends State<_ChatSkeletonList>
                                     width: bubbleWidth * 0.46,
                                     decoration: BoxDecoration(
                                       color: barColor,
-                                      borderRadius: BorderRadius.circular(6),
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.xs,
+                                      ),
                                     ),
                                   ),
                                 ],

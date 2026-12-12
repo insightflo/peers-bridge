@@ -1146,15 +1146,24 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
         segments: [
           ButtonSegment<String>(
             value: 'subscription',
-            label: Text(s.t('구독 인증', 'Subscription')),
+            label: Text(
+              s.t('구독 인증', 'Subscription'),
+              key: const ValueKey('hubbot-tab-subscription'),
+            ),
           ),
           ButtonSegment<String>(
             value: 'api_key',
-            label: Text(s.t('API 키', 'API Key')),
+            label: Text(
+              s.t('API 키', 'API Key'),
+              key: const ValueKey('hubbot-tab-api-key'),
+            ),
           ),
           ButtonSegment<String>(
             value: 'options',
-            label: Text(s.t('운영 옵션', 'Options')),
+            label: Text(
+              s.t('운영 옵션', 'Options'),
+              key: const ValueKey('hubbot-tab-options'),
+            ),
           ),
         ],
         selected: {_tab},
@@ -1289,7 +1298,10 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: cs.onSurface.withValues(alpha: 0.04),
-              borderRadius: BorderRadius.circular(12),
+              // Concentric: outer = inner (AppRadius.md fields) + padding + border.
+              borderRadius: BorderRadius.circular(
+                AppRadius.concentric(AppRadius.md, padding: 12),
+              ),
               border: Border.all(
                 color: cs.onSurface.withValues(alpha: 0.12),
               ),
@@ -1374,7 +1386,10 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: cs.onSurface.withValues(alpha: 0.04),
-              borderRadius: BorderRadius.circular(12),
+              // Concentric: outer = inner (AppRadius.md fields) + padding + border.
+              borderRadius: BorderRadius.circular(
+                AppRadius.concentric(AppRadius.md, padding: 12),
+              ),
               border: Border.all(
                 color: cs.onSurface.withValues(alpha: 0.12),
               ),
@@ -1500,7 +1515,7 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
                   ),
                   decoration: BoxDecoration(
                     color: cs.onSurface.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(9),
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
                     border: Border.all(
                       color: cs.onSurface.withValues(alpha: 0.12),
                     ),
@@ -1523,7 +1538,10 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: accent.withValues(alpha: isDark ? 0.12 : 0.08),
-              borderRadius: BorderRadius.circular(12),
+              // Concentric: wraps AppRadius.md buttons/pills at 12dp inset.
+              borderRadius: BorderRadius.circular(
+                AppRadius.concentric(AppRadius.md, padding: 12),
+              ),
               border: Border.all(color: accent.withValues(alpha: 0.34)),
             ),
             child: Column(
@@ -2056,7 +2074,10 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(12),
+        // Concentric: wraps AppRadius.md inputs/controls at a 12dp inset.
+        borderRadius: BorderRadius.circular(
+          AppRadius.concentric(AppRadius.md, padding: 12),
+        ),
         border: Border.all(
           color: cs.onSurface.withValues(alpha: 0.10),
           width: 0.8,
@@ -2240,7 +2261,7 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
         color: cs.onSurface.withValues(alpha: 0.04),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(AppRadius.sm),
         border: Border.all(color: cs.onSurface.withValues(alpha: 0.10)),
       ),
       child: Wrap(
@@ -2296,7 +2317,10 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: cs.onSurface.withValues(alpha: 0.03),
-        borderRadius: BorderRadius.circular(10),
+        // Concentric: outer = inner (AppRadius.md install action) + padding + border.
+        borderRadius: BorderRadius.circular(
+          AppRadius.concentric(AppRadius.md, padding: 10),
+        ),
         border: Border.all(color: cs.onSurface.withValues(alpha: 0.10)),
       ),
       child: Column(
@@ -2417,7 +2441,7 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
       width: double.infinity,
       decoration: BoxDecoration(
         color: cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.card),
         border: Border.all(
           color: cs.onSurface.withValues(alpha: 0.10),
           width: 0.8,
@@ -2537,7 +2561,7 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.16),
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(AppRadius.pill),
         border: Border.all(color: color.withValues(alpha: 0.36)),
       ),
       child: Text(

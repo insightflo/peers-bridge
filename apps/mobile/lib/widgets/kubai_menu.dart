@@ -4,8 +4,11 @@ import 'app_sheet.dart';
 import 'kubai_icon.dart';
 
 /// Unified sleek floating card container matching the web `.ktm-pop-card`
-/// aesthetic (`14–16dp` rounded corners, crisp hairline border, soft surface
-/// elevation, and optional [AppSheetSafeArea] bottom protection).
+/// aesthetic ([AppRadius.card] `18dp` smooth corners, crisp hairline border,
+/// soft surface elevation, and optional [AppSheetSafeArea] bottom protection).
+///
+/// Single-layer surface: one clip + one border, so the card never draws a
+/// second, sharper border inside its rounded silhouette.
 class KubaiMenuCard extends StatelessWidget {
   const KubaiMenuCard({
     super.key,
@@ -16,7 +19,7 @@ class KubaiMenuCard extends StatelessWidget {
     this.trailing,
     this.padding = const EdgeInsets.symmetric(vertical: 6),
     this.margin = EdgeInsets.zero,
-    this.borderRadius = AppRadius.md,
+    this.borderRadius = AppRadius.card,
     this.showDividers = true,
     this.useSheetSafeArea = false,
     this.backgroundColor,
@@ -61,7 +64,7 @@ class KubaiMenuCard extends StatelessWidget {
                   height: 30,
                   decoration: BoxDecoration(
                     color: accent.withValues(alpha: isDark ? 0.14 : 0.10),
-                    borderRadius: BorderRadius.circular(9),
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
                     border: Border.all(
                       color: accent.withValues(alpha: isDark ? 0.28 : 0.22),
                       width: 0.8,
@@ -238,7 +241,7 @@ class KubaiMenuRow extends StatelessWidget {
                 height: 32,
                 decoration: BoxDecoration(
                   color: iconColor.withValues(alpha: selected ? 0.18 : 0.11),
-                  borderRadius: BorderRadius.circular(9),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
                 ),
                 child: Center(
                   child: KubaiDuoIcon(
@@ -298,7 +301,7 @@ class KubaiMenuRow extends StatelessWidget {
 
     final interactive = InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(AppRadius.md),
       child: Ink(
         decoration: BoxDecoration(
           color: selected
@@ -306,7 +309,7 @@ class KubaiMenuRow extends StatelessWidget {
                   alpha: isDark ? 0.10 : 0.08,
                 )
               : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(AppRadius.md),
         ),
         child: row,
       ),
@@ -450,9 +453,7 @@ class KubaiTabStrip<T> extends StatelessWidget {
         ? AppColors.darkBorderSubtle
         : AppColors.lightBorder;
     final activeBg = isDark ? AppColors.darkCard : AppColors.lightCard;
-    final activeBorder = isDark
-        ? AppColors.darkBorder
-        : AppColors.lightBorder;
+    final activeBorder = isDark ? AppColors.darkBorder : AppColors.lightBorder;
     final defaultAccent = isDark ? AppColors.teal : AppColors.chatUnreadLight;
     final inactiveFg = isDark ? AppColors.darkSoft : AppColors.slateLightText;
 
@@ -471,7 +472,7 @@ class KubaiTabStrip<T> extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
         decoration: BoxDecoration(
           color: isSelected ? activeBg : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(AppRadius.sm),
           border: Border.all(
             color: isSelected ? activeBorder : Colors.transparent,
             width: 0.9,
@@ -524,7 +525,7 @@ class KubaiTabStrip<T> extends StatelessWidget {
                       : (isDark
                             ? Colors.white.withValues(alpha: 0.07)
                             : const Color(0xFFE2E8F0)),
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
                 ),
                 child: Text(
                   '${item.badgeCount}',
@@ -549,7 +550,7 @@ class KubaiTabStrip<T> extends StatelessWidget {
           key: item.itemKey,
           type: MaterialType.transparency,
           child: InkWell(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(AppRadius.sm),
             onTap: () => onChanged(item.value),
             child: ConstrainedBox(
               constraints: BoxConstraints(minHeight: innerHeight, minWidth: 48),
@@ -562,11 +563,13 @@ class KubaiTabStrip<T> extends StatelessWidget {
       return (!scrollable && expandTabs) ? Expanded(child: tappable) : tappable;
     }
 
+    // Concentric: outer = inner (AppRadius.sm) + padding (3) + border (1).
+    final trackRadius = AppRadius.concentric(AppRadius.sm, padding: 3);
     final track = Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: trackBg,
-        borderRadius: BorderRadius.circular(13),
+        borderRadius: BorderRadius.circular(trackRadius),
         border: Border.all(color: trackBorder, width: 0.8),
       ),
       child: Row(
@@ -640,7 +643,7 @@ class KubaiSheetHeader extends StatelessWidget {
                   color: isDark
                       ? Colors.white.withValues(alpha: 0.16)
                       : const Color(0xFFCBD5E1),
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
                 ),
               ),
             ),
@@ -653,7 +656,7 @@ class KubaiSheetHeader extends StatelessWidget {
                 height: 34,
                 decoration: BoxDecoration(
                   color: accent.withValues(alpha: isDark ? 0.16 : 0.10),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
                   border: Border.all(
                     color: accent.withValues(alpha: isDark ? 0.30 : 0.22),
                     width: 0.8,

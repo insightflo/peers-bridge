@@ -768,7 +768,7 @@ class _PeersTabState extends State<PeersTab> {
                 ),
                 decoration: BoxDecoration(
                   color: isDark ? AppColors.darkPanel : AppColors.lightBg,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
                   border: Border.all(
                     color: isDark
                         ? AppColors.darkBorder
@@ -812,7 +812,7 @@ class _PeersTabState extends State<PeersTab> {
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
                     color: isDark ? AppColors.darkPanel : AppColors.lightBg,
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
                     border: Border.all(
                       color: isDark
                           ? AppColors.darkBorder
@@ -906,7 +906,7 @@ class _PeersTabState extends State<PeersTab> {
                 ),
                 decoration: BoxDecoration(
                   color: isDark ? AppColors.darkPanel : AppColors.lightBg,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
                   border: Border.all(
                     color: isDark
                         ? AppColors.darkBorder
@@ -1000,7 +1000,7 @@ class _PeersTabState extends State<PeersTab> {
                     ),
                     decoration: BoxDecoration(
                       color: isDark ? AppColors.darkPanel : AppColors.lightBg,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(AppRadius.sm),
                       border: Border.all(
                         color: isDark
                             ? AppColors.darkBorder
@@ -1407,7 +1407,7 @@ class _PeersTabState extends State<PeersTab> {
                             color: isDark
                                 ? AppColors.darkPanel
                                 : AppColors.lightBg,
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(AppRadius.sm),
                             border: Border.all(
                               color: isDark
                                   ? AppColors.darkBorder
@@ -1513,12 +1513,12 @@ class _PeersTabState extends State<PeersTab> {
       child: InkWell(
         key: ValueKey('peer-update-${peer.id}'),
         onTap: () => _showAdapterUpdateSheet(context, peer),
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(AppRadius.pill),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
           decoration: BoxDecoration(
             color: accent.withValues(alpha: isDark ? 0.16 : 0.14),
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: BorderRadius.circular(AppRadius.pill),
             border: Border.all(
               color: accent.withValues(alpha: isDark ? 0.50 : 0.55),
               width: 0.9,
@@ -2209,7 +2209,9 @@ class _PeersTabState extends State<PeersTab> {
                         height: 42,
                         decoration: BoxDecoration(
                           color: barColor,
-                          borderRadius: BorderRadius.circular(15),
+                          borderRadius: BorderRadius.circular(
+                            AppRadius.avatar(42),
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -2247,7 +2249,7 @@ class _PeersTabState extends State<PeersTab> {
                         height: 20,
                         decoration: BoxDecoration(
                           color: softBarColor,
-                          borderRadius: BorderRadius.circular(999),
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
                         ),
                       ),
                     ],
@@ -2358,7 +2360,7 @@ class _PeersTabState extends State<PeersTab> {
                             ),
                             decoration: BoxDecoration(
                               color: pillBg,
-                              borderRadius: BorderRadius.circular(999),
+                              borderRadius: BorderRadius.circular(AppRadius.pill),
                               border: Border.all(
                                 color: errBorder.withValues(alpha: 0.55),
                               ),
@@ -2488,7 +2490,7 @@ class _PeersTabState extends State<PeersTab> {
       margin: const EdgeInsets.only(top: 3, bottom: 3),
       decoration: BoxDecoration(
         color: isDark ? AppColors.darkPanel : AppColors.lightCard,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.card),
         border: Border.all(
           color: isDark ? AppColors.darkBorderSubtle : AppColors.lightBorder,
         ),
@@ -2508,7 +2510,7 @@ class _PeersTabState extends State<PeersTab> {
                 color: Colors.transparent,
                 child: InkWell(
                   key: ValueKey('peers-host-toggle-${group.key}'),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(AppRadius.card),
                   onTap: onToggle,
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(minHeight: 48),
@@ -2580,7 +2582,7 @@ class _PeersTabState extends State<PeersTab> {
                                   ),
                                   decoration: BoxDecoration(
                                     color: healthBg,
-                                    borderRadius: BorderRadius.circular(999),
+                                    borderRadius: BorderRadius.circular(AppRadius.pill),
                                     border: Border.all(
                                       color: healthFg.withValues(alpha: 0.4),
                                       width: 0.8,
@@ -2608,7 +2610,7 @@ class _PeersTabState extends State<PeersTab> {
                                       color: isDark
                                           ? const Color(0xFF1E293B)
                                           : const Color(0xFFF1F5F9),
-                                      borderRadius: BorderRadius.circular(999),
+                                      borderRadius: BorderRadius.circular(AppRadius.pill),
                                     ),
                                     child: Text(
                                       s.t('오프라인', 'OFFLINE'),
@@ -2736,7 +2738,7 @@ class _PeersTabState extends State<PeersTab> {
           color: Colors.transparent,
           child: InkWell(
             key: ValueKey('peers-metric-$filterKey'),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(AppRadius.sm),
             onTap: () {
               setState(() {
                 _metricFilter = (_metricFilter == filterKey)
@@ -2753,7 +2755,7 @@ class _PeersTabState extends State<PeersTab> {
                   color: isSelected
                       ? color.withValues(alpha: isDark ? 0.16 : 0.12)
                       : Colors.transparent,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
                   border: Border.all(
                     color: isSelected
                         ? color.withValues(alpha: 0.65)
@@ -2978,7 +2980,7 @@ class _PeersTabState extends State<PeersTab> {
                           ),
                           decoration: BoxDecoration(
                             color: AppColors.teal.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(999),
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
                           ),
                           child: Text(
                             modeLabel,
@@ -3001,7 +3003,7 @@ class _PeersTabState extends State<PeersTab> {
                           ),
                           decoration: BoxDecoration(
                             color: statusColor.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(999),
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
                           ),
                           child: Text(
                             isWorking
@@ -3138,7 +3140,9 @@ class _PeersTabState extends State<PeersTab> {
                                   end: Alignment.bottomRight,
                                   colors: avatarGrad,
                                 ),
-                                borderRadius: BorderRadius.circular(15),
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.avatar(42),
+                                ),
                                 boxShadow: isOffline
                                     ? const []
                                     : [
@@ -3277,7 +3281,7 @@ class _PeersTabState extends State<PeersTab> {
                         color: stateColor.withValues(
                           alpha: isDark ? 0.15 : 0.08,
                         ),
-                        borderRadius: BorderRadius.circular(999),
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
                         border: Border.all(
                           color: stateColor.withValues(alpha: 0.35),
                           width: 0.8,
@@ -3354,7 +3358,7 @@ class _PeersTabState extends State<PeersTab> {
                   color: isDark
                       ? const Color(0xFF2B2111)
                       : const Color(0xFFFFFBEB),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
                   border: Border.all(
                     color: degradedColor.withValues(alpha: 0.38),
                     width: 0.9,
@@ -3443,7 +3447,7 @@ class _PeersTabState extends State<PeersTab> {
                                   vertical: 8,
                                 ),
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(AppRadius.sm),
                                 ),
                               ),
                               onPressed: reconnecting
@@ -3492,7 +3496,7 @@ class _PeersTabState extends State<PeersTab> {
                                   vertical: 8,
                                 ),
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(AppRadius.sm),
                                 ),
                               ),
                               onPressed: reconnecting
@@ -3542,7 +3546,7 @@ class _PeersTabState extends State<PeersTab> {
                       vertical: 8,
                     ),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(AppRadius.sm),
                     ),
                   ),
                     onPressed: () {
@@ -3691,7 +3695,7 @@ class _PeersTabState extends State<PeersTab> {
           child: InkWell(
             key: key,
             onTap: onTap,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppRadius.sm),
             child: Center(
               widthFactor: 1.0,
               heightFactor: 1.0,
@@ -3702,7 +3706,7 @@ class _PeersTabState extends State<PeersTab> {
                   color: (color ?? cs.onSurface).withValues(
                     alpha: isDark ? 0.08 : 0.06,
                   ),
-                  borderRadius: BorderRadius.circular(9),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
                 ),
                 alignment: Alignment.center,
                 child: Icon(icon, size: 17, color: iconColor),
@@ -4070,7 +4074,7 @@ class _PeerDiagnosticsSheet extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
           decoration: BoxDecoration(
             color: isDark ? AppColors.darkCard : AppColors.lightBg,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppRadius.card),
             border: Border.all(
               color: isDark ? AppColors.darkBorderSubtle : AppColors.lightBorder,
             ),
@@ -4202,7 +4206,7 @@ class _PeerDiagnosticsSheet extends StatelessWidget {
                     ),
                     decoration: BoxDecoration(
                       color: statusBg,
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
                       border: Border.all(
                         color: statusFg.withValues(alpha: 0.4),
                       ),
@@ -4224,7 +4228,7 @@ class _PeerDiagnosticsSheet extends StatelessWidget {
                       ),
                       decoration: BoxDecoration(
                         color: accentFg.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(999),
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
                       ),
                       child: Text(
                         s.t('호스트 노드', 'Host Node'),
@@ -4271,7 +4275,7 @@ class _PeerDiagnosticsSheet extends StatelessWidget {
                 ),
                 decoration: BoxDecoration(
                   color: isDark ? AppColors.darkCard : AppColors.lightCard,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(AppRadius.card),
                   border: Border.all(
                     color: isDark
                         ? AppColors.darkBorderSubtle
@@ -4582,7 +4586,10 @@ class _AddBotSheetState extends State<_AddBotSheet> {
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
                   color: calloutBg,
-                  borderRadius: BorderRadius.circular(12),
+                  // Concentric: outer = inner (AppRadius.md controls) + padding + border.
+                  borderRadius: BorderRadius.circular(
+                    AppRadius.concentric(AppRadius.md, padding: 12),
+                  ),
                   border: Border.all(color: calloutBorder),
                 ),
                 child: Row(
@@ -4593,7 +4600,7 @@ class _AddBotSheetState extends State<_AddBotSheet> {
                       height: 30,
                       decoration: BoxDecoration(
                         color: badgeBg,
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(AppRadius.xs),
                       ),
                       child: Icon(
                         Icons.dns_rounded,
@@ -4614,7 +4621,7 @@ class _AddBotSheetState extends State<_AddBotSheet> {
                             ),
                             decoration: BoxDecoration(
                               color: badgeBg,
-                              borderRadius: BorderRadius.circular(999),
+                              borderRadius: BorderRadius.circular(AppRadius.pill),
                             ),
                             child: Text(
                               s.t('호스트 자동 등록', 'Auto-Host Registration'),
@@ -5477,7 +5484,7 @@ class _HostCliDaemonSheetState extends State<_HostCliDaemonSheet> {
                             ),
                             decoration: BoxDecoration(
                               color: cardBg,
-                              borderRadius: BorderRadius.circular(10),
+                              borderRadius: BorderRadius.circular(AppRadius.sm),
                               border: Border.all(color: borderCol),
                             ),
                             child: Row(
@@ -5586,7 +5593,7 @@ class _HostCliDaemonSheetState extends State<_HostCliDaemonSheet> {
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
                             color: cardBg,
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(AppRadius.sm),
                             border: Border.all(color: borderCol),
                           ),
                           child: Text(
@@ -5614,7 +5621,10 @@ class _HostCliDaemonSheetState extends State<_HostCliDaemonSheet> {
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
                                 color: cardBg,
-                                borderRadius: BorderRadius.circular(12),
+                                // Concentric: outer = inner (AppRadius.md fields) + padding + border.
+                                borderRadius: BorderRadius.circular(
+                                  AppRadius.concentric(AppRadius.md, padding: 12),
+                                ),
                                 border: Border.all(color: borderCol),
                               ),
                               child: Column(
@@ -5674,7 +5684,7 @@ class _HostCliDaemonSheetState extends State<_HostCliDaemonSheet> {
                                                       : cs.surfaceContainerHighest,
                                                   borderRadius:
                                                       BorderRadius.circular(
-                                                        999,
+                                                        AppRadius.pill,
                                                       ),
                                                 ),
                                                 child: Text(
@@ -6019,7 +6029,7 @@ class _ConnectPcCommandSectionState extends State<_ConnectPcCommandSection> {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
                 color: remaskBg,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(AppRadius.sm),
                 border: Border.all(color: remaskBorder),
               ),
               child: Wrap(
@@ -6076,7 +6086,7 @@ class _ConnectPcCommandSectionState extends State<_ConnectPcCommandSection> {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
           decoration: BoxDecoration(
             color: isDark ? AppColors.darkPanel : AppColors.lightBg,
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(AppRadius.sm),
             border: Border.all(
               color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
             ),

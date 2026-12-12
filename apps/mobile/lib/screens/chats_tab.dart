@@ -806,7 +806,7 @@ class _ChatsTabState extends State<ChatsTab> {
               Color.lerp(fallbackAccent, Colors.black, 0.16)!,
             ],
           ),
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(AppRadius.avatar(50)),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.10),
@@ -819,13 +819,13 @@ class _ChatsTabState extends State<ChatsTab> {
         child: const Icon(Icons.groups_rounded, color: Colors.white, size: 24),
       );
     }
-    Widget miniTile(String label, Color color, double size, double radius) {
+    Widget miniTile(String label, Color color, double size) {
       return Container(
         width: size,
         height: size,
         decoration: BoxDecoration(
           color: color,
-          borderRadius: BorderRadius.circular(radius),
+          borderRadius: BorderRadius.circular(AppRadius.avatar(size)),
         ),
         alignment: Alignment.center,
         child: Text(
@@ -854,7 +854,6 @@ class _ChatsTabState extends State<ChatsTab> {
               m.label,
               AppColors.avatarColorFor(m.id),
               members.length == 2 ? 23 : 23,
-              9,
             ),
         ],
       ),
@@ -874,7 +873,7 @@ class _ChatsTabState extends State<ChatsTab> {
       width: 50,
       height: 50,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(AppRadius.avatar(50)),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.10),
@@ -884,7 +883,7 @@ class _ChatsTabState extends State<ChatsTab> {
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(AppRadius.avatar(50)),
         child: Row(
           children: [
             Expanded(
@@ -1489,7 +1488,9 @@ class _ChatsTabState extends State<ChatsTab> {
                                   ),
                                   color: Colors.transparent,
                                   child: InkWell(
-                                    borderRadius: BorderRadius.circular(14),
+                                    borderRadius: BorderRadius.circular(
+                                      AppRadius.card,
+                                    ),
                                     onTap: () {
                                       if (isMulti) {
                                         _showApprovalBatchTriageSheet(context);
@@ -1513,7 +1514,9 @@ class _ChatsTabState extends State<ChatsTab> {
                                         color: AppColors.amber.withValues(
                                           alpha: 0.13,
                                         ),
-                                        borderRadius: BorderRadius.circular(14),
+                                        borderRadius: BorderRadius.circular(
+                                          AppRadius.card,
+                                        ),
                                         border: Border.all(
                                           color: AppColors.amber.withValues(
                                             alpha: 0.38,
@@ -1636,7 +1639,7 @@ class _ChatsTabState extends State<ChatsTab> {
                                                   ? AppColors.amber
                                                   : cs.onSurface)
                                               .withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(999),
+                                      borderRadius: BorderRadius.circular(AppRadius.pill),
                                     ),
                                     child: Text(
                                       '$count',
@@ -1698,7 +1701,7 @@ class _ChatsTabState extends State<ChatsTab> {
                                       color: AppColors.violet.withValues(
                                         alpha: 0.14,
                                       ),
-                                      borderRadius: BorderRadius.circular(999),
+                                      borderRadius: BorderRadius.circular(AppRadius.pill),
                                     ),
                                     child: Text(
                                       '$count',
@@ -1774,7 +1777,7 @@ class _ChatsTabState extends State<ChatsTab> {
             height: 50,
             decoration: BoxDecoration(
               color: baseColor,
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(AppRadius.avatar(50)),
             ),
           ),
           const SizedBox(width: 13),
@@ -1790,7 +1793,7 @@ class _ChatsTabState extends State<ChatsTab> {
                         height: 14,
                         decoration: BoxDecoration(
                           color: baseColor,
-                          borderRadius: BorderRadius.circular(6),
+                          borderRadius: BorderRadius.circular(AppRadius.xs),
                         ),
                       ),
                     ),
@@ -1800,7 +1803,7 @@ class _ChatsTabState extends State<ChatsTab> {
                       height: 11,
                       decoration: BoxDecoration(
                         color: softColor,
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BorderRadius.circular(AppRadius.xs),
                       ),
                     ),
                   ],
@@ -1811,7 +1814,7 @@ class _ChatsTabState extends State<ChatsTab> {
                   width: double.infinity,
                   decoration: BoxDecoration(
                     color: softColor,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(AppRadius.xs),
                   ),
                 ),
               ],
@@ -1839,7 +1842,7 @@ class _ChatsTabState extends State<ChatsTab> {
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
         decoration: BoxDecoration(
           color: AppColors.amber.withValues(alpha: isDark ? 0.14 : 0.12),
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(AppRadius.card),
           border: Border.all(
             color: AppColors.amber.withValues(alpha: 0.42),
           ),
@@ -2159,7 +2162,7 @@ class _ChatsTabState extends State<ChatsTab> {
                           ),
                           decoration: BoxDecoration(
                             color: accent.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(999),
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
                           ),
                           child: Text(
                             badgeLabel,
@@ -2181,7 +2184,7 @@ class _ChatsTabState extends State<ChatsTab> {
                             ),
                             decoration: BoxDecoration(
                               color: workingColor.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(999),
+                              borderRadius: BorderRadius.circular(AppRadius.pill),
                             ),
                             child: Text(
                               s.t('작업 중', 'Working'),
@@ -2203,7 +2206,7 @@ class _ChatsTabState extends State<ChatsTab> {
                             ),
                             decoration: BoxDecoration(
                               color: AppColors.amber.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(999),
+                              borderRadius: BorderRadius.circular(AppRadius.pill),
                             ),
                             child: Text(
                               s.t(
@@ -2379,14 +2382,14 @@ class _ChatsTabState extends State<ChatsTab> {
           color: Colors.transparent,
           child: InkWell(
             key: const ValueKey('chats-completed-manage-btn'),
-            borderRadius: BorderRadius.circular(13),
+            borderRadius: BorderRadius.circular(AppRadius.md),
             onTap: () => unawaited(_showCompletedTaskManageSheet(context)),
             child: Container(
               height: 40,
               padding: EdgeInsets.symmetric(horizontal: count > 0 ? 9 : 8),
               decoration: BoxDecoration(
                 color: isDark ? AppColors.darkPanel : AppColors.lightBg,
-                borderRadius: BorderRadius.circular(13),
+                borderRadius: BorderRadius.circular(AppRadius.md),
                 border: Border.all(
                   color: isDark
                       ? AppColors.darkBorderSubtle
@@ -2623,6 +2626,7 @@ class _ChatsTabState extends State<ChatsTab> {
         key: isTaskTopic
             ? ValueKey('task-topic-row-$roomId')
             : ValueKey('chat-room-row-$roomId'),
+        borderRadius: BorderRadius.circular(AppRadius.card),
         onTap: () {
           Navigator.of(context).push(
             MaterialPageRoute(
@@ -2668,7 +2672,9 @@ class _ChatsTabState extends State<ChatsTab> {
                             end: Alignment.bottomRight,
                             colors: avatarGrad,
                           ),
-                          borderRadius: BorderRadius.circular(18),
+                          borderRadius: BorderRadius.circular(
+                            AppRadius.avatar(50),
+                          ),
                           boxShadow: isOfflinePeer
                               ? const []
                               : [
@@ -2809,7 +2815,7 @@ class _ChatsTabState extends State<ChatsTab> {
                                       color: isDark
                                           ? AppColors.primaryBg
                                           : const Color(0xFFE0F5F1),
-                                      borderRadius: BorderRadius.circular(4),
+                                      borderRadius: BorderRadius.circular(AppRadius.xs),
                                     ),
                                     child: Text(
                                       assignedFolder,
@@ -2874,7 +2880,7 @@ class _ChatsTabState extends State<ChatsTab> {
                                     ),
                                     decoration: BoxDecoration(
                                       color: badgeColor.withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(4),
+                                      borderRadius: BorderRadius.circular(AppRadius.xs),
                                       border: Border.all(
                                         color: badgeColor.withValues(
                                           alpha: 0.45,
@@ -2946,7 +2952,7 @@ class _ChatsTabState extends State<ChatsTab> {
                                     color: isDark
                                         ? AppColors.unreadBadgeDarkBg
                                         : AppColors.roseLightText,
-                                    borderRadius: BorderRadius.circular(999),
+                                    borderRadius: BorderRadius.circular(AppRadius.pill),
                                   ),
                                   child: Text(
                                     unread > 99 ? '99+' : '$unread',
@@ -2979,7 +2985,7 @@ class _ChatsTabState extends State<ChatsTab> {
                                       color: isDark
                                           ? const Color(0xFF2B2110)
                                           : const Color(0xFFFFFBEB),
-                                      borderRadius: BorderRadius.circular(999),
+                                      borderRadius: BorderRadius.circular(AppRadius.pill),
                                       border: Border.all(
                                         color: isDark
                                             ? const Color(0xFF785116)
@@ -3256,7 +3262,10 @@ class _CompletedTaskRoomsSheetState extends State<_CompletedTaskRoomsSheet> {
                     color: isDark
                         ? Colors.white.withValues(alpha: 0.04)
                         : const Color(0xFFF8FAFC),
-                    borderRadius: BorderRadius.circular(12),
+                    // Concentric: outer = inner (AppRadius.md actions) + padding + border.
+                    borderRadius: BorderRadius.circular(
+                      AppRadius.concentric(AppRadius.md, padding: 10),
+                    ),
                     border: Border.all(
                       color: isDark
                           ? AppColors.darkBorder
@@ -3558,8 +3567,8 @@ class _ApprovalBatchTriageSheetState extends State<_ApprovalBatchTriageSheet> {
                                           alpha: 0.14,
                                         ),
                                         borderRadius: BorderRadius.circular(
-                                          999,
-                                        ),
+                                        AppRadius.pill,
+                                      ),
                                       ),
                                       child: Text(
                                         approval.requesterAlias.isNotEmpty
