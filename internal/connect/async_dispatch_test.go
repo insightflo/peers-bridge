@@ -505,11 +505,14 @@ func TestAsyncDispatcherAutoSplitTaskAndLoopGuards(t *testing.T) {
 	}
 
 	updates := broker.updateSnapshot()
-	if len(updates) != 1 || updates[0]["status"] != "review" || int64(updates[0]["id"].(float64)) != 77 {
-		t.Fatalf("expected UpdateTask(77, review) on completion, got %+v", updates)
+	if len(updates) != 1 || int64(updates[0]["id"].(float64)) != 77 {
+		t.Fatalf("expected UpdateTask(77) on completion, got %+v", updates)
 	}
-	if note := fmt.Sprint(updates[0]["latest_update"]); !strings.Contains(note, "확인 대기") {
-		t.Fatalf("expected review note waiting for human confirmation, got %q", note)
+	if status, ok := updates[0]["status"]; ok {
+		t.Fatalf("split completion MUST NOT send a status (task stays in_progress until a human marks it done), got %+v", status)
+	}
+	if note := fmt.Sprint(updates[0]["latest_update"]); !strings.Contains(note, "백그라운드 응답 도착") {
+		t.Fatalf("expected background-reply note keeping the task in_progress, got %q", note)
 	}
 
 	foundTaskPhase := false
@@ -1199,11 +1202,14 @@ func TestAsyncDispatcherSilentAckAutoSplitSplitsQuietlyAndCompletesTask(t *testi
 		t.Fatal("silent split must mark AsyncAckWasSent so duplicate ⏳ notices are suppressed")
 	}
 	updates := broker.updateSnapshot()
-	if len(updates) != 1 || updates[0]["status"] != "review" || int64(updates[0]["id"].(float64)) != 55 {
-		t.Fatalf("expected UpdateTask(55, review) on completion, got %+v", updates)
+	if len(updates) != 1 || int64(updates[0]["id"].(float64)) != 55 {
+		t.Fatalf("expected UpdateTask(55) on completion, got %+v", updates)
 	}
-	if note := fmt.Sprint(updates[0]["latest_update"]); !strings.Contains(note, "확인 대기") {
-		t.Fatalf("expected review note waiting for human confirmation, got %q", note)
+	if status, ok := updates[0]["status"]; ok {
+		t.Fatalf("split completion MUST NOT send a status (task stays in_progress until a human marks it done), got %+v", status)
+	}
+	if note := fmt.Sprint(updates[0]["latest_update"]); !strings.Contains(note, "백그라운드 응답 도착") {
+		t.Fatalf("expected background-reply note keeping the task in_progress, got %q", note)
 	}
 	foundTaskPhase := false
 	for _, c := range sender.snapshot() {

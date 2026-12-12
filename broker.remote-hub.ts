@@ -6783,8 +6783,11 @@ function advanceTasksOnBotActivity(peerId: string, state: string, detail: string
       break;
     }
     if (state === "waiting") {
+      // `waiting` is a heartbeat, not completion. Keep the task active (queued ->
+      // in_progress, in_progress stays in_progress) and only refresh the note.
+      // Only a human (explicit PATCH /api/tasks/:id) moves it to review/done.
       db.run(
-        "UPDATE tasks SET status = 'review', latest_update = CASE WHEN ? != '' THEN ? ELSE latest_update END, updated_at = ? WHERE id = ?",
+        "UPDATE tasks SET status = CASE WHEN status = 'queued' THEN 'in_progress' ELSE status END, latest_update = CASE WHEN ? != '' THEN ? ELSE latest_update END, updated_at = ? WHERE id = ?",
         [detail, detail, now, row.id],
       );
       touched = true;
@@ -7070,12 +7073,13 @@ function advanceTasksOnBotReply(params: {
   }
   if (!match) return;
 
-  const assignees = parseRoomMembersJson(match.assignees_json);
   const responded = parseRoomMembersJson(match.responded_json);
   const interim = isInterimBotProgress(params.botId, params.text);
   if (!interim && !responded.includes(params.botId)) responded.push(params.botId);
-  const allResponded = !interim && (assignees.length <= 1 || assignees.every((id) => responded.includes(id)));
-  const nextStatus: TaskStatus = allResponded ? "review" : "in_progress";
+  // A bot reply never completes a task: it only moves `queued` forward to
+  // `in_progress` and preserves whatever status the task already had. Human-owned
+  // completion stays with an explicit PATCH /api/tasks/:id.
+  const nextStatus: TaskStatus = match.status === "queued" ? "in_progress" : match.status;
   const now = new Date().toISOString();
   const snippet = clipTaskSnippet(params.text, 180);
   const updatesJson = appendTaskUpdate(match.updates_json, { at: now, by: params.botId, kind: "reply", text: snippet });
