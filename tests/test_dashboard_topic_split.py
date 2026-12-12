@@ -824,5 +824,476 @@ const showToast = (msg, kind) => { toasts.push({ msg, kind }); };
         self.assertIn("업무 #77", res["okState"]["toasts"][0]["msg"])
 
 
+HEADER_EMOJI_RE = re.compile(
+    "[\U0001F000-\U0001FAFF\u2190-\u21FF\u2300-\u23FF\u2600-\u27BF\u2B00-\u2BFF\uFE0F]"
+)
+FORBIDDEN_CONFIRM_EMOJIS = (
+    "\u2705",
+    "\U0001F4CB",
+    "\U0001F440",
+    "\u26A1",
+    "\U0001F4CC",
+    "\U0001F500",
+    "\u2728",
+    "\U0001F4AC",
+    "\U0001F680",
+    "\u23F3",
+    "\u00d7",
+)
+
+
+def _slice(html: str, start_marker: str, end_marker: str) -> str:
+    start = html.index(start_marker)
+    end = html.index(end_marker, start) + len(end_marker)
+    return html[start:end]
+
+
+def _slice_until(html: str, start_marker: str, end_marker: str) -> str:
+    start = html.index(start_marker)
+    return html[start : html.index(end_marker, start)]
+
+
+class DashboardTaskReviewControlsStaticTests(unittest.TestCase):
+    """Static contract for the 1-tap 완료 확인 button + review status chip."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.html = DASHBOARD_PATH.read_text(encoding="utf-8")
+        cls.head_acts_html = cls.html[
+            cls.html.index('<div class="ktm-head-acts">') : cls.html.index("</header>", cls.html.index('<div class="ktm-head-acts">'))
+        ]
+        cls.btn_html = _extract_element_block(
+            cls.head_acts_html, '<button type="button" id="ktmConfirmTaskDoneBtn"', "button"
+        )
+        cls.helpers_src = _slice(
+            cls.html,
+            "// --- Task Room Review Controls",
+            "// --- End Task Room Review Controls ---",
+        )
+        cls.confirm_fn_src = _slice(
+            cls.html, "async function confirmTaskDoneFromHeader() {", "\n}\n// --- End Task Room Review Controls ---"
+        )
+
+    def test_confirm_button_contract_kubai_duotone_svg_aria_and_zero_emojis(self) -> None:
+        self.assertIn('id="ktmConfirmTaskDoneBtn"', self.head_acts_html)
+        self.assertIn("ktm-icon-btn", self.btn_html)
+        self.assertIn("hidden", self.btn_html)
+        self.assertIn('type="button"', self.btn_html)
+        self.assertIn('aria-label="완료 확인"', self.btn_html)
+        self.assertIn('title="완료 확인"', self.btn_html)
+        # Label span keeps setKtmBtnLabel from overwriting the SVG children
+        self.assertIn('<span class="ktm-btn-lbl">완료 확인</span>', self.btn_html)
+
+        for emoji in FORBIDDEN_CONFIRM_EMOJIS:
+            with self.subTest(emoji=emoji):
+                self.assertNotIn(emoji, self.btn_html)
+        self.assertIsNone(HEADER_EMOJI_RE.search(self.btn_html), "Emoji leaked into #ktmConfirmTaskDoneBtn")
+
+        # Kubai duotone SVG contract
+        self.assertIn('viewBox="0 0 24 24"', self.btn_html)
+        self.assertIn('fill="none"', self.btn_html)
+        self.assertIn('stroke="currentColor"', self.btn_html)
+        self.assertIn('stroke-width="1.8"', self.btn_html)
+        self.assertIn('stroke-linecap="round"', self.btn_html)
+        self.assertIn('stroke-linejoin="round"', self.btn_html)
+        self.assertIn('class="ktm-ico-duo"', self.btn_html)
+        self.assertRegex(
+            self.btn_html,
+            r'class="ktm-ico-duo"[^>]*fill="currentColor"[^>]*fill-opacity="0\.14"[^>]*stroke="none"',
+        )
+        self.assertNotRegex(self.btn_html, r'\b(?:fill|stroke)\s*=\s*"#[0-9a-fA-F]+"')
+
+        # Existing header button order (invite < split < delete) must stay intact and the new button
+        # must live inside the same .ktm-head-acts container.
+        invite_idx = self.head_acts_html.index('id="ktmInviteBtn"')
+        split_idx = self.head_acts_html.index('id="ktmSplitTopicBtn"')
+        delete_idx = self.head_acts_html.index('id="ktmDeleteRoomBtn"')
+        confirm_idx = self.head_acts_html.index('id="ktmConfirmTaskDoneBtn"')
+        self.assertLess(invite_idx, split_idx)
+        self.assertLess(split_idx, delete_idx)
+        self.assertLess(confirm_idx, delete_idx)
+
+    def test_confirm_button_wires_patch_tasks_status_done_without_html_writers(self) -> None:
+        self.assertIn("'/api/tasks/' + taskId", self.confirm_fn_src)
+        self.assertIn("method: 'PATCH'", self.confirm_fn_src)
+        self.assertIn("JSON.stringify({ status: 'done' })", self.confirm_fn_src)
+        self.assertIn("await refresh()", self.confirm_fn_src)
+        # Auto-hide only when the preference is ON, using the existing helper
+        self.assertIn("hiddenTaskRoomPrefs.auto_hide_completed === true", self.confirm_fn_src)
+        self.assertIn("hideCompletedTaskRoom(roomId)", self.confirm_fn_src)
+
+        click_block = _slice_until(
+            self.html, "if ($('ktmConfirmTaskDoneBtn')) {", "$('ktmDeleteRoomBtn').addEventListener"
+        )
+        self.assertIn("$('ktmConfirmTaskDoneBtn').addEventListener('click'", click_block)
+        self.assertIn("confirmTaskDoneFromHeader()", click_block)
+
+        for forbidden in ("innerHTML", "outerHTML", "insertAdjacentHTML"):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, self.btn_html)
+                self.assertNotIn(forbidden, self.helpers_src)
+
+    def test_helper_is_standalone_and_called_with_one_short_line(self) -> None:
+        helper_def = self.html.index("function syncTaskHeaderReviewControls(roomId) {")
+        render_def = self.html.index("function renderMessengerMain(")
+        hdr_def = self.html.index("function syncMessengerHeaderActions(")
+        self.assertLess(helper_def, render_def)
+        self.assertLess(hdr_def, render_def)
+
+        # renderMessengerMain keeps its 8000-char compactness guard: no inline confirm/chip rendering
+        rm_block = self.html[render_def : render_def + 8000]
+        self.assertNotIn("ktmConfirmTaskDoneBtn", rm_block)
+        self.assertNotIn("data-task-status-chip", rm_block)
+
+        # Exactly one ≤120-char call site line inside syncMessengerHeaderActions
+        hdr_src = self.html[hdr_def:render_def]
+        call_lines = [ln for ln in hdr_src.splitlines() if "syncTaskHeaderReviewControls(" in ln]
+        self.assertEqual(len(call_lines), 1)
+        self.assertLessEqual(len(call_lines[0].strip()), 120)
+        self.assertIn("if (typeof syncTaskHeaderReviewControls === 'function')", call_lines[0])
+
+    def test_header_chip_and_sidebar_badge_use_safe_text_dom_writers(self) -> None:
+        self.assertIn("document.createElement('span')", self.helpers_src)
+        self.assertIn("chip.textContent = taskRoomStatusLabel(status);", self.helpers_src)
+        self.assertIn("chips.querySelector('[data-task-status-chip=\"1\"]')", self.helpers_src)
+        self.assertIn("chip.setAttribute('data-task-status-chip', '1');", self.helpers_src)
+        # Chip labels (KO + EN) with zero forbidden emojis
+        for label in (
+            "t('확인 대기', 'Review')",
+            "t('진행 중', 'In progress')",
+            "t('완료', 'Done')",
+            "t('대기', 'Queued')",
+        ):
+            with self.subTest(chip_label=label):
+                self.assertIn(label, self.helpers_src)
+        label_src = _slice_until(self.html, "function taskRoomStatusLabel(status) {", "function removeTaskStatusChip()")
+        for emoji in FORBIDDEN_CONFIRM_EMOJIS:
+            with self.subTest(chip_label_emoji=emoji):
+                self.assertNotIn(emoji, label_src)
+
+        # Sidebar task room row shows a concise text badge (amber st-review styling) via the same helper
+        self.assertIn(
+            "const sb = el('span','ktm-task-st-badge st-' + text(cfg.task.status || 'queued'), taskRoomStatusLabel(cfg.task.status));",
+            self.html,
+        )
+        self.assertIn(".ktm-task-st-badge.st-review{background:var(--wait-bg)", self.html)
+
+        # i18n wiring for the new header button
+        self.assertIn("setTxt('#ktmConfirmTaskDoneBtn .ktm-btn-lbl', '완료 확인', 'Confirm done');", self.html)
+        self.assertIn("setAria('ktmConfirmTaskDoneBtn', '완료 확인', 'Confirm done');", self.html)
+        self.assertIn("setTitle('ktmConfirmTaskDoneBtn', '완료 확인', 'Confirm done');", self.html)
+
+
+class DashboardTaskReviewControlsBehavioralTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.html = DASHBOARD_PATH.read_text(encoding="utf-8")
+
+    def test_is_completed_task_room_never_treats_review_as_completed(self) -> None:
+        room_id_src = _slice(self.html, "function isTaskRoomId(roomId) {", "\n}\n")
+        completed_src = _slice_until(
+            self.html, "function isCompletedTaskRoom(roomOrCfg) {", "function isTaskRoomHiddenInSidebar("
+        )
+
+        res = _run_node_json(
+            r"""
+const text = v => (v == null ? '' : String(v));
+const TASKS = {
+ 'task:5': { id: 5, status: 'review' },
+ 'task:6': { id: 6, status: 'done' },
+ 'task:7': { id: 7, status: 'completed' },
+ 'task:8': { id: 8, status: 'in_progress' },
+};
+const taskForRoomId = rid => TASKS[rid] || null;
+"""
+            + "\n"
+            + room_id_src
+            + "\n"
+            + completed_src
+            + r"""
+const res = {
+ reviewObj: isCompletedTaskRoom({ id: 'task:1', task: { status: 'review' } }),
+ doneObj: isCompletedTaskRoom({ id: 'task:1', task: { status: 'done' } }),
+ completedObj: isCompletedTaskRoom({ id: 'task:1', task: { status: 'completed' } }),
+ inProgressObj: isCompletedTaskRoom({ id: 'task:1', task: { status: 'in_progress' } }),
+ reviewId: isCompletedTaskRoom('task:5'),
+ doneId: isCompletedTaskRoom('task:6'),
+ completedId: isCompletedTaskRoom('task:7'),
+ inProgressId: isCompletedTaskRoom('task:8'),
+ nonTaskRoom: isCompletedTaskRoom('grp:1'),
+ nullRoom: isCompletedTaskRoom(null),
+};
+console.log(JSON.stringify(res));
+"""
+        )
+
+        self.assertFalse(res["reviewObj"], "review must never be treated as completed/hidden")
+        self.assertFalse(res["reviewId"], "review room id must never be auto-hidden")
+        self.assertTrue(res["doneObj"])
+        self.assertTrue(res["completedObj"])
+        self.assertTrue(res["doneId"])
+        self.assertTrue(res["completedId"])
+        self.assertFalse(res["inProgressObj"])
+        self.assertFalse(res["inProgressId"])
+        self.assertFalse(res["nonTaskRoom"])
+        self.assertFalse(res["nullRoom"])
+
+    def test_header_confirm_visibility_chip_labels_and_confirm_flow_in_node(self) -> None:
+        helpers_src = _slice(
+            self.html,
+            "// --- Task Room Review Controls",
+            "// --- End Task Room Review Controls ---",
+        )
+
+        res = _run_node_json(
+            r"""
+function makeNode(tag) {
+ const attrs = {};
+ const classes = new Set();
+ const children = [];
+ let txt = '';
+ const node = {
+  tagName: tag.toUpperCase(),
+  children,
+  parentNode: null,
+  hidden: false,
+  disabled: false,
+  title: '',
+  dataset: {},
+  setAttribute(k, v) {
+   attrs[k] = String(v);
+   if (k === 'class') {
+    classes.clear();
+    String(v).split(/\s+/).filter(Boolean).forEach(c => classes.add(c));
+   }
+  },
+  getAttribute(k) { return k in attrs ? attrs[k] : null; },
+  removeAttribute(k) { delete attrs[k]; },
+  classList: {
+   add(c) { classes.add(c); },
+   remove(c) { classes.delete(c); },
+   contains(c) { return classes.has(c); },
+   toggle(c, f) { const on = f === undefined ? !classes.has(c) : Boolean(f); if (on) classes.add(c); else classes.delete(c); return on; },
+  },
+  get className() { return [...classes].join(' '); },
+  set className(v) { attrs.class = String(v); classes.clear(); String(v).split(/\s+/).filter(Boolean).forEach(c => classes.add(c)); },
+  get textContent() { return txt; },
+  set textContent(v) { txt = String(v); },
+  append(...ns) { for (const n of ns) { n.parentNode = node; children.push(n); } },
+  remove() {
+   if (node.parentNode) {
+    const i = node.parentNode.children.indexOf(node);
+    if (i >= 0) node.parentNode.children.splice(i, 1);
+    node.parentNode = null;
+   }
+  },
+  querySelector(sel) {
+   const matches = n => {
+    if (sel.startsWith('.')) return n.classList.contains(sel.slice(1));
+    const m = /^\[([a-z-]+)="([^"]*)"\]$/.exec(sel);
+    if (m) return n.getAttribute(m[1]) === m[2];
+    return false;
+   };
+   const walk = arr => {
+    for (const c of arr) {
+     if (matches(c)) return c;
+     const found = walk(c.children || []);
+     if (found) return found;
+    }
+    return null;
+   };
+   return walk(children);
+  },
+ };
+ return node;
+}
+
+const TASK_ID = 0;
+const ROOMS = {
+ 'task:7': { id: 'task:7', type: 'group', isTaskRoom: true, taskId: 7, task: { id: 7, status: 'review' } },
+ 'task:8': { id: 'task:8', type: 'group', isTaskRoom: true, taskId: 8, task: { id: 8, status: 'in_progress' } },
+ 'task:9': { id: 'task:9', type: 'group', isTaskRoom: true, taskId: 9, task: { id: 9, status: 'done' } },
+ 'grp:1': { id: 'grp:1', type: 'group', isTaskRoom: false },
+};
+const roomConfig = rid => ROOMS[rid] || { id: rid, type: 'group', isTaskRoom: false };
+const isTaskRoomId = rid => typeof rid === 'string' && rid.startsWith('task:');
+const taskIdFromRoomId = rid => {
+ if (!isTaskRoomId(rid)) return null;
+ const id = Number(rid.slice(5));
+ return Number.isInteger(id) && id > 0 ? id : null;
+};
+const taskForRoomId = rid => { const c = ROOMS[rid]; return (c && c.task) || null; };
+const isCompletedTaskRoom = rid => { const c = ROOMS[rid]; return Boolean(c && c.task && (c.task.status === 'done' || c.task.status === 'completed')); };
+const num = v => (Number.isFinite(Number(v)) ? Math.max(0, Number(v)) : 0);
+const text = v => (v == null ? '' : String(v));
+let lang = 'ko';
+const t = (ko, en) => (lang === 'ko' ? ko : en);
+let activeRoomId = 'task:7';
+const setKtmBtnLabel = (btn, label) => { if (!btn) return; const lbl = btn.querySelector('.ktm-btn-lbl'); if (lbl) lbl.textContent = label; };
+
+const chips = makeNode('div');
+const confirmBtn = makeNode('button');
+const confirmLbl = makeNode('span');
+confirmLbl.className = 'ktm-btn-lbl';
+confirmBtn.append(confirmLbl);
+const byId = { ktmChips: chips, ktmConfirmTaskDoneBtn: confirmBtn };
+const document = { createElement: tag => makeNode(tag) };
+const $ = id => byId[id] || null;
+
+let hiddenTaskRoomPrefs = { auto_hide_completed: false, hidden_room_ids: [] };
+let apiCalls = [];
+const api = async (url, opts) => {
+ const tid = Number(url.split('/').pop());
+ apiCalls.push({ url, method: opts && opts.method, body: JSON.parse(opts.body) });
+ if (ROOMS['task:' + tid] && ROOMS['task:' + tid].task) ROOMS['task:' + tid].task.status = 'done';
+ return { ok: true };
+};
+let refreshCount = 0;
+const refresh = async () => { refreshCount += 1; };
+let hiddenCalls = [];
+const hideCompletedTaskRoom = rid => { hiddenCalls.push(rid); };
+let toasts = [];
+const showToast = (msg, kind) => { toasts.push({ msg, kind }); };
+"""
+            + "\n"
+            + helpers_src
+            + r"""
+const out = {};
+function snapshot() {
+ const chip = chips.querySelector('[data-task-status-chip="1"]');
+ return {
+  confirmHidden: confirmBtn.hidden,
+  confirmClass: confirmBtn.className,
+  confirmTaskId: confirmBtn.dataset.taskId,
+  confirmAria: confirmBtn.getAttribute('aria-label'),
+  confirmTitle: confirmBtn.title,
+  confirmLbl: confirmLbl.textContent,
+  chipCount: chips.children.length,
+  chipText: chip ? chip.textContent : null,
+  chipClass: chip ? chip.className : null,
+  chipAria: chip ? chip.getAttribute('aria-label') : null,
+  chipFlag: chip ? chip.getAttribute('data-task-status-chip') : null,
+ };
+}
+(async () => {
+ syncTaskHeaderReviewControls('task:7');
+ out.review = snapshot();
+ syncTaskHeaderReviewControls('task:7');
+ out.reviewAgain = snapshot();
+ syncTaskHeaderReviewControls('task:8');
+ out.inProgress = snapshot();
+ syncTaskHeaderReviewControls('task:9');
+ out.done = snapshot();
+ syncTaskHeaderReviewControls('grp:1');
+ out.nonTask = snapshot();
+
+ syncTaskHeaderReviewControls('task:7');
+ lang = 'en';
+ syncTaskHeaderReviewControls('task:7');
+ out.en = snapshot();
+ lang = 'ko';
+ syncTaskHeaderReviewControls('task:7');
+ out.ko = snapshot();
+
+ // 1-tap 완료 확인 (auto-hide OFF)
+ apiCalls = []; refreshCount = 0; hiddenCalls = []; toasts = [];
+ hiddenTaskRoomPrefs = { auto_hide_completed: false, hidden_room_ids: [] };
+ await confirmTaskDoneFromHeader();
+ out.confirmRun = {
+  apiCalls: apiCalls.slice(),
+  refreshCount,
+  hiddenCalls: hiddenCalls.slice(),
+  toasts: toasts.slice(),
+  after: snapshot(),
+ };
+
+ // 1-tap 완료 확인 (auto-hide ON)
+ ROOMS['task:8'].task.status = 'in_progress';
+ apiCalls = []; refreshCount = 0; hiddenCalls = []; toasts = [];
+ hiddenTaskRoomPrefs = { auto_hide_completed: true, hidden_room_ids: [] };
+ syncTaskHeaderReviewControls('task:8');
+ await confirmTaskDoneFromHeader();
+ out.confirmAutoHideRun = {
+  apiCalls: apiCalls.slice(),
+  hiddenCalls: hiddenCalls.slice(),
+  toasts: toasts.slice(),
+  after: snapshot(),
+ };
+
+ console.log(JSON.stringify(out));
+})();
+"""
+        )
+
+        # review task room -> confirm visible with subtle highlight, amber review chip
+        self.assertFalse(res["review"]["confirmHidden"])
+        self.assertIn("is-review", res["review"]["confirmClass"].split())
+        self.assertEqual(res["review"]["confirmTaskId"], "7")
+        self.assertEqual(res["review"]["confirmAria"], "업무 #7 완료 확인")
+        self.assertEqual(res["review"]["confirmLbl"], "완료 확인")
+        self.assertEqual(res["review"]["chipCount"], 1)
+        self.assertEqual(res["review"]["chipText"], "확인 대기")
+        self.assertIn("ktm-chip-task-status", res["review"]["chipClass"].split())
+        self.assertIn("st-review", res["review"]["chipClass"].split())
+        self.assertEqual(res["review"]["chipFlag"], "1")
+        self.assertEqual(res["review"]["chipAria"], "업무 #7 상태: 확인 대기")
+
+        # repeated sync must update in place, never duplicate chips
+        self.assertEqual(res["reviewAgain"]["chipCount"], 1)
+        self.assertEqual(res["reviewAgain"]["chipText"], "확인 대기")
+
+        # in_progress task room -> confirm visible, no review highlight
+        self.assertFalse(res["inProgress"]["confirmHidden"])
+        self.assertNotIn("is-review", res["inProgress"]["confirmClass"].split())
+        self.assertEqual(res["inProgress"]["chipText"], "진행 중")
+        self.assertIn("st-in_progress", res["inProgress"]["chipClass"].split())
+
+        # done task room -> confirm hidden, chip shows 완료
+        self.assertTrue(res["done"]["confirmHidden"])
+        self.assertEqual(res["done"]["chipText"], "완료")
+        self.assertIn("st-done", res["done"]["chipClass"].split())
+
+        # non task room -> confirm hidden and no chip at all
+        self.assertTrue(res["nonTask"]["confirmHidden"])
+        self.assertEqual(res["nonTask"]["chipCount"], 0)
+
+        # EN localization, zero Hangul leakage
+        self.assertEqual(res["en"]["confirmLbl"], "Confirm done")
+        self.assertEqual(res["en"]["confirmAria"], "Confirm Task #7 done")
+        self.assertEqual(res["en"]["chipText"], "Review")
+        self.assertEqual(res["ko"]["chipText"], "확인 대기")
+        for value in (
+            res["en"]["confirmTitle"],
+            res["en"]["chipText"],
+            res["en"]["chipAria"],
+        ):
+            with self.subTest(en_value=value):
+                self.assertTrue(value.strip())
+                self.assertIsNone(HANGUL_RE.search(value), f"Hangul leaked in EN value: {value!r}")
+
+        # 1-tap confirm with auto-hide OFF: PATCH done + refresh + toast, room stays visible
+        self.assertEqual(
+            res["confirmRun"]["apiCalls"],
+            [{"url": "/api/tasks/7", "method": "PATCH", "body": {"status": "done"}}],
+        )
+        self.assertEqual(res["confirmRun"]["refreshCount"], 1)
+        self.assertEqual(res["confirmRun"]["hiddenCalls"], [])
+        self.assertEqual(len(res["confirmRun"]["toasts"]), 1)
+        self.assertEqual(res["confirmRun"]["toasts"][0]["kind"], "success")
+        self.assertIn("#7", res["confirmRun"]["toasts"][0]["msg"])
+        self.assertTrue(res["confirmRun"]["after"]["confirmHidden"])
+        self.assertEqual(res["confirmRun"]["after"]["chipText"], "완료")
+        self.assertNotIn("is-review", res["confirmRun"]["after"]["confirmClass"].split())
+
+        # 1-tap confirm with auto-hide ON: hides the confirmed-done room cleanly
+        self.assertEqual(
+            res["confirmAutoHideRun"]["apiCalls"],
+            [{"url": "/api/tasks/8", "method": "PATCH", "body": {"status": "done"}}],
+        )
+        self.assertEqual(res["confirmAutoHideRun"]["hiddenCalls"], ["task:8"])
+        self.assertEqual(res["confirmAutoHideRun"]["toasts"], [])
+        self.assertTrue(res["confirmAutoHideRun"]["after"]["confirmHidden"])
+
+
 if __name__ == "__main__":
     unittest.main()
