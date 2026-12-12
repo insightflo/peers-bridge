@@ -2082,6 +2082,8 @@ class HubApiClient {
     String kind = 'service',
     String summary = '',
     Map<String, dynamic>? serviceConfig,
+    String? hostId,
+    String? agentId,
   }) async {
     final data = await _requestJson(
       'POST',
@@ -2092,6 +2094,11 @@ class HubApiClient {
         'kind': kind,
         'summary': summary,
         'service_config': ?serviceConfig,
+        // Optional host sub-bot binding: registers a discovered host agent as
+        // a peer (`dashboard.html` host popover parity). Omitted entirely when
+        // null so every legacy caller keeps the exact previous payload.
+        'host_id': ?hostId,
+        'agent_id': ?agentId,
       },
     );
     return PeerInfo.fromJson(data);

@@ -19,7 +19,10 @@ import 'package:peers_bridge_mobile/state/hub_controller.dart';
 import 'package:peers_bridge_mobile/theme/app_theme.dart';
 
 class _PostV080Harness {
-  _PostV080Harness({List<Map<String, dynamic>>? initialPeers}) {
+  _PostV080Harness({
+    List<Map<String, dynamic>>? initialPeers,
+    bool hostOnline = true,
+  }) {
     peers =
         initialPeers ??
         <Map<String, dynamic>>[
@@ -28,7 +31,18 @@ class _PostV080Harness {
             'id': 'host-mac',
             'alias': 'Mac Studio',
             'kind': 'openbot-host',
-            'status': 'online',
+            'status': hostOnline ? 'online' : 'offline',
+            // Discovered sub-bots: one already registered (agent-open), two
+            // unregistered -> must render inline with 1-tap '+ 등록'.
+            'agents': [
+              {'id': 'agent-alpha', 'name': 'Alpha Coder', 'activity': 'idle'},
+              {
+                'id': 'agent-beta',
+                'name': 'Beta Reviewer',
+                'activity': 'working',
+              },
+              {'id': 'agent-open', 'name': 'OpenBot Worker'},
+            ],
             'host_capabilities': {
               'installed_clis': [
                 {
@@ -82,6 +96,7 @@ class _PostV080Harness {
             'role': 'openbot',
             'kind': 'openbot',
             'host_id': 'host-mac',
+            'agent_id': 'agent-open',
             'status': 'online',
           },
         ];
@@ -90,6 +105,8 @@ class _PostV080Harness {
   late List<Map<String, dynamic>> peers;
   final List<Map<String, dynamic>> cliBotsUpdates = [];
   final List<Map<String, dynamic>> createdPeers = [];
+  int snapshotFetchCount = 0;
+  int peerCreateCount = 0;
 
   MockClient buildMockClient() {
     return MockClient.streaming((req, bodyStream) async {
@@ -105,6 +122,7 @@ class _PostV080Harness {
         );
       }
       if (req.method == 'GET' && path.endsWith('/api/snapshot')) {
+        snapshotFetchCount++;
         return http.StreamedResponse(
           Stream.value(
             utf8.encode(
@@ -148,6 +166,7 @@ class _PostV080Harness {
       }
       if (req.method == 'POST' && path.endsWith('/api/peers')) {
         final decoded = jsonDecode(reqBody) as Map<String, dynamic>;
+        peerCreateCount++;
         final created = {
           'id': 'peer-new-${createdPeers.length + 1}',
           'alias': decoded['alias'],
@@ -155,6 +174,8 @@ class _PostV080Harness {
           'kind': decoded['kind'],
           'summary': decoded['summary'] ?? '',
           'status': 'offline',
+          if (decoded['host_id'] != null) 'host_id': decoded['host_id'],
+          if (decoded['agent_id'] != null) 'agent_id': decoded['agent_id'],
         };
         createdPeers.add(created);
         peers.add(created);
@@ -750,6 +771,354 @@ void main() {
       expect((sentBots[1] as Map)['auto_approve'], isTrue);
     });
   });
+
+  group(
+    '3b. PeersTab Host Group Inline Sub-Bot & CLI 1-Tap Add (Web Topology Parity)',
+    () {
+      test(
+        'childPeersOf + registerHostAgent posts host_id/agent_id with Web-parity alias and refreshes',
+        () async {
+          final harness = _PostV080Harness();
+          final controller = await harness.createController(lang: AppLanguage.ko);
+          addTearDown(controller.dispose);
+
+          final host = controller.peers.firstWhere((p) => p.id == 'host-mac');
+          expect(host.hostAgents.length, 3);
+          expect(
+            controller.childPeersOf('host-mac').map((p) => p.agentId).toList(),
+            ['agent-open'],
+          );
+          expect(controller.childPeersOf('unknown-host'), isEmpty);
+
+          final beforeFetches = harness.snapshotFetchCount;
+          final created = await controller.registerHostAgent(
+            host,
+            host.hostAgents['agent-alpha']!,
+          );
+
+          expect(harness.peerCreateCount, 1);
+          final posted = harness.createdPeers.single;
+          expect(posted['host_id'], 'host-mac');
+          expect(posted['agent_id'], 'agent-alpha');
+          expect(posted['kind'], 'openbot');
+          expect(posted['role'], 'openbot');
+          // Web parity: '${host.label}-${sanitized agent name}'.
+          expect(posted['alias'], 'Mac Studio-Alpha-Coder');
+          expect(created.hostId, 'host-mac');
+          expect(created.agentId, 'agent-alpha');
+          // Snapshot refreshed after registration so the child shows up.
+          expect(harness.snapshotFetchCount, greaterThan(beforeFetches));
+
+          // Aliases stay <= 64 chars and fall back to the agent id.
+          final longHost = PeerInfo(
+            id: 'host-long',
+            alias: List<String>.filled(70, 'H').join(),
+            kind: 'openbot-host',
+            status: 'online',
+          );
+          final longPeer = await controller.registerHostAgent(
+            longHost,
+            HostAgentMeta(id: 'agent-x', name: List<String>.filled(100, 'a').join()),
+          );
+          expect(longPeer.alias!.length, lessThanOrEqualTo(64));
+        },
+      );
+
+      test(
+        'registerHostAgent rejects offline hosts with a clear Korean message',
+        () async {
+          final harness = _PostV080Harness(hostOnline: false);
+          final controller = await harness.createController(lang: AppLanguage.ko);
+          addTearDown(controller.dispose);
+
+          final host = controller.peers.firstWhere((p) => p.id == 'host-mac');
+          expect(host.isOnline, isFalse);
+          await expectLater(
+            controller.registerHostAgent(
+              host,
+              host.hostAgents['agent-alpha']!,
+            ),
+            throwsA(
+              isA<HubApiException>().having(
+                (e) => e.message,
+                'message',
+                contains('오프라인'),
+              ),
+            ),
+          );
+          expect(harness.peerCreateCount, 0);
+        },
+      );
+
+      testWidgets(
+        'shows unregistered host_agents inline and 1-tap 등록 posts host_id/agent_id then refreshes',
+        (tester) async {
+          final harness = _PostV080Harness();
+          final controller = await harness.createController(lang: AppLanguage.ko);
+          addTearDown(controller.dispose);
+
+          await tester.pumpWidget(
+            ListenableBuilder(
+              listenable: controller,
+              builder: (_, _) => MaterialApp(
+                theme: buildLightTheme(),
+                darkTheme: buildDarkTheme(),
+                themeMode: ThemeMode.light,
+                home: PeersTab(controller: controller),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final scrollable = find.byType(Scrollable).first;
+          final registerAlpha = find.byKey(
+            const ValueKey('peers-host-agent-register-host-mac-agent-alpha'),
+          );
+          await tester.scrollUntilVisible(
+            registerAlpha,
+            160,
+            scrollable: scrollable,
+          );
+          await tester.pumpAndSettle();
+
+          // Both unregistered agents are rendered inline; the registered one
+          // ('agent-open') is not offered again.
+          expect(registerAlpha, findsOneWidget);
+          expect(
+            find.byKey(
+              const ValueKey('peers-host-agent-register-host-mac-agent-beta'),
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(
+              const ValueKey('peers-host-agent-register-host-mac-agent-open'),
+            ),
+            findsNothing,
+          );
+          // Compact labels + optional tap target (36..48).
+          final regSize = tester.getSize(registerAlpha);
+          expect(regSize.height, greaterThanOrEqualTo(36));
+          expect(regSize.width, greaterThan(0));
+
+          final beforeFetches = harness.snapshotFetchCount;
+          await tester.tap(registerAlpha);
+          await tester.pumpAndSettle();
+
+          expect(harness.peerCreateCount, 1);
+          expect(harness.createdPeers.single['host_id'], 'host-mac');
+          expect(harness.createdPeers.single['agent_id'], 'agent-alpha');
+          expect(harness.snapshotFetchCount, greaterThan(beforeFetches));
+          expect(find.byType(SnackBar), findsOneWidget);
+
+          // After the refresh the freshly registered agent is no longer listed
+          // as unregistered.
+          await tester.pumpAndSettle(const Duration(seconds: 5));
+          expect(
+            find.byKey(
+              const ValueKey('peers-host-agent-register-host-mac-agent-alpha'),
+            ),
+            findsNothing,
+          );
+        },
+      );
+
+      testWidgets(
+        'offline host hides the 등록 button and shows a muted 오프라인 hint',
+        (tester) async {
+          final harness = _PostV080Harness(hostOnline: false);
+          final controller = await harness.createController(lang: AppLanguage.ko);
+          addTearDown(controller.dispose);
+
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: buildLightTheme(),
+              darkTheme: buildDarkTheme(),
+              themeMode: ThemeMode.dark,
+              home: PeersTab(controller: controller),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final rowAlpha = find.byKey(
+            const ValueKey('peers-host-agent-row-host-mac-agent-alpha'),
+          );
+          await tester.scrollUntilVisible(
+            rowAlpha,
+            160,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.pumpAndSettle();
+          expect(rowAlpha, findsOneWidget);
+          expect(
+            find.byKey(
+              const ValueKey('peers-host-agent-register-host-mac-agent-alpha'),
+            ),
+            findsNothing,
+          );
+          expect(
+            find.descendant(
+              of: rowAlpha,
+              matching: find.text('오프라인'),
+            ),
+            findsOneWidget,
+          );
+          // Offline hosts never expose the installed-CLI quick-add chips.
+          expect(
+            find.byKey(const ValueKey('peers-host-cli-add-host-mac-codex')),
+            findsNothing,
+          );
+        },
+      );
+
+      testWidgets(
+        'installed_clis quick-add sends existing + new CLI daemons without clobbering',
+        (tester) async {
+          final harness = _PostV080Harness();
+          final controller = await harness.createController(lang: AppLanguage.ko);
+          addTearDown(controller.dispose);
+
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: buildLightTheme(),
+              darkTheme: buildDarkTheme(),
+              themeMode: ThemeMode.light,
+              home: PeersTab(controller: controller),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final codexChip = find.byKey(
+            const ValueKey('peers-host-cli-add-host-mac-codex'),
+          );
+          await tester.scrollUntilVisible(
+            codexChip,
+            160,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.pumpAndSettle();
+          expect(codexChip, findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('peers-host-cli-add-host-mac-claude')),
+            findsOneWidget,
+          );
+
+          await tester.tap(codexChip);
+          await tester.pumpAndSettle();
+
+          expect(harness.cliBotsUpdates, hasLength(1));
+          expect(
+            harness.cliBotsUpdates.single['path'],
+            '/api/hosts/host-mac/cli-bots',
+          );
+          final bots =
+              (harness.cliBotsUpdates.single['body'] as Map)['bots'] as List;
+          expect(bots, hasLength(2));
+          // Existing daemon preserved verbatim (id + alias + cwd).
+          expect((bots[0] as Map)['agent_id'], 'cli-bot-1');
+          expect((bots[0] as Map)['alias'], 'Claude-Lead');
+          expect((bots[0] as Map)['cwd'], '~/work/app');
+          // Appended daemon follows the _registerCli alias scheme.
+          expect((bots[1] as Map)['cli'], 'codex');
+          expect((bots[1] as Map)['alias'], 'Codex-Daemon');
+          expect((bots[1] as Map)['name'], 'Codex-Daemon');
+          expect((bots[1] as Map)['cwd'], '~');
+          expect((bots[1] as Map)['enabled'], isTrue);
+          expect((bots[1] as Map)['auto_approve'], isFalse);
+          expect(find.byType(SnackBar), findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        'host header shows 등록 M/N and CLI K pills with ZERO overflow at 360x640 @ 1.3x (Light & Dark)',
+        (tester) async {
+          tester.view.physicalSize = const Size(360, 640);
+          tester.view.devicePixelRatio = 1.0;
+          addTearDown(tester.view.reset);
+
+          final harness = _PostV080Harness();
+          final controller = await harness.createController(lang: AppLanguage.ko);
+          addTearDown(controller.dispose);
+
+          for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: buildLightTheme(),
+                darkTheme: buildDarkTheme(),
+                themeMode: mode,
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    textScaler: const TextScaler.linear(1.3),
+                  ),
+                  child: child!,
+                ),
+                home: PeersTab(controller: controller),
+              ),
+            );
+            await tester.pumpAndSettle();
+
+            final scrollable = find.byType(Scrollable).first;
+            final agentsPill = find.byKey(
+              const ValueKey('peers-host-agents-pill-host-mac'),
+            );
+            await tester.scrollUntilVisible(
+              agentsPill,
+              100,
+              scrollable: scrollable,
+            );
+            await tester.pumpAndSettle();
+            expect(agentsPill, findsOneWidget);
+            expect(
+              tester.widget<Text>(
+                find.descendant(of: agentsPill, matching: find.byType(Text)),
+              ).data,
+              '등록 1/3',
+            );
+            final cliPill = find.byKey(
+              const ValueKey('peers-host-cli-pill-host-mac'),
+            );
+            expect(cliPill, findsOneWidget);
+            expect(
+              tester.widget<Text>(
+                find.descendant(of: cliPill, matching: find.byType(Text)),
+              ).data,
+              'CLI 2',
+            );
+            expect(tester.takeException(), isNull, reason: 'header in $mode');
+
+            final registerAlpha = find.byKey(
+              const ValueKey('peers-host-agent-register-host-mac-agent-alpha'),
+            );
+            await tester.scrollUntilVisible(
+              registerAlpha,
+              120,
+              scrollable: scrollable,
+            );
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull, reason: 'host rows in $mode');
+
+            final codexChip = find.byKey(
+              const ValueKey('peers-host-cli-add-host-mac-codex'),
+            );
+            await tester.scrollUntilVisible(
+              codexChip,
+              120,
+              scrollable: scrollable,
+            );
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull, reason: 'cli chips in $mode');
+            // Chips stay inside the card bounds.
+            final cardRect = tester.getRect(
+              find.byKey(const ValueKey('peers-host-inline-host-mac')),
+            );
+            final chipRect = tester.getRect(codexChip);
+            expect(chipRect.left, greaterThanOrEqualTo(cardRect.left));
+            expect(chipRect.right, lessThanOrEqualTo(cardRect.right));
+          }
+        },
+      );
+    },
+  );
 
   group('4. Responsive Zero-Overflow Sweep (360x640 @ 1.3x & 1024x768, Light & Dark)', () {
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {

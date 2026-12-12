@@ -71,6 +71,9 @@ class _PeerHostGroup {
     required this.bots,
     required this.isStandalone,
     this.hostPeer,
+    this.availableAgents = const <HostAgentMeta>[],
+    this.installedClis = const <HostInstalledCli>[],
+    this.totalAgentCount = 0,
   });
 
   final String key;
@@ -79,7 +82,24 @@ class _PeerHostGroup {
   final bool isStandalone;
   final PeerInfo? hostPeer;
 
+  /// Discovered host agents (`PeerInfo.hostAgents`, wire field `agents`) not
+  /// yet registered as hub peers.
+  final List<HostAgentMeta> availableAgents;
+
+  /// CLIs discovered on the host (`host_capabilities.installed_clis`).
+  final List<HostInstalledCli> installedClis;
+
+  /// Total discovered host agents (`host.hostAgents.length`).
+  final int totalAgentCount;
+
   int get onlineCount => bots.where((b) => b.isOnline).length;
+
+  int get registeredAgentCount =>
+      bots.where((b) => (b.agentId ?? '').trim().isNotEmpty).length;
+
+  bool get hasInlineSection =>
+      availableAgents.isNotEmpty ||
+      (installedClis.isNotEmpty && (hostPeer?.isOnline ?? false));
 }
 
 class PeersTab extends StatefulWidget {
@@ -97,6 +117,12 @@ class _PeersTabState extends State<PeersTab> {
   bool? _groupByHostPref;
   final Set<String> _collapsedHostKeys = <String>{};
   bool _refreshingPeers = false;
+
+  /// Host-agent registrations currently in flight, keyed `<hostId>:<agentId>`.
+  final Set<String> _registeringHostAgents = <String>{};
+
+  /// 1-tap CLI additions currently in flight, keyed `<hostId>:<cliId>`.
+  final Set<String> _addingHostClis = <String>{};
 
   HubController get controller => widget.controller;
 
@@ -1757,6 +1783,9 @@ class _PeersTabState extends State<PeersTab> {
           bots: children,
           isStandalone: false,
           hostPeer: h,
+          availableAgents: _availableHostAgents(h, children),
+          installedClis: h.hostCapabilities?.installedClis ?? const [],
+          totalAgentCount: h.hostAgents.length,
         ),
       );
     }
@@ -1769,13 +1798,20 @@ class _PeersTabState extends State<PeersTab> {
           );
     for (final vk in virtualKeys) {
       final children = groupedBots[vk]!;
+      final virtualHost = hostById[vk];
       hostGroups.add(
         _PeerHostGroup(
           key: vk,
           label: groupDisplayLabels[vk] ?? vk,
           bots: children,
           isStandalone: false,
-          hostPeer: hostById[vk],
+          hostPeer: virtualHost,
+          availableAgents: virtualHost == null
+              ? const <HostAgentMeta>[]
+              : _availableHostAgents(virtualHost, children),
+          installedClis:
+              virtualHost?.hostCapabilities?.installedClis ?? const [],
+          totalAgentCount: virtualHost?.hostAgents.length ?? 0,
         ),
       );
     }
@@ -2155,7 +2191,7 @@ class _PeersTabState extends State<PeersTab> {
                                   }
                                 }),
                               ),
-                              if (!_collapsedHostKeys.contains(group.key))
+                              if (!_collapsedHostKeys.contains(group.key)) ...[
                                 for (final child in group.bots)
                                   Padding(
                                     padding: EdgeInsets.only(
@@ -2163,6 +2199,18 @@ class _PeersTabState extends State<PeersTab> {
                                     ),
                                     child: _buildPeerCard(context, s, child),
                                   ),
+                                if (group.hasInlineSection)
+                                  Padding(
+                                    padding: EdgeInsets.only(
+                                      left: group.isStandalone ? 0 : 10,
+                                    ),
+                                    child: _buildHostGroupInlineSection(
+                                      context,
+                                      s,
+                                      group,
+                                    ),
+                                  ),
+                              ],
                             ],
                           ],
                         ],
@@ -2447,6 +2495,525 @@ class _PeersTabState extends State<PeersTab> {
     );
   }
 
+  /// Discovered host agents (`PeerInfo.hostAgents`, wire field `agents`) that
+  /// are not yet registered as child peers.
+  List<HostAgentMeta> _availableHostAgents(
+    PeerInfo host,
+    List<PeerInfo> visibleChildren,
+  ) {
+    final agents = host.hostAgents.values
+        .where((a) => a.id.trim().isNotEmpty)
+        .toList();
+    if (agents.isEmpty) return const <HostAgentMeta>[];
+
+    final registered = <String>{
+      for (final c in visibleChildren)
+        if ((c.agentId ?? '').trim().isNotEmpty) c.agentId!.trim(),
+      for (final c in controller.childPeersOf(host.id))
+        if ((c.agentId ?? '').trim().isNotEmpty) c.agentId!.trim(),
+    };
+    final available = agents
+        .where((a) => !registered.contains(a.id.trim()))
+        .toList()
+      ..sort((a, b) {
+        final an = (a.name.trim().isNotEmpty ? a.name.trim() : a.id)
+            .toLowerCase();
+        final bn = (b.name.trim().isNotEmpty ? b.name.trim() : b.id)
+            .toLowerCase();
+        return an.compareTo(bn);
+      });
+    return available;
+  }
+
+  /// 1-tap registration of one discovered host sub-bot (Web parity).
+  Future<void> _registerHostAgentInline(
+    BuildContext context,
+    AppStrings s,
+    PeerInfo host,
+    HostAgentMeta agent,
+  ) async {
+    final inflightKey = '${host.id}:${agent.id}';
+    if (_registeringHostAgents.contains(inflightKey)) return;
+    setState(() => _registeringHostAgents.add(inflightKey));
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final agentLabel = agent.name.trim().isNotEmpty
+        ? agent.name.trim()
+        : agent.id.trim();
+    try {
+      final peer = await controller.registerHostAgent(host, agent);
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              '$agentLabel 하위 봇을 ${peer.label}(으)로 등록했습니다.',
+              'Registered $agentLabel as ${peer.label}.',
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(s.t('등록 실패: $e', 'Registration failed: $e')),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _registeringHostAgents.remove(inflightKey));
+      } else {
+        _registeringHostAgents.remove(inflightKey);
+      }
+    }
+  }
+
+  /// Builds the full desired CLI daemon payload for a 1-tap CLI add,
+  /// preserving every existing entry (`desired_cli_bots`, falling back to
+  /// `managed_bots`) and appending one new daemon with the same alias scheme
+  /// used by `_HostCliDaemonSheetState._registerCli`.
+  List<Map<String, dynamic>> _mergedHostCliBots(
+    PeerInfo host,
+    HostInstalledCli cli,
+  ) {
+    final managed =
+        host.hostCapabilities?.managedBots ?? const <HostManagedCliBot>[];
+    final existing = host.desiredCliBots.isNotEmpty
+        ? host.desiredCliBots
+        : managed;
+    final payload = <Map<String, dynamic>>[
+      for (final b in existing) <String, dynamic>{...b.toJson()},
+    ];
+    final cleanCli = cli.cli.trim();
+    final baseName = cli.displayLabel.trim().isNotEmpty
+        ? cli.displayLabel.trim()
+        : cleanCli;
+    final existingCount = existing
+        .where((b) => b.cli.trim().toLowerCase() == cleanCli.toLowerCase())
+        .length;
+    final alias = existingCount == 0
+        ? '$baseName-Daemon'
+        : '$baseName-Daemon-${existingCount + 1}';
+    payload.add(<String, dynamic>{
+      'alias': alias,
+      'name': alias,
+      'cli': cleanCli,
+      'cwd': '~',
+      'enabled': true,
+      'auto_approve': false,
+    });
+    return payload;
+  }
+
+  /// 1-tap CLI daemon add straight from the host group card.
+  Future<void> _quickAddHostCliInline(
+    BuildContext context,
+    AppStrings s,
+    PeerInfo host,
+    HostInstalledCli cli,
+  ) async {
+    if (cli.cli.trim().isEmpty) return;
+    final inflightKey = '${host.id}:${cli.cli.trim()}';
+    if (_addingHostClis.contains(inflightKey)) return;
+    setState(() => _addingHostClis.add(inflightKey));
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      final payload = _mergedHostCliBots(host, cli);
+      await controller.updateHostCliBots(host.id, payload);
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(
+            s.t(
+              '${cli.displayLabel} CLI 데몬을 추가했습니다. (총 ${payload.length}개)',
+              'Added ${cli.displayLabel} CLI daemon (${payload.length} total).',
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(s.t('CLI 추가 실패: $e', 'CLI add failed: $e')),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _addingHostClis.remove(inflightKey));
+      } else {
+        _addingHostClis.remove(inflightKey);
+      }
+    }
+  }
+
+  Color _hostGroupPanelBg(bool isDark) =>
+      isDark ? AppColors.darkPanel : AppColors.lightBg;
+
+  Color _hostGroupTileBg(bool isDark) =>
+      isDark ? AppColors.darkCard : AppColors.lightCard;
+
+  Color _hostGroupBorder(bool isDark) =>
+      isDark ? AppColors.darkBorderSubtle : AppColors.lightBorder;
+
+  Widget _buildHostSectionLabel(
+    BuildContext context,
+    String text, {
+    required IconData icon,
+    Color? color,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final muted = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+    return Row(
+      children: [
+        Icon(icon, size: 13, color: color ?? muted),
+        const SizedBox(width: 5),
+        Expanded(
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.2,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              color: color ?? muted,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHostGroupInlineSection(
+    BuildContext context,
+    AppStrings s,
+    _PeerHostGroup group,
+  ) {
+    final host = group.hostPeer;
+    if (host == null) return const SizedBox.shrink();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cs = Theme.of(context).colorScheme;
+    final muted = isDark ? AppColors.darkSoft : AppColors.slateLightText;
+    final accentFg = isDark ? AppColors.teal : AppColors.chatUnreadLight;
+    final borderCol = _hostGroupBorder(isDark);
+    final isOnline = host.isOnline;
+
+    final agents = group.availableAgents;
+    final clis = isOnline ? group.installedClis : const <HostInstalledCli>[];
+
+    return Container(
+      key: ValueKey('peers-host-inline-${group.key}'),
+      margin: const EdgeInsets.only(bottom: 8, top: 2),
+      padding: const EdgeInsets.fromLTRB(9, 9, 9, 9),
+      decoration: BoxDecoration(
+        color: _hostGroupPanelBg(isDark),
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        border: Border.all(color: borderCol),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (agents.isNotEmpty) ...[
+            _buildHostSectionLabel(
+              context,
+              s.t(
+                '추가 가능한 하위 봇 ${agents.length}',
+                '${agents.length} available sub-bot${agents.length == 1 ? '' : 's'}',
+              ),
+              icon: Icons.smart_toy_outlined,
+              color: accentFg,
+            ),
+            const SizedBox(height: 6),
+            for (final agent in agents)
+              _buildHostAgentRow(
+                context,
+                s,
+                host,
+                agent,
+                isDark: isDark,
+                borderCol: borderCol,
+                muted: muted,
+                accentFg: accentFg,
+                cs: cs,
+              ),
+          ],
+          if (agents.isNotEmpty && clis.isNotEmpty)
+            const SizedBox(height: 4),
+          if (clis.isNotEmpty) ...[
+            _buildHostSectionLabel(
+              context,
+              s.t('설치된 CLI 바로 추가', 'Add installed CLI'),
+              icon: Icons.terminal_outlined,
+              color: accentFg,
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              key: ValueKey('peers-host-cli-wrap-${group.key}'),
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final cli in clis)
+                  _buildHostCliAddChip(
+                    context,
+                    s,
+                    host,
+                    cli,
+                    isDark: isDark,
+                    accentFg: accentFg,
+                    borderCol: borderCol,
+                    muted: muted,
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHostAgentRow(
+    BuildContext context,
+    AppStrings s,
+    PeerInfo host,
+    HostAgentMeta agent, {
+    required bool isDark,
+    required Color borderCol,
+    required Color muted,
+    required Color accentFg,
+    required ColorScheme cs,
+  }) {
+    final agentName = agent.name.trim().isNotEmpty
+        ? agent.name.trim()
+        : agent.id.trim();
+    final inflightKey = '${host.id}:${agent.id}';
+    final isRegistering = _registeringHostAgents.contains(inflightKey);
+    final isOnline = host.isOnline;
+
+    return Container(
+      key: ValueKey('peers-host-agent-row-${host.id}-${agent.id}'),
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.fromLTRB(8, 6, 6, 6),
+      decoration: BoxDecoration(
+        color: _hostGroupTileBg(isDark),
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        border: Border.all(color: borderCol),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.smart_toy_outlined,
+            size: 16,
+            color: isOnline ? accentFg : muted,
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  agentName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 1),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5,
+                          vertical: 0.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? const Color(0xFF1E293B)
+                              : const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
+                        ),
+                        child: Text(
+                          s.t('미등록', 'Unregistered'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            color: muted,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      flex: 2,
+                      child: Text(
+                        agent.id,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontFamily: 'monospace',
+                          color: muted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          if (isOnline)
+            Semantics(
+              button: true,
+              label: s.t('$agentName 등록', 'Register $agentName'),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 36),
+                child: FilledButton.tonal(
+                  key: ValueKey(
+                    'peers-host-agent-register-${host.id}-${agent.id}',
+                  ),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
+                    textStyle: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  onPressed: isRegistering
+                      ? null
+                      : () => unawaited(
+                          _registerHostAgentInline(context, s, host, agent),
+                        ),
+                  child: isRegistering
+                      ? SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 1.8,
+                            color: cs.onSurface.withValues(alpha: 0.7),
+                          ),
+                        )
+                      : Text(
+                          s.t('+ 등록', '+ Register'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                ),
+              ),
+            )
+          else
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? const Color(0xFF1E293B)
+                    : const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+              ),
+              child: Text(
+                s.t('오프라인', 'Offline'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w700,
+                  color: muted,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHostCliAddChip(
+    BuildContext context,
+    AppStrings s,
+    PeerInfo host,
+    HostInstalledCli cli, {
+    required bool isDark,
+    required Color accentFg,
+    required Color borderCol,
+    required Color muted,
+  }) {
+    final inflightKey = '${host.id}:${cli.cli.trim()}';
+    final isAdding = _addingHostClis.contains(inflightKey);
+    final label = cli.displayLabel;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 168, minHeight: 34),
+      child: OutlinedButton.icon(
+        key: ValueKey('peers-host-cli-add-${host.id}-${cli.cli}'),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 34),
+          padding: const EdgeInsets.symmetric(horizontal: 9),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.compact,
+          side: BorderSide(color: borderCol),
+          foregroundColor: accentFg,
+          textStyle: const TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        onPressed: isAdding
+            ? null
+            : () => unawaited(_quickAddHostCliInline(context, s, host, cli)),
+        icon: isAdding
+            ? SizedBox(
+                width: 12,
+                height: 12,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.8,
+                  color: accentFg,
+                ),
+              )
+            : const Icon(Icons.add_rounded, size: 15),
+        label: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: isAdding ? muted : accentFg),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHostCountPill({
+    required String key,
+    required String text,
+    required Color fg,
+    required Color bg,
+    required Color border,
+  }) {
+    return Container(
+      key: ValueKey(key),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        border: Border.all(color: border, width: 0.8),
+      ),
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 9.5,
+          fontWeight: FontWeight.w700,
+          fontFeatures: const [FontFeature.tabularFigures()],
+          color: fg,
+        ),
+      ),
+    );
+  }
+
   Widget _buildHostGroupHeader(
     BuildContext context,
     AppStrings s,
@@ -2463,6 +3030,9 @@ class _PeersTabState extends State<PeersTab> {
     final offlineMuted = isDark
         ? const Color(0xFF94A3B8)
         : AppColors.slateLightText;
+    final borderSubtle = isDark
+        ? AppColors.darkBorderSubtle
+        : AppColors.lightBorder;
 
     // Health badge palette with mathematical WCAG AA >= 4.5:1 in light & dark.
     final (Color healthFg, Color healthBg) = (total > 0 && online == total)
@@ -2624,6 +3194,46 @@ class _PeersTabState extends State<PeersTab> {
                                 if (host != null &&
                                     _shouldShowAdapterUpdateBadge(host))
                                   _buildAdapterUpdateBadge(context, s, host),
+                                // Web-parity compact counts: registered / total
+                                // discovered host agents + installed CLI count.
+                                if (group.totalAgentCount > 0)
+                                  _buildHostCountPill(
+                                    key:
+                                        'peers-host-agents-pill-${group.key}',
+                                    text: s.t(
+                                      '등록 ${group.registeredAgentCount.clamp(0, group.totalAgentCount)}/${group.totalAgentCount}',
+                                      'Reg ${group.registeredAgentCount.clamp(0, group.totalAgentCount)}/${group.totalAgentCount}',
+                                    ),
+                                    fg: isHostOffline
+                                        ? offlineMuted
+                                        : (isDark
+                                              ? AppColors.teal
+                                              : AppColors.chatUnreadLight),
+                                    bg: isDark
+                                        ? AppColors.primaryBg
+                                        : const Color(0xFFF0FDFA),
+                                    border: (isHostOffline
+                                            ? offlineMuted
+                                            : (isDark
+                                                  ? AppColors.teal
+                                                  : AppColors
+                                                        .chatUnreadLight))
+                                        .withValues(alpha: 0.35),
+                                  ),
+                                if (group.installedClis.isNotEmpty)
+                                  _buildHostCountPill(
+                                    key: 'peers-host-cli-pill-${group.key}',
+                                    text: 'CLI ${group.installedClis.length}',
+                                    fg: isHostOffline
+                                        ? offlineMuted
+                                        : (isDark
+                                              ? AppColors.darkSoft
+                                              : AppColors.slateLightText),
+                                    bg: isDark
+                                        ? const Color(0xFF1E293B)
+                                        : const Color(0xFFF1F5F9),
+                                    border: borderSubtle,
+                                  ),
                               ],
                             ),
                           ),

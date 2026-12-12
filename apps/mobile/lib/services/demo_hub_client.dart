@@ -3829,6 +3829,8 @@ class DemoHubApiClient extends HubApiClient {
     String kind = 'service',
     String summary = '',
     Map<String, dynamic>? serviceConfig,
+    String? hostId,
+    String? agentId,
   }) async {
     final cleanAlias = alias.trim().isEmpty
         ? 'Bot $_nextPeerSeq'
@@ -3840,6 +3842,8 @@ class DemoHubApiClient extends HubApiClient {
     final id = slug.isNotEmpty && _peerById(slug) == null
         ? slug
         : 'demo_bot_${_nextPeerSeq++}';
+    final cleanHostId = (hostId ?? '').trim();
+    final cleanAgentId = (agentId ?? '').trim();
     final peer = PeerInfo(
       id: id,
       alias: cleanAlias,
@@ -3852,6 +3856,8 @@ class DemoHubApiClient extends HubApiClient {
       lastSeen: _nowIso(),
       clientVersion: kAppVersion,
       clientAdapter: 'peers_client.py',
+      hostId: cleanHostId.isNotEmpty ? cleanHostId : null,
+      agentId: cleanAgentId.isNotEmpty ? cleanAgentId : null,
     );
     _peers.add(peer);
     _emitSnapshot();
@@ -3865,12 +3871,16 @@ class DemoHubApiClient extends HubApiClient {
     String kind = 'service',
     String summary = '',
     Map<String, dynamic>? serviceConfig,
+    String? hostId,
+    String? agentId,
   }) => createPeer(
     alias: alias,
     role: role,
     kind: kind,
     summary: summary,
     serviceConfig: serviceConfig,
+    hostId: hostId,
+    agentId: agentId,
   );
 
   @override
