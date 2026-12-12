@@ -126,13 +126,24 @@ Map<String, dynamic> _decisionConfigPayload() => <String, dynamic>{
       'zero_output_tokens': true,
     },
     {
-      'id': 'local-ollama',
-      'label': '로컬 Ollama (승인 후 설치)',
-      'category': 'local',
-      'api_style': 'openai_json',
-      'default_base_url': 'http://127.0.0.1:11434/v1',
-      'default_model': 'qwen3:1.7b',
+      'id': 'local-ollaya',
+      'label': '로컬 Ollaya (System-1)',
+      'category': 'local_decision',
+      'api_style': 'decisions_openrouter',
+      'default_base_url': 'http://127.0.0.1:11435/v1/systemone',
+      'default_model': 'laya:multilingual',
       'allow_private_http': true,
+      'zero_output_tokens': true,
+    },
+    {
+      'id': 'local-ollama',
+      'label': '로컬 Ollama (/v1/systemone)',
+      'category': 'local_decision',
+      'api_style': 'decisions_openrouter',
+      'default_base_url': 'http://127.0.0.1:11434/v1/systemone',
+      'default_model': 'tev1:0.8b',
+      'allow_private_http': true,
+      'zero_output_tokens': true,
     },
   ],
   'decision_stats': <String, dynamic>{
@@ -340,36 +351,63 @@ class _FakeHub {
       }
 
       if (p == '/hubbot/decision/local-status' && req.method == 'GET') {
+        final provider =
+            req.url.queryParameters['provider'] ?? 'local-ollama';
+        final ollaya = provider == 'local-ollaya';
         return _json({
           'ok': true,
+          'provider': provider,
+          'runtime': ollaya ? 'ollaya' : 'ollama',
+          'runtime_installed': true,
+          'runtime_running': true,
           'ollama_installed': true,
           'ollama_running': true,
-          'installed_models': const <String>[],
+          // `largha` / `nimble` only appear as `:latest` tags, so the client
+          // must fold the suffix before rendering install state.
+          'installed_models': [
+            ollaya ? 'largha:latest' : 'nimble:latest',
+          ],
           'recommended_models': [
-            {
-              'id': 'qwen3:1.7b',
-              'label': 'Qwen3 1.7B',
-              'size_hint': '약 1.4GB',
-              'installed': false,
-            },
-            {
-              'id': 'qwen3:4b',
-              'label': 'Qwen3 4B',
-              'size_hint': '약 2.6GB',
-              'installed': false,
-            },
+            for (final m in fallbackHubBotLocalDecisionModels(provider))
+              {
+                'id': m.id,
+                'label': m.label,
+                'size_hint': m.sizeHint,
+                'installed': false,
+              },
           ],
           'active_install': null,
         });
       }
 
       if (p == '/hubbot/decision/local-install' && req.method == 'POST') {
+        final provider = body['provider']?.toString() ?? 'local-ollama';
+        final model = body['model']?.toString() ?? '';
+        final allowlist = fallbackHubBotLocalDecisionModels(provider);
         return _json({
           'ok': true,
+          'provider': provider,
+          'runtime': provider == 'local-ollaya' ? 'ollaya' : 'ollama',
+          'runtime_installed': true,
+          'runtime_running': true,
           'status': 'running',
-          'model': body['model'],
+          'model': model,
+          'installed_models': [
+            provider == 'local-ollaya' ? 'largha:latest' : 'nimble:latest',
+            model,
+          ],
+          'recommended_models': [
+            for (final m in allowlist)
+              {
+                'id': m.id,
+                'label': m.label,
+                'size_hint': m.sizeHint,
+                'installed': m.id == model,
+              },
+          ],
           'active_install': {
-            'model': body['model'],
+            'provider': provider,
+            'model': model,
             'status': 'running',
             'message': '설치를 시작했습니다.',
           },
@@ -602,12 +640,25 @@ void main() {
       // Envelope-level catalog + telemetry.
       expect(
         cfg.decisionProviders.map((p) => p.id),
-        ['jev-openrouter', 'google-decision', 'local-ollama'],
+        ['jev-openrouter', 'google-decision', 'local-ollaya', 'local-ollama'],
       );
       final jev = cfg.decisionProviders.first;
       expect(jev.zeroOutputTokens, isTrue);
       expect(jev.requiresApiKey, isTrue);
       expect(jev.capabilityNote, contains('출력 토큰 0'));
+      final ollaya = cfg.decisionProviders.firstWhere(
+        (p) => p.id == 'local-ollaya',
+      );
+      expect(ollaya.isLocal, isTrue);
+      expect(ollaya.requiresApiKey, isFalse);
+      expect(ollaya.defaultBaseUrl, 'http://127.0.0.1:11435/v1/systemone');
+      expect(ollaya.defaultModel, 'laya:multilingual');
+      final ollama = cfg.decisionProviders.firstWhere(
+        (p) => p.id == 'local-ollama',
+      );
+      expect(ollama.isLocal, isTrue);
+      expect(ollama.defaultBaseUrl, 'http://127.0.0.1:11434/v1/systemone');
+      expect(ollama.defaultModel, 'tev1:0.8b');
       expect(cfg.decisionStats.totalCalls, 42);
       expect(cfg.decisionStats.fastPathHits, 27);
       expect(cfg.decisionStats.avgLatencyMs, 118);
@@ -636,11 +687,14 @@ void main() {
       expect(cfg.decisionConfidenceThreshold, 0.70);
       expect(cfg.decisionStats.totalCalls, 0);
       expect(cfg.decisionStats.isEmpty, isTrue);
-      // Built-in 9-provider catalog keeps the dropdown complete.
-      expect(cfg.decisionProviders, hasLength(9));
+      // Built-in 11-provider catalog keeps the dropdown complete and matches
+      // the backend verbatim (including both local System-1 runtimes).
+      expect(cfg.decisionProviders, hasLength(11));
       expect(cfg.decisionProviders.map((p) => p.id), [
+        'jev-typesafe',
         'jev-openrouter',
         'google-decision',
+        'local-ollaya',
         'google-flash-lite',
         'openai-nano',
         'anthropic-haiku',
@@ -649,6 +703,34 @@ void main() {
         'local-ollama',
         'custom-openai',
       ]);
+      final typesafe = cfg.decisionProviders.first;
+      expect(typesafe.defaultBaseUrl, 'https://api.typesafe.ai/v1/systemone');
+      expect(typesafe.defaultModel, 'jev-1.13.0');
+      expect(typesafe.zeroOutputTokens, isTrue);
+      expect(typesafe.requiresApiKey, isTrue);
+      final ollaya = cfg.decisionProviders.firstWhere(
+        (p) => p.id == 'local-ollaya',
+      );
+      expect(ollaya.label, '로컬 Ollaya (System-1)');
+      expect(ollaya.category, 'local_decision');
+      expect(ollaya.apiStyle, 'decisions_openrouter');
+      expect(ollaya.zeroOutputTokens, isTrue);
+      expect(ollaya.isLocal, isTrue);
+      final ollama = cfg.decisionProviders.firstWhere(
+        (p) => p.id == 'local-ollama',
+      );
+      expect(ollama.label, '로컬 Ollama (/v1/systemone)');
+      expect(ollama.category, 'local_decision');
+      expect(ollama.apiStyle, 'decisions_openrouter');
+      expect(ollama.zeroOutputTokens, isTrue);
+      expect(ollama.isLocal, isTrue);
+      // Keyless local runtimes never demand an API key.
+      expect(ollama.requiresApiKey, isFalse);
+      expect(
+        cfg.decisionProviders.firstWhere((p) => p.id == 'custom-openai')
+            .requiresApiKey,
+        isFalse,
+      );
     });
 
     test('legacy decision_enabled true maps to decision_mode on', () {
@@ -663,39 +745,91 @@ void main() {
     test('local decision status parses and falls back to the allowlist', () {
       const empty = HubBotLocalDecisionStatus.unavailable();
       expect(empty.available, isFalse);
+      expect(empty.provider, 'local-ollama');
+      expect(empty.runtime, 'ollama');
+      // The default local runtime is Ollama's `/v1/systemone` catalog.
       expect(empty.models.map((m) => m.id), [
-        'qwen3:1.7b',
-        'qwen3:4b',
-        'gemma3:4b',
-        'llama3.2:3b',
+        'tev1:0.8b',
+        'tev1:4b',
+        'pplx-decider:flash',
+        'd1-omni',
+        'nimble',
+        'clef-flash',
       ]);
+
+      // Ollaya keeps its own six-model allowlist (no generative LLMs).
+      const ollayaEmpty = HubBotLocalDecisionStatus.unavailable(
+        provider: 'local-ollaya',
+      );
+      expect(ollayaEmpty.runtime, 'ollaya');
+      expect(ollayaEmpty.models.map((m) => m.id), [
+        'laya:multilingual',
+        'decima:agent',
+        'largha',
+        'decima:small',
+        'winnow:e4b',
+        'clef',
+      ]);
+      expect(fallbackHubBotLocalDecisionModels('local-ollaya'), hasLength(6));
+      expect(fallbackHubBotLocalDecisionModels('local-ollama'), hasLength(6));
 
       final parsed = HubBotLocalDecisionStatus.fromJson({
         'ok': true,
+        'provider': 'local-ollaya',
+        'runtime': 'ollaya',
+        'runtime_installed': true,
+        'runtime_running': true,
         'ollama_installed': true,
         'ollama_running': true,
-        'installed_models': ['qwen3:1.7b'],
+        // `largha` is only present as the `largha:latest` tag.
+        'installed_models': ['largha:latest'],
         'recommended_models': [
           {
-            'id': 'qwen3:1.7b',
-            'label': 'Qwen3 1.7B',
-            'size_hint': '약 1.4GB',
-            'installed': true,
+            'id': 'laya:multilingual',
+            'label': 'Laya Multilingual 322M · 한국어/다국어 기본',
+            'size_hint': '~680MB',
+            'installed': false,
+          },
+          {
+            'id': 'largha',
+            'label': 'Largha 144M · 초경량 CPU',
+            'size_hint': '~330MB',
+            'installed': false,
           },
         ],
         'active_install': {
-          'model': 'qwen3:4b',
+          'provider': 'local-ollaya',
+          'model': 'decima:agent',
           'status': 'running',
           'message': '설치 중',
         },
       });
       expect(parsed.available, isTrue);
+      expect(parsed.provider, 'local-ollaya');
+      expect(parsed.runtime, 'ollaya');
+      expect(parsed.runtimeRunning, isTrue);
       expect(parsed.ollamaRunning, isTrue);
       expect(parsed.isInstalling, isTrue);
-      expect(parsed.activeInstallModel, 'qwen3:4b');
+      expect(parsed.activeInstallModel, 'decima:agent');
       expect(parsed.activeInstallMessage, '설치 중');
-      expect(parsed.models.single.sizeHint, '약 1.4GB');
-      expect(parsed.models.single.installed, isTrue);
+      expect(parsed.models, hasLength(2));
+      expect(parsed.models.first.sizeHint, '~680MB');
+      expect(parsed.models.first.installed, isFalse);
+      // `largha:latest` marks the bare `largha` id as installed.
+      expect(parsed.models.last.id, 'largha');
+      expect(parsed.models.last.installed, isTrue);
+
+      // Legacy hubs that only send `ollama_*` keys still parse cleanly.
+      final legacy = HubBotLocalDecisionStatus.fromJson({
+        'ok': true,
+        'ollama_installed': true,
+        'ollama_running': false,
+      });
+      expect(legacy.provider, 'local-ollama');
+      expect(legacy.runtime, 'ollama');
+      expect(legacy.runtimeInstalled, isTrue);
+      expect(legacy.runtimeRunning, isFalse);
+      expect(legacy.models, hasLength(6));
     });
   });
 
@@ -1016,27 +1150,77 @@ void main() {
       final status = await client.fetchHubBotLocalDecisionStatus();
 
       expect(status.available, isFalse);
+      expect(status.runtimeInstalled, isFalse);
       expect(status.ollamaInstalled, isFalse);
-      // Built-in allowlist still drives the install choices.
-      expect(status.models, hasLength(4));
+      expect(status.provider, 'local-ollama');
+      // Provider-specific allowlist still drives the install choices.
+      expect(status.models, hasLength(6));
+      expect(status.models.first.id, 'tev1:0.8b');
+      // The `/api` retry is preserved for the provider-scoped route.
       expect(calls, [
         'GET /hubbot/decision/local-status',
         'GET /api/hubbot/decision/local-status',
       ]);
     });
 
-    test('local-install POST sends non-empty JSON with confirmed: true',
-        () async {
+    test('local-status GET sends the requested provider', () async {
       final requests = <http.Request>[];
       final mock = MockClient((req) async {
         requests.add(req);
         return http.Response(
           jsonEncode({
             'ok': true,
+            'provider': 'local-ollaya',
+            'runtime': 'ollaya',
+            'runtime_installed': true,
+            'runtime_running': true,
+            'installed_models': ['largha:latest'],
+            'recommended_models': const <Map<String, dynamic>>[],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final client = HubApiClient(
+        baseUrl: 'https://hub.example.test',
+        token: 'tok',
+        httpClient: mock,
+      );
+
+      final status = await client.fetchHubBotLocalDecisionStatus(
+        provider: 'local-ollaya',
+      );
+
+      final req = requests.single;
+      expect(req.method, 'GET');
+      expect(req.url.path, '/hubbot/decision/local-status');
+      expect(req.url.queryParameters['provider'], 'local-ollaya');
+      expect(status.provider, 'local-ollaya');
+      expect(status.runtime, 'ollaya');
+      expect(status.runtimeRunning, isTrue);
+      // Ollaya's own six-model allowlist is the fallback, with `largha:latest`
+      // folded onto the bare `largha` id.
+      expect(status.models, hasLength(6));
+      expect(
+        status.models.firstWhere((m) => m.id == 'largha').installed,
+        isTrue,
+      );
+    });
+
+    test('local-install POST sends provider + confirmed: true', () async {
+      final requests = <http.Request>[];
+      final mock = MockClient((req) async {
+        requests.add(req);
+        return http.Response(
+          jsonEncode({
+            'ok': true,
+            'provider': 'local-ollaya',
+            'runtime': 'ollaya',
             'status': 'running',
-            'model': 'qwen3:1.7b',
+            'model': 'laya:multilingual',
             'active_install': {
-              'model': 'qwen3:1.7b',
+              'provider': 'local-ollaya',
+              'model': 'laya:multilingual',
               'status': 'running',
               'message': '설치를 시작했습니다.',
             },
@@ -1052,18 +1236,21 @@ void main() {
       );
 
       final status = await client.installHubBotLocalDecisionModel(
-        ' qwen3:1.7b ',
+        ' laya:multilingual ',
         confirmed: true,
+        provider: 'local-ollaya',
       );
 
       expect(status.isInstalling, isTrue);
-      expect(status.activeInstallModel, 'qwen3:1.7b');
+      expect(status.provider, 'local-ollaya');
+      expect(status.activeInstallModel, 'laya:multilingual');
       final req = requests.single;
       expect(req.method, 'POST');
       expect(req.url.path, '/hubbot/decision/local-install');
       expect(req.body, isNotEmpty);
       final body = jsonDecode(req.body) as Map<String, dynamic>;
-      expect(body['model'], 'qwen3:1.7b');
+      expect(body['provider'], 'local-ollaya');
+      expect(body['model'], 'laya:multilingual');
       expect(body['confirmed'], isTrue);
     });
   });
@@ -1927,23 +2114,25 @@ void main() {
           .toList();
       expect(decisionReqs, hasLength(1));
       final body = jsonDecode(decisionReqs.single.body) as Map<String, dynamic>;
-      expect(body['decision_provider'], 'jev-openrouter');
+      // The fallback catalog renders `jev-typesafe` first, so an untouched
+      // provider dropdown sends that canonical default.
+      expect(body['decision_provider'], 'jev-typesafe');
       expect(body['decision_model'], 'typesafe/jev-1.14');
       expect(find.byKey(const ValueKey('hubbot-feedback')), findsOneWidget);
       expect(find.textContaining('디시전 테스트 성공'), findsWidgets);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('local Ollama install requires explicit dialog approval', (
-      tester,
-    ) async {
-      final fake = _FakeHub();
-      final controller = await _createController(fake);
-      addTearDown(() async {
-        controller.dispose();
-        await fake.dispose();
-      });
-
+    /// Shared approval-gate walkthrough for both local System-1 runtimes.
+    Future<void> runLocalInstallGate(
+      WidgetTester tester,
+      _FakeHub fake,
+      HubController controller, {
+      required String providerLabel,
+      required String providerId,
+      required String runtimeName,
+      required String model,
+    }) async {
       await pumpSheet(tester, controller);
 
       final onChip = find.byKey(const ValueKey('hubbot-decision-mode-on'));
@@ -1960,23 +2149,39 @@ void main() {
       await tester.pump();
       await tester.tap(dropdown);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('로컬 Ollama (승인 후 설치)').last);
+      await tester.tap(find.text(providerLabel).last);
       await tester.pumpAndSettle();
 
       expect(
         find.byKey(const ValueKey('hubbot-decision-local-card')),
         findsOneWidget,
       );
+      expect(find.text('로컬 $runtimeName 모델'), findsOneWidget);
+      expect(find.text('$runtimeName 실행 중'), findsOneWidget);
+      expect(find.byKey(const ValueKey('hubbot-decision-local-status')),
+          findsOneWidget);
+      // The status probe must be provider-scoped.
+      final statusReqs = fake.requests.where(
+        (r) =>
+            r.method == 'GET' &&
+            r.url.path == '/hubbot/decision/local-status',
+      );
+      expect(statusReqs, isNotEmpty);
+      expect(
+        statusReqs.last.url.queryParameters['provider'],
+        providerId,
+      );
 
       Iterable<http.Request> installRequests() => fake.requests.where(
-        (r) =>
-            r.method == 'POST' &&
-            r.url.path == '/hubbot/decision/local-install',
-      );
+            (r) =>
+                r.method == 'POST' &&
+                r.url.path == '/hubbot/decision/local-install',
+          );
 
       final installBtn = find.byKey(
-        const ValueKey('hubbot-decision-install-qwen3:1.7b'),
+        ValueKey('hubbot-decision-install-$model'),
       );
+      expect(installBtn, findsOneWidget);
       await tester.ensureVisible(installBtn);
       await tester.pump();
       await tester.tap(installBtn);
@@ -1988,7 +2193,7 @@ void main() {
         const ValueKey('hubbot-decision-install-confirm-dialog'),
       );
       expect(dialog, findsOneWidget);
-      expect(find.textContaining('qwen3:1.7b'), findsWidgets);
+      expect(find.textContaining(model), findsWidgets);
       expect(find.textContaining('다운로드 용량'), findsWidgets);
       expect(installRequests(), isEmpty);
 
@@ -2000,7 +2205,7 @@ void main() {
       expect(dialog, findsNothing);
       expect(installRequests(), isEmpty);
 
-      // Confirming sends exactly one POST with confirmed: true.
+      // Confirming sends exactly one POST with provider + confirmed: true.
       await tester.tap(installBtn);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 80));
@@ -2015,9 +2220,65 @@ void main() {
       final installs = installRequests().toList();
       expect(installs, hasLength(1));
       final body = jsonDecode(installs.single.body) as Map<String, dynamic>;
-      expect(body['model'], 'qwen3:1.7b');
+      expect(body['provider'], providerId);
+      expect(body['model'], model);
       expect(body['confirmed'], isTrue);
       expect(tester.takeException(), isNull);
+    }
+
+    testWidgets('local Ollaya (System-1) install requires explicit dialog '
+        'approval', (tester) async {
+      final fake = _FakeHub();
+      final controller = await _createController(fake);
+      addTearDown(() async {
+        controller.dispose();
+        await fake.dispose();
+      });
+
+      await runLocalInstallGate(
+        tester,
+        fake,
+        controller,
+        providerLabel: '로컬 Ollaya (System-1)',
+        providerId: 'local-ollaya',
+        runtimeName: 'Ollaya',
+        model: 'laya:multilingual',
+      );
+
+      // `largha` only exists as `largha:latest`, so it must render installed
+      // and expose no install action.
+      expect(
+        find.byKey(const ValueKey('hubbot-decision-install-largha')),
+        findsNothing,
+      );
+      expect(find.text('설치됨'), findsWidgets);
+    });
+
+    testWidgets('local Ollama (/v1/systemone) install requires explicit dialog '
+        'approval', (tester) async {
+      final fake = _FakeHub();
+      final controller = await _createController(fake);
+      addTearDown(() async {
+        controller.dispose();
+        await fake.dispose();
+      });
+
+      await runLocalInstallGate(
+        tester,
+        fake,
+        controller,
+        providerLabel: '로컬 Ollama (/v1/systemone)',
+        providerId: 'local-ollama',
+        runtimeName: 'Ollama',
+        model: 'tev1:0.8b',
+      );
+
+      // `nimble` only exists as `nimble:latest`, so it must render installed.
+      expect(
+        find.byKey(const ValueKey('hubbot-decision-install-nimble')),
+        findsNothing,
+      );
+      expect(find.text('설치됨'), findsWidgets);
     });
   });
 }

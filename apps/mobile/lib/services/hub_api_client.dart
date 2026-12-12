@@ -887,38 +887,57 @@ class HubApiClient {
     return HubBotDecisionTestResult.fromJson(data);
   }
 
-  /// Probes local Ollama availability (`GET /hubbot/decision/local-status`).
+  /// Probes a local System-1 decision runtime
+  /// (`GET /hubbot/decision/local-status?provider=...`).
   ///
+  /// [provider] is `local-ollama` (Ollama `/v1/systemone`) or `local-ollaya`
+  /// (Ollaya `/v1/systemone`); the default keeps zero-argument callers working.
   /// Older hubs without the route return an unavailable status so the local
   /// model card hides instead of surfacing a SnackBar.
-  Future<HubBotLocalDecisionStatus> fetchHubBotLocalDecisionStatus() async {
+  Future<HubBotLocalDecisionStatus> fetchHubBotLocalDecisionStatus({
+    String provider = 'local-ollama',
+  }) async {
+    final target = provider.trim().isEmpty
+        ? 'local-ollama'
+        : provider.trim();
     try {
       final data = await _requestHubBot(
         'GET',
         '/hubbot/decision/local-status',
+        query: {'provider': target},
         timeout: const Duration(seconds: 20),
       );
       return HubBotLocalDecisionStatus.fromJson(data);
     } on HubApiException catch (e) {
       if (_isMissingRoute(e)) {
-        return const HubBotLocalDecisionStatus.unavailable();
+        return HubBotLocalDecisionStatus.unavailable(provider: target);
       }
       rethrow;
     }
   }
 
-  /// Pulls an allowlisted local decision model (`POST /hubbot/decision/local-install`).
+  /// Pulls an allowlisted local decision model
+  /// (`POST /hubbot/decision/local-install`).
   ///
   /// The broker fails closed unless `confirmed: true` is sent, so the caller must
-  /// get explicit user approval first.
+  /// get explicit user approval first. The provider routes the request to the
+  /// matching frozen allowlist (Ollaya vs Ollama).
   Future<HubBotLocalDecisionStatus> installHubBotLocalDecisionModel(
     String model, {
     required bool confirmed,
+    String provider = 'local-ollama',
   }) async {
+    final target = provider.trim().isEmpty
+        ? 'local-ollama'
+        : provider.trim();
     final data = await _requestHubBot(
       'POST',
       '/hubbot/decision/local-install',
-      body: {'model': model.trim(), 'confirmed': confirmed},
+      body: {
+        'provider': target,
+        'model': model.trim(),
+        'confirmed': confirmed,
+      },
       timeout: const Duration(seconds: 30),
     );
     return HubBotLocalDecisionStatus.fromJson(data);
