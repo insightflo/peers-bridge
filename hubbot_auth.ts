@@ -427,6 +427,29 @@ function credentialsPath(host: HubBotSettingStore): string {
   return join(dirname(dbPath), HUBBOT_CREDENTIALS_FILENAME);
 }
 
+/**
+ * Structured 503-mapped failure for credential/setting persistence.
+ * Routes translate this into `{ ok: false, error: code, message }` so clients
+ * see a retryable "store unavailable" state instead of an opaque 500.
+ */
+export class HubBotStoreError extends Error {
+  readonly code = "hubbot_store_unavailable";
+  readonly status = 503;
+
+  constructor(message: string) {
+    super(message);
+    this.name = "HubBotStoreError";
+  }
+}
+
+/**
+ * Defensive string coercion for values hydrated from SQLite/JSON storage:
+ * a corrupted (non-string) field must never throw on `.trim()`.
+ */
+export function asTrimmedString(value: unknown, fallback = ""): string {
+  return typeof value === "string" ? value.trim() : fallback;
+}
+
 export class HubBotCredentialStore {
   // mtime+size cache (same pattern as broker bundleHashCache): repeated
   // loadHubBotConfig() calls during snapshots avoid readFileSync + JSON.parse.
@@ -468,10 +491,15 @@ export class HubBotCredentialStore {
       chmodSync(dir, 0o700);
     } catch { /* Best effort: some PaaS mounts reject chmod. */ }
     const tmp = `${this.path}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
-    try { chmodSync(tmp, 0o600); } catch { /* ignore */ }
-    renameSync(tmp, this.path);
-    try { chmodSync(this.path, 0o600); } catch { /* ignore */ }
+    try {
+      writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
+      try { chmodSync(tmp, 0o600); } catch { /* ignore */ }
+      renameSync(tmp, this.path);
+      try { chmodSync(this.path, 0o600); } catch { /* ignore */ }
+    } catch {
+      try { if (existsSync(tmp)) unlinkSync(tmp); } catch { /* best effort */ }
+      throw new HubBotStoreError("허브봇 인증 정보 저장에 실패했습니다.");
+    }
     this.cache = null;
   }
 
@@ -528,7 +556,9 @@ export function loadHubBotConfig(host: HubBotSettingStore): HubBotConfig {
   const env = process.env;
   const stored = readStoredConfig(host);
   const storedCreds = hubBotCredentialStoreFor(host).read().providers;
-  const provider = normalizeHubBotProviderId(stored.provider ?? env.HUBBOT_PROVIDER ?? "none");
+  const provider = normalizeHubBotProviderId(
+    asTrimmedString(stored.provider ?? env.HUBBOT_PROVIDER, "none") || "none",
+  );
   const spec = getHubBotProvider(provider);
   const authType = normalizeAuthType(stored.auth_type)
     ?? normalizeAuthType(env.HUBBOT_AUTH_TYPE)
@@ -537,24 +567,28 @@ export function loadHubBotConfig(host: HubBotSettingStore): HubBotConfig {
   const defaultBase = spec?.default_base_url ?? "";
   const defaultModel = spec?.default_model ?? "";
   const cred = storedCreds[provider] ?? {};
-  const oauthToken = cred.oauth_token ?? (provider === "oauth-bearer" ? (env.HUBBOT_OAUTH_TOKEN ?? "") : "");
-  const oauthRefreshToken = cred.oauth_refresh_token ?? (provider === "oauth-bearer" ? (env.HUBBOT_OAUTH_REFRESH_TOKEN ?? "") : "");
+  const oauthToken = asTrimmedString(
+    cred.oauth_token ?? (provider === "oauth-bearer" ? env.HUBBOT_OAUTH_TOKEN : ""),
+  );
+  const oauthRefreshToken = asTrimmedString(
+    cred.oauth_refresh_token ?? (provider === "oauth-bearer" ? env.HUBBOT_OAUTH_REFRESH_TOKEN : ""),
+  );
   return {
     provider,
     auth_type: provider === "none" ? "none" : authType,
-    model: (stored.model ?? env.HUBBOT_MODEL ?? defaultModel).trim(),
-    base_url: normalizeHubBotBaseUrl((stored.base_url ?? env.HUBBOT_BASE_URL ?? defaultBase).trim()),
-    api_key: (stored.api_key ?? env.HUBBOT_API_KEY ?? "").trim(),
-    oauth_token: oauthToken.trim(),
-    oauth_refresh_token: oauthRefreshToken.trim(),
-    oauth_refresh_url: (stored.oauth_refresh_url ?? cred.oauth_refresh_url ?? "").trim(),
+    model: asTrimmedString(stored.model ?? env.HUBBOT_MODEL, defaultModel),
+    base_url: normalizeHubBotBaseUrl(asTrimmedString(stored.base_url ?? env.HUBBOT_BASE_URL, defaultBase)),
+    api_key: asTrimmedString(stored.api_key ?? env.HUBBOT_API_KEY),
+    oauth_token: oauthToken,
+    oauth_refresh_token: oauthRefreshToken,
+    oauth_refresh_url: asTrimmedString(stored.oauth_refresh_url ?? cred.oauth_refresh_url),
     confirm_before_action: stored.confirm_before_action !== false,
     auto_welcome: stored.auto_welcome !== false,
     proactive_watchdog: stored.proactive_watchdog !== false,
     stall_threshold_minutes: clampStallThresholdMinutes(
       stored.stall_threshold_minutes ?? env.HUBBOT_STALL_THRESHOLD_MINUTES,
     ),
-    system_prompt_extra: (stored.system_prompt_extra ?? "").trim().slice(0, 4000),
+    system_prompt_extra: asTrimmedString(stored.system_prompt_extra).slice(0, 4000),
   };
 }
 
@@ -659,7 +693,11 @@ export function deriveHubBotMode(config: HubBotConfig): HubBotMode {
   const spec = getHubBotProvider(config.provider);
   if (!spec) return "builtin_stage1";
   if (spec.auth_type === "subscription") {
-    return (config.oauth_token || spec.api_style === "cli") ? "autonomous" : "builtin_stage1";
+    // Keyless local gateways (ocx-proxy) and OAuth-bearer endpoints authenticate
+    // through their base_url/token, so a pasted base_url alone is autonomous.
+    if (spec.api_style === "cli") return "autonomous";
+    if (!spec.requires_api_key) return (config.oauth_token || config.base_url) ? "autonomous" : "builtin_stage1";
+    return config.oauth_token ? "autonomous" : "builtin_stage1";
   }
   if (spec.auth_type === "api_key") {
     if (spec.requires_api_key) return config.api_key ? "autonomous" : "builtin_stage1";
@@ -671,13 +709,9 @@ export function deriveHubBotMode(config: HubBotConfig): HubBotMode {
 export function publicHubBotConfig(host: HubBotSettingStore): HubBotPublicConfig {
   const config = loadHubBotConfig(host);
   const mode = deriveHubBotMode(config);
-  const spec = getHubBotProvider(config.provider);
-  const configured = config.provider !== "none" && (
-    Boolean(config.api_key) ||
-    Boolean(config.oauth_token) ||
-    Boolean(config.base_url) ||
-    Boolean(spec && spec.auth_type === "subscription")
-  );
+  // `configured` must mean "actually usable right now". An auto-populated
+  // default base_url is NOT a credential (e.g. zai without an api_key).
+  const configured = mode === "autonomous";
   return {
     mode,
     provider: config.provider,

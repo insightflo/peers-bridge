@@ -34,6 +34,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, w
 import { dirname, join, posix, resolve } from "node:path";
 import {
   HubBotAuthController,
+  HubBotStoreError,
   deleteHubBotConfig,
   deriveHubBotMode,
   getHubBotProvider,
@@ -2001,7 +2002,9 @@ function envNumber(name: string, fallback: number): number {
   const value = Number(raw);
   return Number.isFinite(value) && value > 0 ? value : fallback;
 }
-const UNANSWERED_THRESHOLD_MS = envNumber("PEERS_UNANSWERED_THRESHOLD_MS", 120_000);
+// Explicit env overrides always win (tests use 0/1ms); the default is 5 minutes
+// so a bot that is actively thinking is never flagged as 미응답 after 2 minutes.
+const UNANSWERED_THRESHOLD_MS = envNumber("PEERS_UNANSWERED_THRESHOLD_MS", 300_000);
 const PEER_SSE_KEEPALIVE_MS = envNumber("CLAUDE_PEERS_SSE_KEEPALIVE_MS", 25_000);
 const ATTACHMENT_MAX_BYTES = envNumber("CLAUDE_PEERS_ATTACHMENT_MAX_BYTES", 100 * 1024 * 1024);
 const ATTACHMENT_DIR = process.env.CLAUDE_PEERS_ATTACHMENT_DIR ?? join(dirname(DB_PATH), "attachments");
@@ -2031,13 +2034,21 @@ const hubBotSettingStore: HubBotSettingStore = {
     }
   },
   setSetting(key: string, value: string): void {
-    db.run(
-      "INSERT INTO hub_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-      [key, value],
-    );
+    try {
+      db.run(
+        "INSERT INTO hub_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [key, value],
+      );
+    } catch {
+      throw new HubBotStoreError("허브봇 설정을 저장할 수 없습니다.");
+    }
   },
   deleteSetting(key: string): void {
-    db.run("DELETE FROM hub_settings WHERE key = ?", [key]);
+    try {
+      db.run("DELETE FROM hub_settings WHERE key = ?", [key]);
+    } catch {
+      throw new HubBotStoreError("허브봇 설정을 저장할 수 없습니다.");
+    }
   },
   dbPath: DB_PATH === ":memory:" ? join(process.cwd(), ".hubbot-memory.db") : DB_PATH,
 };
@@ -2130,7 +2141,12 @@ function buildHubBotPeerViews(
     active_tasks: activeCounts.get(String(peer.id ?? "")) ?? 0,
     unanswered_count: Number(peer.unanswered_count ?? 0) || 0,
     is_host_container: peer.kind === "openbot-host",
-  }));
+    // Additive freshness hints for the ops watchdog: a `working` peer whose
+    // heartbeat is still fresh must not be reported as stalled/unanswered.
+    // HubBotPeerView stays the public contract; these are optional extras.
+    last_seen: (peer.last_seen as string | null) ?? null,
+    activity_updated_at: (peer.activity_updated_at as string | null) ?? null,
+  } as HubBotPeerView));
 }
 
 const hubBotHostObject: HubBotHost = {
@@ -2495,9 +2511,18 @@ function hubBotEvolutionsMessage(evolutions: ReturnType<HubBotSkillsManager["lis
 
 const hubBotWatchdogCooldownMinutes = (() => {
   const raw = process.env.HUBBOT_WATCHDOG_COOLDOWN_MINUTES;
+  if (raw === undefined || raw.trim() === "") return 240;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : 240;
+})();
+
+// Global quiet window between two proactive watchdog posts, no matter how many
+// distinct signals appear. `0` disables the window entirely.
+const hubBotWatchdogGlobalCooldownMinutes = (() => {
+  const raw = process.env.HUBBOT_WATCHDOG_GLOBAL_COOLDOWN_MINUTES;
   if (raw === undefined || raw.trim() === "") return 30;
   const value = Number(raw);
-  return Number.isFinite(value) && value > 0 ? value : 30;
+  return Number.isFinite(value) && value >= 0 ? value : 30;
 })();
 
 const hubBotOpsHost: HubBotOpsHost = {
@@ -2528,15 +2553,29 @@ const hubBotOpsHost: HubBotOpsHost = {
   },
   listUnansweredRooms(): HubBotOpsUnansweredRoom[] {
     const cutoff = new Date(Date.now() - Math.max(1, UNANSWERED_THRESHOLD_MS)).toISOString();
+    // A peer that is actively `working` with a fresh heartbeat is never "미응답":
+    // only a *stale* working heartbeat (older than stall_threshold_minutes) can
+    // legitimately age into an unanswered alert. A working peer whose
+    // activity_updated_at is null/empty falls back to last_seen so it can never
+    // be excluded forever by the NOT(...) guard below.
+    const stallThresholdMs = loadHubBotConfig(hubBotSettingStore).stall_threshold_minutes * 60_000;
+    const activeWorkingCutoffIso = new Date(Date.now() - stallThresholdMs).toISOString();
     const rows = db.query(
-      `SELECT to_id AS peer_id, COALESCE(room_id, '') AS room_id, COUNT(*) AS cnt, MIN(sent_at) AS oldest
-       FROM messages
-       WHERE delivered = 1 AND replied_at IS NULL AND unanswered_cleared_at IS NULL
-         AND COALESCE(from_kind, '') != 'system'
-         AND to_id != ?
-         AND sent_at <= ?
-       GROUP BY to_id, COALESCE(room_id, '')`,
-    ).all(HUBBOT_ID, cutoff) as Array<{ peer_id: string; room_id: string; cnt: number; oldest: string | null }>;
+      `SELECT m.to_id AS peer_id, COALESCE(m.room_id, '') AS room_id, COUNT(*) AS cnt, MIN(m.sent_at) AS oldest
+       FROM messages m
+       LEFT JOIN peers p ON p.id = m.to_id
+       WHERE m.delivered = 1 AND m.replied_at IS NULL AND m.unanswered_cleared_at IS NULL
+         AND COALESCE(m.from_kind, '') != 'system'
+         AND m.to_id != ?
+         AND COALESCE(m.room_id, '') NOT LIKE 'peer:%'
+         AND NOT (
+           LOWER(COALESCE(p.status, '')) != 'offline'
+           AND LOWER(COALESCE(p.activity, 'idle')) = 'working'
+           AND COALESCE(NULLIF(p.activity_updated_at, ''), p.last_seen, '') > ?
+         )
+         AND m.sent_at <= ?
+       GROUP BY m.to_id, COALESCE(m.room_id, '')`,
+    ).all(HUBBOT_ID, activeWorkingCutoffIso, cutoff) as Array<{ peer_id: string; room_id: string; cnt: number; oldest: string | null }>;
     return rows.map((row) => ({
       peer_id: row.peer_id,
       room_id: row.room_id,
@@ -2567,6 +2606,7 @@ const hubBotOpsHost: HubBotOpsHost = {
       proactive_watchdog: config.proactive_watchdog !== false,
       stall_threshold_minutes: config.stall_threshold_minutes,
       watchdog_cooldown_minutes: hubBotWatchdogCooldownMinutes,
+      watchdog_global_cooldown_minutes: hubBotWatchdogGlobalCooldownMinutes,
     };
   },
   createMissionTask(input) {
@@ -2782,17 +2822,25 @@ async function hubBotConfigResponse(forceRefresh = false): Promise<Record<string
 }
 
 async function handleHubBotRoute(req: Request, url: URL, path: string, method: string): Promise<Response> {
+  try {
+    return await handleHubBotRouteInner(req, url, path, method);
+  } catch (error) {
+    // Durable-store failures are retryable, not opaque internal errors.
+    if (error instanceof HubBotStoreError) {
+      return Response.json({ ok: false, error: error.code, message: error.message }, { status: error.status });
+    }
+    throw error;
+  }
+}
+
+async function handleHubBotRouteInner(req: Request, url: URL, path: string, method: string): Promise<Response> {
   const sub = path.slice("/api/hubbot".length);
   if (method === "GET" && sub === "/config") {
     const forceRefresh = (url.searchParams.get("refresh") ?? "") === "1";
     return Response.json(await hubBotConfigResponse(forceRefresh), { headers: { "Cache-Control": "no-store" } });
   }
   if (method === "PUT" && sub === "/config") {
-    const body = await req.json().catch(() => ({}));
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
-      throw new RequestValidationError("Expected a JSON object");
-    }
-    const patch = body as Record<string, unknown>;
+    const patch = await readJsonObject(req, { allowEmpty: true });
     // Resolve aliases (openai-compat/custom/z.ai/ocx/...) BEFORE catalog lookup
     // so legacy UIs and mobile clients never hit `unknown HubBot provider`.
     const rawProvider = typeof patch.provider === "string" ? patch.provider : "";
@@ -2824,14 +2872,16 @@ async function handleHubBotRoute(req: Request, url: URL, path: string, method: s
       ...(patch.clear_api_key === true ? { clear_api_key: true } : {}),
       ...(patch.clear_oauth_token === true ? { clear_oauth_token: true } : {}),
     });
+    broadcastSnapshot();
     return Response.json(await hubBotConfigResponse());
   }
   if (method === "DELETE" && sub === "/config") {
     deleteHubBotConfig(hubBotSettingStore);
+    broadcastSnapshot();
     return Response.json(await hubBotConfigResponse());
   }
   if (method === "POST" && sub === "/test") {
-    const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+    const body = await readOptionalJsonObject(req);
     const override: Record<string, unknown> = {};
     if (typeof body.provider === "string" && body.provider.trim()) {
       const provider = normalizeHubBotProviderId(body.provider);
@@ -2854,7 +2904,7 @@ async function handleHubBotRoute(req: Request, url: URL, path: string, method: s
     }));
   }
   if (method === "POST" && sub === "/auth/start") {
-    const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+    const body = await readOptionalJsonObject(req);
     const provider = typeof body.provider === "string" ? body.provider.trim() : "";
     const started = await hubBotAuth.startAuthFlow(provider);
     const clis = await hubBotAuth.probeSubscriptionClis(true);
@@ -2874,7 +2924,7 @@ async function handleHubBotRoute(req: Request, url: URL, path: string, method: s
     }, { headers: { "Cache-Control": "no-store" } });
   }
   if (method === "POST" && sub === "/auth/submit-code") {
-    const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+    const body = await readOptionalJsonObject(req);
     const result = hubBotAuth.submitAuthCode(String(body.flow_id ?? ""), String(body.code ?? ""));
     return Response.json(
       { ok: result.ok, flow: result.flow, ...(result.error ? { error: result.error } : {}) },
@@ -2882,7 +2932,7 @@ async function handleHubBotRoute(req: Request, url: URL, path: string, method: s
     );
   }
   if (method === "POST" && sub === "/auth/cancel") {
-    const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+    const body = await readOptionalJsonObject(req);
     const result = hubBotAuth.cancelAuthFlow(String(body.flow_id ?? ""));
     return Response.json(
       { ok: result.ok, flow: result.flow, ...(result.error ? { error: result.error } : {}) },
@@ -2890,14 +2940,14 @@ async function handleHubBotRoute(req: Request, url: URL, path: string, method: s
     );
   }
   if (method === "POST" && sub === "/auth/signout") {
-    const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+    const body = await readOptionalJsonObject(req);
     const provider = typeof body.provider === "string" ? body.provider.trim() : "";
     if (!provider) throw new RequestValidationError("provider is required");
     hubBotAuth.signOutSubscription(provider);
     return Response.json(await hubBotConfigResponse());
   }
   if (method === "POST" && sub === "/welcome") {
-    await req.json().catch(() => ({}));
+    await readOptionalJsonObject(req);
     return Response.json(seedHubBotWelcome());
   }
   if (
@@ -2931,12 +2981,44 @@ async function handleHubBotRoute(req: Request, url: URL, path: string, method: s
   return Response.json({ error: "not_found" }, { status: 404 });
 }
 
-async function readJsonObject(req: Request): Promise<Record<string, unknown>> {
-  const body = await req.json().catch(() => ({}));
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
+/**
+ * Text-first JSON body reader.
+ *
+ * Behind Cloudflare Tunnel a bodyless POST can arrive as an empty
+ * `Transfer-Encoding: chunked` stream. On Bun, `await req.json()` resolves to
+ * `null` for that shape instead of rejecting, so any `body.x` access throws a
+ * TypeError and surfaces as an opaque HTTP 500. Reading raw text first keeps
+ * every optional-body route deterministic.
+ */
+async function readJsonObject(req: Request, opts?: { allowEmpty?: boolean }): Promise<Record<string, unknown>> {
+  const raw = await req.text().catch(() => "");
+  if (!raw.trim()) {
+    if (opts?.allowEmpty) return {};
     throw new RequestValidationError("Expected a JSON object");
   }
-  return body as Record<string, unknown>;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new RequestValidationError("Expected a JSON object");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new RequestValidationError("Expected a JSON object");
+  }
+  return parsed as Record<string, unknown>;
+}
+
+/** Never throws: empty/invalid/non-object bodies degrade to `{}`. */
+async function readOptionalJsonObject(req: Request): Promise<Record<string, unknown>> {
+  const raw = await req.text().catch(() => "");
+  if (!raw.trim()) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return parsed as Record<string, unknown>;
+  } catch {
+    return {};
+  }
 }
 
 function hubBotMemoryResponse(memory: SharedMemoryCard): Record<string, unknown> {
@@ -2951,7 +3033,7 @@ async function handleHubBotOpsRoute(req: Request, url: URL, sub: string, method:
     );
   }
   if (method === "POST" && sub === "/watchdog/scan") {
-    const body = await readJsonObject(req);
+    const body = await readOptionalJsonObject(req);
     const done = beginHubBotWork("봇 상태 점검 중…");
     try {
       return Response.json(hubBotOps.runWatchdogScan({
@@ -2979,7 +3061,7 @@ async function handleHubBotOpsRoute(req: Request, url: URL, sub: string, method:
       return Response.json({ ok: true, memories: hubBotOps.listMemories(activeOnly) });
     }
     if (method === "POST") {
-      const body = await readJsonObject(req);
+      const body = await readJsonObject(req, { allowEmpty: true });
       const memory = hubBotOps.createMemory({
         title: typeof body.title === "string" ? body.title : "",
         rule: typeof body.rule === "string" ? body.rule : "",
@@ -2996,7 +3078,7 @@ async function handleHubBotOpsRoute(req: Request, url: URL, sub: string, method:
   if (memoryRoute) {
     const id = Number(memoryRoute[1]);
     if (method === "PATCH") {
-      const body = await readJsonObject(req);
+      const body = await readJsonObject(req, { allowEmpty: true });
       const memory = hubBotOps.patchMemory(id, body);
       broadcastSnapshot();
       return Response.json(hubBotMemoryResponse(memory));
@@ -3012,7 +3094,7 @@ async function handleHubBotOpsRoute(req: Request, url: URL, sub: string, method:
       return Response.json({ ok: true, missions: hubBotOps.listMissions() });
     }
     if (method === "POST") {
-      const body = await readJsonObject(req);
+      const body = await readJsonObject(req, { allowEmpty: true });
       const mission = hubBotOps.createMission({
         title: body.title,
         goal: body.goal,
@@ -3025,12 +3107,12 @@ async function handleHubBotOpsRoute(req: Request, url: URL, sub: string, method:
   }
   const launchRoute = /^\/missions\/(\d+)\/launch$/.exec(sub);
   if (method === "POST" && launchRoute) {
-    await req.json().catch(() => ({}));
+    await readOptionalJsonObject(req);
     return Response.json({ ok: true, mission: hubBotOps.launchMission(Number(launchRoute[1])) });
   }
   const cancelRoute = /^\/missions\/(\d+)\/cancel$/.exec(sub);
   if (method === "POST" && cancelRoute) {
-    await req.json().catch(() => ({}));
+    await readOptionalJsonObject(req);
     return Response.json({ ok: true, mission: hubBotOps.cancelMission(Number(cancelRoute[1])) });
   }
   return Response.json({ error: "not_found" }, { status: 404 });
@@ -3045,7 +3127,7 @@ async function handleHubBotSkillsRoute(req: Request, url: URL, sub: string, meth
       );
     }
     if (method === "PUT") {
-      const body = await readJsonObject(req);
+      const body = await readJsonObject(req, { allowEmpty: true });
       const raw = Array.isArray(body.enabled_skills)
         ? body.enabled_skills
         : Array.isArray(body.skills)
@@ -3058,7 +3140,7 @@ async function handleHubBotSkillsRoute(req: Request, url: URL, sub: string, meth
     }
   }
   if (method === "POST" && sub === "/dream") {
-    const body = await readJsonObject(req);
+    const body = await readOptionalJsonObject(req);
     const dryRun = body.dry_run !== false;
     const done = beginHubBotWork("기억 통합(Dream) 실행 중…");
     try {
@@ -3077,7 +3159,7 @@ async function handleHubBotSkillsRoute(req: Request, url: URL, sub: string, meth
     );
   }
   if (method === "POST" && sub === "/neverstuck/diagnose") {
-    const body = await readJsonObject(req);
+    const body = await readOptionalJsonObject(req);
     const diagnosis = hubBotSkills.diagnoseStuckTarget(body);
     return Response.json({ ok: true, diagnosis });
   }
@@ -3090,7 +3172,7 @@ async function handleHubBotSkillsRoute(req: Request, url: URL, sub: string, meth
       );
     }
     if (method === "POST") {
-      const body = await readJsonObject(req);
+      const body = await readJsonObject(req, { allowEmpty: true });
       const evolution = hubBotSkills.proposeEvolution({
         component: typeof body.component === "string" ? body.component : "",
         hypothesis: typeof body.hypothesis === "string" ? body.hypothesis : "",
@@ -3106,7 +3188,7 @@ async function handleHubBotSkillsRoute(req: Request, url: URL, sub: string, meth
   }
   const decideRoute = /^\/evolutions\/(\d+)\/decide$/.exec(sub);
   if (method === "POST" && decideRoute) {
-    const body = await readJsonObject(req);
+    const body = await readJsonObject(req, { allowEmpty: true });
     const evolution = hubBotSkills.decideEvolution(
       Number(decideRoute[1]),
       typeof body.decision === "string" ? body.decision : "",
@@ -3117,7 +3199,7 @@ async function handleHubBotSkillsRoute(req: Request, url: URL, sub: string, meth
   }
   const supersedeRoute = /^\/memories\/(\d+)\/supersede$/.exec(sub);
   if (method === "POST" && supersedeRoute) {
-    const body = await readJsonObject(req);
+    const body = await readJsonObject(req, { allowEmpty: true });
     const result = hubBotSkills.supersedeMemory(Number(supersedeRoute[1]), {
       title: typeof body.title === "string" ? body.title : undefined,
       rule: typeof body.rule === "string" ? body.rule : undefined,
@@ -3538,7 +3620,7 @@ async function handleHideCompletedTaskRooms(req: Request): Promise<Response> {
   if (!(await hasTaskRoomPrefsAuth(req))) {
     return hiddenTaskRoomPrefsJsonResponse({ error: "unauthorized" }, { status: 401 });
   }
-  await req.text().catch(() => "");
+  await readOptionalJsonObject(req);
   const current = readHiddenTaskRoomPrefs();
   const doneRows = db.query("SELECT id FROM tasks WHERE status = 'done' ORDER BY id").all() as { id: number }[];
   const seen = new Set(current.hidden_room_ids);
@@ -3788,6 +3870,11 @@ db.run(`
 if (!hasColumn("tasks", "updates_json")) {
   db.run("ALTER TABLE tasks ADD COLUMN updates_json TEXT NOT NULL DEFAULT '[]'");
 }
+// Split tasks remember which room they were carved out of so a bot reply can be
+// routed into `task:N` without hijacking newer chat in the original room.
+if (!hasColumn("tasks", "source_room_id")) {
+  db.run("ALTER TABLE tasks ADD COLUMN source_room_id TEXT");
+}
 db.run("CREATE INDEX IF NOT EXISTS idx_tasks_status_updated ON tasks(status, updated_at DESC)");
 
 db.run(`
@@ -3833,6 +3920,7 @@ interface TaskRow {
   updates_json?: string;
   room_id: string | null;
   source_message_id: number | null;
+  source_room_id?: string | null;
   latest_message_id: number | null;
   latest_update: string;
   created_by: string;
@@ -5139,6 +5227,234 @@ function collapseRoomFanoutMessages(messages: MessageWithAttachments[], isDirect
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// Concise split-task titles
+//
+// A topic room must be named like a task, not like a verbatim spoken/chat
+// sentence. Everything below is pure deterministic string work (no LLM call, no
+// I/O) so it stays instant and unit-testable.
+// ---------------------------------------------------------------------------
+
+const SPLIT_TITLE_MAX_CODE_POINTS = 28;
+const SPLIT_TITLE_FALLBACK = "분리된 업무";
+
+// A short *explicit* title starting with one of these is really a spoken
+// sentence, so it still gets summarized instead of kept verbatim.
+const SPLIT_TITLE_VERBATIM_LEADINS: readonly string[] = [
+  "아,", "어,", "음,", "그리고", "근데", "그런데", "저기", "일단", "혹시", "지금",
+  "방금", "이거", "그거", "어...", "음...", "hey,", "so,", "and ",
+];
+
+// Conversational / STT lead-ins stripped iteratively from the front.
+const SPLIT_TITLE_FILLERS: readonly string[] = [
+  "있잖아", "잠깐만", "그다음에", "그러니까", "그니까", "그래서", "그런데", "그리고",
+  "근데", "저기", "일단", "혹시", "지금", "방금", "이거", "그거",
+  "actually,", "please ", "well,", "also,", "그...", "어...", "음...",
+  "and,", "hey,", "hi,", "so,", "응,", "네,", "예,", "아,", "어,", "음,", "그,",
+];
+
+// Trailing polite / conversational endings that add nothing to a task name.
+const SPLIT_TITLE_TAIL_ENDINGS: readonly string[] = [
+  "보여주잖아", "부탁해요", "해주세요", "말이야", "있잖아", "해줘요", "부탁해",
+  "같거든", "해 줘", "해줘", "거든", "잖아", "같아", "좀",
+];
+
+// Clause markers that mean "still the same sentence" in Korean speech.
+const SPLIT_TITLE_CONNECTIVES: readonly string[] = ["는데 ", "거든 ", "잖아 ", "니까 "];
+
+// Action/work or concrete-detail keywords used to prefer the informative clause
+// over a vague opener such as "허브봇 좀 이상한데".
+const SPLIT_TITLE_ACTION_HINTS: readonly string[] = [
+  "추가", "수정", "정리", "구현", "분리", "확인", "삭제", "개선", "배포", "테스트",
+  "검토", "작성", "연결", "적용", "설정", "리팩터", "제거", "제공", "정책", "방법",
+  "목록", "알림", "캐시", "문서", "체크", "자동", "숨기", "만들", "고치", "옮기",
+  "fix", "update", "remove", "refactor", "deploy", "test", "split",
+];
+
+const SPLIT_TITLE_TRAILING_PUNCT = /[\s.,!?…~、，。！？:;"'`]+$/u;
+
+function sortSplitTitleTokens(tokens: readonly string[]): string[] {
+  return [...new Set(tokens)].sort((a, b) => (b.length - a.length) || (a < b ? -1 : a > b ? 1 : 0));
+}
+
+const SPLIT_TITLE_FILLERS_SORTED = sortSplitTitleTokens(SPLIT_TITLE_FILLERS);
+const SPLIT_TITLE_TAIL_ENDINGS_SORTED = sortSplitTitleTokens(SPLIT_TITLE_TAIL_ENDINGS);
+
+function trimSplitTitlePunctuation(text: string): string {
+  return text.replace(SPLIT_TITLE_TRAILING_PUNCT, "").trim();
+}
+
+function splitTitleStartsWith(text: string, token: string): boolean {
+  if (text.slice(0, token.length).toLowerCase() !== token.toLowerCase()) return false;
+  const last = token.slice(-1);
+  // Word-like tokens must sit on a word boundary: "그런데로" / "지금은" are words,
+  // not conversational fillers.
+  if (/[\p{L}\p{N}]/u.test(last)) {
+    const rest = text.slice(token.length);
+    return rest === "" || !/^[\p{L}\p{N}]/u.test(rest);
+  }
+  return true;
+}
+
+function splitTitleEndsWith(text: string, token: string): boolean {
+  // Grammatical Korean endings attach directly ("제공해줘"), so no word-boundary
+  // requirement here: only these specific endings are ever trimmed.
+  return text.toLowerCase().endsWith(token.toLowerCase());
+}
+
+function stripSplitTitleRoomPrefixes(text: string): string {
+  let out = text.replace(/\s+/g, " ").trim();
+  for (let passes = 0; passes < 4; passes += 1) {
+    const match = /^\[([^\]]{1,64})\]\s*/u.exec(out);
+    if (!match) break;
+    if (!/^(?:room\b|peers-bridge\b)/iu.test(match[1].trim())) break;
+    const rest = out.slice(match[0].length).trim();
+    if (!rest) break;
+    out = rest;
+  }
+  return out;
+}
+
+function stripSplitTitleUrls(text: string): string {
+  const withoutUrls = text.replace(/https?:\/\/\S+/giu, " ").replace(/\s+/g, " ").trim();
+  if (/[\p{L}\p{N}]/u.test(withoutUrls)) return withoutUrls;
+  // The title *was* just a link: keep the hostname so it still says something.
+  const match = /https?:\/\/([^\s/?#]+)/iu.exec(text);
+  return match ? match[1] : "";
+}
+
+function stripSplitTitleFillers(text: string): string {
+  let out = text;
+  for (let passes = 0; passes < 12; passes += 1) {
+    out = out.replace(/\s+/g, " ").trim();
+    let changed = false;
+    for (const filler of SPLIT_TITLE_FILLERS_SORTED) {
+      if (!splitTitleStartsWith(out, filler)) continue;
+      const rest = out.slice(filler.length).replace(/^[\s,、，·]+/u, "").trim();
+      // Never strip a whole title away: keep the filler when nothing else is left.
+      if (!rest) break;
+      out = rest;
+      changed = true;
+      break;
+    }
+    if (!changed) {
+      const trimmed = out.replace(/^[,、，·]+\s*/u, "");
+      if (trimmed !== out) {
+        out = trimmed;
+        continue;
+      }
+      return out;
+    }
+  }
+  return out.replace(/\s+/g, " ").trim();
+}
+
+function splitSplitTitleClauses(text: string): string[] {
+  // Sentence terminators only split when followed by a space/end (and always on
+  // newlines), so hostnames/version numbers like `github.com` or `v1.2.3` stay
+  // intact.
+  const sentences = text.split(/[.!?。]+(?=\s|$)|\n+/u).map((part) => part.trim()).filter(Boolean);
+  if (sentences.length > 1) return sentences;
+  for (const connective of SPLIT_TITLE_CONNECTIVES) {
+    if (!text.includes(connective)) continue;
+    const parts = text.split(connective).map((part) => part.trim()).filter(Boolean);
+    if (parts.length > 1) return parts;
+  }
+  return sentences;
+}
+
+function scoreSplitTitleClause(clause: string): number {
+  const codePoints = Array.from(clause).length;
+  let score = Math.min(codePoints, SPLIT_TITLE_MAX_CODE_POINTS) / (SPLIT_TITLE_MAX_CODE_POINTS * 2);
+  const haystack = clause.toLowerCase();
+  for (const hint of SPLIT_TITLE_ACTION_HINTS) {
+    if (haystack.includes(hint)) score += 1;
+  }
+  return score;
+}
+
+function pickSplitTitleClause(text: string): string {
+  const clauses = splitSplitTitleClauses(text);
+  if (clauses.length === 0) return text;
+  let best = clauses[0];
+  let bestScore = scoreSplitTitleClause(best);
+  for (const clause of clauses.slice(1)) {
+    const score = scoreSplitTitleClause(clause);
+    if (score > bestScore) {
+      best = clause;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+function trimSplitTitleTail(text: string): string {
+  let out = trimSplitTitlePunctuation(text);
+  for (let passes = 0; passes < 8; passes += 1) {
+    const before = out;
+    for (const ending of SPLIT_TITLE_TAIL_ENDINGS_SORTED) {
+      if (!splitTitleEndsWith(out, ending)) continue;
+      const head = trimSplitTitlePunctuation(out.slice(0, out.length - ending.length));
+      if (!head) break;
+      out = head;
+      break;
+    }
+    out = trimSplitTitlePunctuation(out);
+    if (out === before) break;
+  }
+  return out;
+}
+
+function capSplitTitleCodePoints(text: string, maxCodePoints: number): string {
+  const chars = Array.from(text);
+  if (chars.length <= maxCodePoints) return text;
+  let clipped = trimSplitTitlePunctuation(chars.slice(0, maxCodePoints - 1).join(""));
+  if (!clipped) return SPLIT_TITLE_FALLBACK;
+  // Never cut mid-word: fall back to the last whole word when one exists.
+  const lastSpace = clipped.lastIndexOf(" ");
+  if (lastSpace > 0) {
+    const wordBoundary = trimSplitTitlePunctuation(clipped.slice(0, lastSpace));
+    if (Array.from(wordBoundary).length >= 2) clipped = wordBoundary;
+  }
+  clipped = trimSplitTitlePunctuation(clipped);
+  if (!clipped) return SPLIT_TITLE_FALLBACK;
+  return `${clipped}…`;
+}
+
+/**
+ * Turns a raw spoken/chat sentence (or a verbose title) into a concise task
+ * room title. Clean explicit titles (<= 30 code points, no filler lead-in, no
+ * link) are returned untouched so user-entered names are never rewritten.
+ */
+function summarizeSplitTaskTitle(raw: string, opts: { explicit?: boolean } = {}): string {
+  const source = typeof raw === "string" ? raw : "";
+  const clean = source.replace(/\s+/g, " ").trim();
+  if (!clean) return SPLIT_TITLE_FALLBACK;
+
+  const hasUrl = /https?:\/\//iu.test(clean);
+  const explicitVerbatim = opts.explicit === true
+    && Array.from(clean).length <= 30
+    && !hasUrl
+    && !SPLIT_TITLE_VERBATIM_LEADINS.some((leadin) => splitTitleStartsWith(clean, leadin));
+  if (explicitVerbatim) return clean;
+
+  let out = stripSplitTitleRoomPrefixes(clean);
+  out = stripSplitTitleUrls(out);
+  out = out.replace(/\s+/g, " ").trim();
+  if (!out) return SPLIT_TITLE_FALLBACK;
+
+  out = stripSplitTitleFillers(out);
+  if (!out) return SPLIT_TITLE_FALLBACK;
+
+  out = pickSplitTitleClause(out);
+  out = stripSplitTitleFillers(out);
+  out = trimSplitTitleTail(out);
+  out = out.replace(/\s+/g, " ").trim();
+  if (!out) return SPLIT_TITLE_FALLBACK;
+
+  return capSplitTitleCodePoints(out, SPLIT_TITLE_MAX_CODE_POINTS);
+}
+
 function deriveSplitTaskTitle(rawTitle: unknown, contextMessages: MessageWithAttachments[]): string {
   if (typeof rawTitle === "string" && rawTitle.trim()) {
     return rawTitle.trim().slice(0, 140);
@@ -5382,7 +5698,13 @@ function handleSplitTaskFromRoom(body: Record<string, unknown>): Response {
     contextMessages = collapseRoomFanoutMessages(rows.map(toMessage), isDirectSource).slice(0, 30);
   }
 
-  const title = deriveSplitTaskTitle(body.title, contextMessages);
+  // Only this route summarizes: auto-created task titles elsewhere keep their
+  // established contract byte-for-byte.
+  const explicitSplitTitle = typeof body.title === "string" && body.title.trim().length > 0;
+  const title = summarizeSplitTaskTitle(
+    deriveSplitTaskTitle(body.title, contextMessages),
+    { explicit: explicitSplitTitle },
+  );
   const sourceRoomLabel = resolveSplitSourceRoomLabel(sourceRoomId);
   const contextLines = contextMessages.map(formatSplitContextLine);
   const contextCount = contextMessages.length;
@@ -5476,12 +5798,12 @@ function handleSplitTaskFromRoom(body: Record<string, unknown>): Response {
 
     const now = new Date().toISOString();
     db.run(
-      "UPDATE tasks SET room_id = ?, latest_message_id = ?, updated_at = ? WHERE id = ?",
-      [topicRoomId, briefingMessageId, now, createdTaskId],
+      "UPDATE tasks SET room_id = ?, source_room_id = ?, latest_message_id = ?, updated_at = ? WHERE id = ?",
+      [topicRoomId, sourceRoomId, briefingMessageId, now, createdTaskId],
     );
 
     if (postSourceNotice) {
-      const noticeText = `📌 업무 #${createdTaskId} "${title}" 전용 주제방(task:${createdTaskId})으로 대화를 분리했습니다.`;
+      const noticeText = `📌 업무 #${createdTaskId} "${title}" 전용 주제방(task:${createdTaskId})으로 대화를 분리했습니다. 진행 상황과 최종 답변은 해당 업무방으로 안내해 드릴게요.`;
       let noticeFromId = sender.fromId;
       let noticeFromAlias = sender.fromAlias;
       let noticeFromKind = "system";
@@ -5651,6 +5973,7 @@ function advanceTasksOnBotActivity(peerId: string, state: string, detail: string
     "SELECT id, status, assignees_json FROM tasks WHERE status IN ('queued', 'in_progress') ORDER BY updated_at DESC LIMIT 25",
   ).all() as { id: number; status: string; assignees_json: string }[];
   const now = new Date().toISOString();
+  let touched = false;
   for (const row of active) {
     const assignees = parseRoomMembersJson(row.assignees_json);
     if (!assignees.includes(peerId)) continue;
@@ -5659,6 +5982,7 @@ function advanceTasksOnBotActivity(peerId: string, state: string, detail: string
         "UPDATE tasks SET status = 'in_progress', latest_update = CASE WHEN ? != '' THEN ? ELSE latest_update END, updated_at = ? WHERE id = ?",
         [detail, detail, now, row.id],
       );
+      touched = true;
       break;
     }
     if (state === "waiting") {
@@ -5666,7 +5990,17 @@ function advanceTasksOnBotActivity(peerId: string, state: string, detail: string
         "UPDATE tasks SET status = 'review', latest_update = CASE WHEN ? != '' THEN ? ELSE latest_update END, updated_at = ? WHERE id = ?",
         [detail, detail, now, row.id],
       );
+      touched = true;
       break;
+    }
+  }
+  // An already in_progress task must keep a fresh heartbeat while its bot is
+  // still reporting `working`, otherwise it silently ages into "멈춤 의심".
+  if (!touched && state === "working") {
+    for (const row of active) {
+      if (row.status !== "in_progress") continue;
+      if (!parseRoomMembersJson(row.assignees_json).includes(peerId)) continue;
+      db.run("UPDATE tasks SET updated_at = ? WHERE id = ?", [now, row.id]);
     }
   }
 }
@@ -5702,6 +6036,88 @@ function canAdvanceTaskFromReply(
     return false;
   }
   return !taskHasDedicatedTopicActivity(task);
+}
+
+/**
+ * True when a peer id belongs to a human operator (or the dashboard identity).
+ * Checked directly against `peers.role` so the routing helper never depends on
+ * the ops module's host adapter.
+ */
+function isHumanPeerId(peerId: string): boolean {
+  const id = (peerId ?? "").trim();
+  if (!id) return false;
+  if (id === "dashboard") return true;
+  const row = db.query("SELECT role FROM peers WHERE id = ?").get(id) as { role: string | null } | null;
+  return (row?.role ?? "").toLowerCase() === "human";
+}
+
+export interface SplitTaskReplyRoute {
+  roomId: string;
+  taskId: number;
+  sourceMessageId: number | null;
+}
+
+/**
+ * Reroutes a bot reply that answers a message which was split into `task:N`.
+ *
+ * The in-flight handler that produced the split still remembers the original
+ * room (`direct:<bot>` / `grp:*`), so without this the final answer lands in the
+ * source room while the task room stays empty.
+ *
+ * Case 1 — the bot quotes the split anchor (`reply_to_id`): route it into that
+ * task room unconditionally (its assignees must include the bot, or it must be
+ * the bot's own direct room).
+ * Case 2 — no `reply_to_id`: only the latest active split task of that source
+ * room qualifies, and only when no newer human message arrived in the source
+ * room afterwards (brand-new chat must never be hijacked).
+ */
+function resolveSplitTaskReplyRoom(
+  fromId: string,
+  targetRoomId: string | null,
+  replyToId: number | null,
+): SplitTaskReplyRoute | null {
+  const senderId = (fromId ?? "").trim();
+  if (!senderId) return null;
+  if (isHumanPeerId(senderId)) return null;
+  const roomId = normalizeRoomId(targetRoomId);
+  if (!roomId || roomId.startsWith("task:")) return null;
+  type SplitTaskRow = {
+    id: number;
+    room_id: string | null;
+    source_message_id: number | null;
+    assignees_json: string;
+  };
+  if (replyToId && replyToId > 0) {
+    const row = db.query(
+      `SELECT id, room_id, source_message_id, assignees_json FROM tasks
+        WHERE source_message_id = ? AND room_id LIKE 'task:%'
+        ORDER BY id DESC LIMIT 1`,
+    ).get(replyToId) as SplitTaskRow | null;
+    if (!row || !row.room_id) return null;
+    const assignees = parseRoomMembersJson(row.assignees_json);
+    if (!assignees.includes(senderId) && roomId !== `direct:${senderId}`) return null;
+    return { roomId: row.room_id, taskId: row.id, sourceMessageId: row.source_message_id };
+  }
+  const row = db.query(
+    `SELECT id, room_id, source_message_id, assignees_json FROM tasks
+      WHERE source_room_id = ? AND room_id LIKE 'task:%' AND status IN ('queued', 'in_progress')
+      ORDER BY id DESC LIMIT 1`,
+  ).get(roomId) as SplitTaskRow | null;
+  if (!row || !row.room_id) return null;
+  if (!parseRoomMembersJson(row.assignees_json).includes(senderId)) return null;
+  const anchorId = Number.isInteger(row.source_message_id) ? Number(row.source_message_id) : 0;
+  const newerHuman = db.query(
+    `SELECT 1 AS present FROM messages m
+       LEFT JOIN peers p ON p.id = m.from_id
+      WHERE COALESCE(m.room_id, '') = ?
+        AND m.id > ?
+        AND m.to_id = ?
+        AND COALESCE(m.from_kind, '') != 'system'
+        AND (m.from_id = 'dashboard' OR LOWER(COALESCE(p.role, '')) = 'human')
+      LIMIT 1`,
+  ).get(roomId, anchorId, senderId) as { present: number } | null;
+  if (newerHuman) return null;
+  return { roomId: row.room_id, taskId: row.id, sourceMessageId: row.source_message_id };
 }
 
 function advanceTasksOnBotReply(params: {
@@ -6121,6 +6537,25 @@ function insertMessageRow(fromId: string, toId: string, text: string, fromAlias:
            AND delivered = 1 AND replied_at IS NULL AND id < ?`,
         [now, fromId, roomId, messageId],
       );
+    }
+    // A bot answering inside `task:N` answers the anchor message that was split
+    // out of the source room, so clear that pending row immediately.
+    if (roomId && fromId !== "dashboard") {
+      const taskMatch = /^task:(\d+)$/.exec(roomId);
+      if (taskMatch) {
+        const replier = getPeer(fromId);
+        if (!replier || (replier.role ?? "").toLowerCase() !== "human") {
+          const splitTask = db.query("SELECT source_message_id FROM tasks WHERE id = ?")
+            .get(Number(taskMatch[1])) as { source_message_id: number | null } | null;
+          const anchorId = Number(splitTask?.source_message_id ?? 0);
+          if (Number.isInteger(anchorId) && anchorId > 0) {
+            db.run(
+              "UPDATE messages SET replied_at = COALESCE(replied_at, ?) WHERE id = ? AND to_id = ?",
+              [now, anchorId, fromId],
+            );
+          }
+        }
+      }
     }
   }
   return messageId;
@@ -8229,6 +8664,12 @@ function handleSendMessage(
   ) {
     const pair = [sender.id, target.id].sort();
     roomId = `peer:${pair[0]}:${pair[1]}`;
+  }
+  // A bot answering a message that was split into `task:N` must reply there,
+  // not back into the room the in-flight turn originally belonged to.
+  if (sender && senderRole !== "human" && body.from_id !== "dashboard") {
+    const splitRoute = resolveSplitTaskReplyRoom(sender.id, roomId ?? `direct:${sender.id}`, replyToId);
+    if (splitRoute) roomId = splitRoute.roomId;
   }
   assertPeerRoomParticipant(roomId, body.from_id, sender);
   const id = insertMessageRow(body.from_id, target.id, body.text, sender?.alias ?? null,
@@ -13777,10 +14218,7 @@ async function route(req: Request, url: URL): Promise<Response> {
     }
     const peerInterruptRoute = /^\/api\/peers\/([^/]+)\/interrupt$/.exec(path);
     if (method === "POST" && peerInterruptRoute) {
-      const iBody = await req.json().catch(() => ({}));
-      const payload = (iBody && typeof iBody === "object" && !Array.isArray(iBody))
-        ? (iBody as Record<string, unknown>)
-        : {};
+      const payload = await readOptionalJsonObject(req);
       return Response.json(handleInterruptPeer(decodeURIComponent(peerInterruptRoute[1]), payload));
     }
     const messageItemRoute = /^\/api\/messages\/(\d+)$/.exec(path);
@@ -13847,18 +14285,13 @@ async function route(req: Request, url: URL): Promise<Response> {
     }
     const peerBootstrapRoute = /^\/api\/peers\/([^/]+)\/cloud-bootstrap$/.exec(path);
     if (method === "POST" && peerBootstrapRoute) {
-      const bBody = await req.json().catch(() => ({}));
-      if (!bBody || typeof bBody !== "object" || Array.isArray(bBody)) {
-        throw new RequestValidationError("Expected a JSON object");
-      }
-      return createCloudBootstrap(decodeURIComponent(peerBootstrapRoute[1]), req, url, bBody as Record<string, unknown>);
+      const bBody = await readJsonObject(req, { allowEmpty: true });
+      return createCloudBootstrap(decodeURIComponent(peerBootstrapRoute[1]), req, url, bBody);
     }
     const deletedPeerRestoreRoute = /^\/api\/peers\/deleted\/([^/]+)\/restore$/.exec(path);
     if (method === "POST" && deletedPeerRestoreRoute) {
-      const rBody = await req.json().catch(() => ({}));
-      const aliasOverride = (rBody && typeof rBody === "object" && !Array.isArray(rBody))
-        ? (rBody as Record<string, unknown>).alias
-        : undefined;
+      const rBody = await readOptionalJsonObject(req);
+      const aliasOverride = rBody.alias;
       return Response.json(restoreDeletedPeer(decodeURIComponent(deletedPeerRestoreRoute[1]), aliasOverride), { status: 201 });
     }
     const deletedPeerRoute = /^\/api\/peers\/deleted\/([^/]+)$/.exec(path);
@@ -13915,7 +14348,7 @@ async function route(req: Request, url: URL): Promise<Response> {
     }
     const peerUpdateRoute = /^\/api\/peers\/([^/]+)\/update$/.exec(path);
     if (method === "POST" && peerUpdateRoute) {
-      await req.json().catch(() => ({}));
+      await readOptionalJsonObject(req);
       return handlePeerUpdateRequest(decodeURIComponent(peerUpdateRoute[1]), req, url);
     }
     const approvalCancelRoute = /^\/(?:api\/)?approvals\/(\d+)\/cancel$/.exec(path);
@@ -14105,23 +14538,29 @@ async function route(req: Request, url: URL): Promise<Response> {
               { status: 409 },
             );
           }
-          const id = insertMessageRow(fromId, target.id, body.text, fromAlias, fromKind, attachments, roomId, replyToId);
           const singleSenderPeer = fromKind === "peer" ? getPeer(fromId) : null;
+          // Split-task replies from a bot land in `task:N` instead of the room the
+          // split was carved out of (see resolveSplitTaskReplyRoom).
+          const splitRoute = singleSenderPeer && (singleSenderPeer.role ?? "").toLowerCase() !== "human"
+            ? resolveSplitTaskReplyRoom(singleSenderPeer.id, roomId ?? `direct:${singleSenderPeer.id}`, replyToId)
+            : null;
+          const effectiveRoomId = splitRoute ? splitRoute.roomId : roomId;
+          const id = insertMessageRow(fromId, target.id, body.text, fromAlias, fromKind, attachments, effectiveRoomId, replyToId);
           if ((fromKind === "system" || (singleSenderPeer?.role ?? "").toLowerCase() === "human") && body.auto_task !== false) {
             recordAutoTaskForHumanMessage({
               fromId,
               targets: [target],
               text: body.text,
-              roomId,
+              roomId: effectiveRoomId,
               replyToId,
               firstMessageId: id,
               explicitTrigger: body.create_task === true,
             });
           } else if (singleSenderPeer && (singleSenderPeer.role ?? "").toLowerCase() !== "human" && ((target.role ?? "").toLowerCase() === "human" || target.id === "dashboard")) {
-            advanceTasksOnBotReply({ botId: singleSenderPeer.id, roomId, replyToId, msgId: id, text: body.text });
+            advanceTasksOnBotReply({ botId: singleSenderPeer.id, roomId: effectiveRoomId, replyToId, msgId: id, text: body.text });
           }
           notifyMessage(target.id, id);
-          return Response.json({ ok: true, id, from_id: fromId, from_alias: fromAlias, to_id: target.id, to_alias: target.alias, room_id: roomId, reply_to_id: replyToId }, { status: 201 });
+          return Response.json({ ok: true, id, from_id: fromId, from_alias: fromAlias, to_id: target.id, to_alias: target.alias, room_id: effectiveRoomId, reply_to_id: replyToId }, { status: 201 });
         }
         case "/api/ack-messages":
           return Response.json(handleAckMessages(body));
@@ -14241,7 +14680,12 @@ async function route(req: Request, url: URL): Promise<Response> {
     if (e instanceof PeerNotFoundError) {
       return Response.json({ error: "peer_not_found", message: e.message }, { status: 404 });
     }
-    // Do not include request URLs or request contents in logs or error responses.
+    // Do not include request URLs, query strings, headers, bodies or raw error
+    // messages in logs or error responses. Sanitized metadata only.
+    const errName = e instanceof Error ? e.name : "UnknownError";
+    const rawCode = (e as { code?: unknown } | null | undefined)?.code;
+    const errCode = typeof rawCode === "string" || typeof rawCode === "number" ? String(rawCode) : "";
+    console.error(`[broker] internal_error ${method} ${path} ${errName}${errCode ? ` (${errCode})` : ""}`);
     return Response.json({ error: "internal_error" }, { status: 500 });
   }
 }
