@@ -863,7 +863,7 @@ class _BoardTabState extends State<BoardTab> {
                         height: 18,
                         decoration: BoxDecoration(
                           color: barColor,
-                          borderRadius: BorderRadius.circular(999),
+                          borderRadius: BorderRadius.circular(AppRadius.pill),
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -872,7 +872,7 @@ class _BoardTabState extends State<BoardTab> {
                         height: 14,
                         decoration: BoxDecoration(
                           color: softBarColor,
-                          borderRadius: BorderRadius.circular(6),
+                          borderRadius: BorderRadius.circular(AppRadius.xs),
                         ),
                       ),
                     ],
@@ -883,7 +883,7 @@ class _BoardTabState extends State<BoardTab> {
                     height: 16,
                     decoration: BoxDecoration(
                       color: barColor,
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: BorderRadius.circular(AppRadius.xs),
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -893,7 +893,7 @@ class _BoardTabState extends State<BoardTab> {
                       height: 13,
                       decoration: BoxDecoration(
                         color: softBarColor,
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BorderRadius.circular(AppRadius.xs),
                       ),
                     ),
                   ),
@@ -1604,10 +1604,10 @@ class _BoardTabState extends State<BoardTab> {
                               vertical: 10,
                             ),
                             border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: BorderRadius.circular(AppRadius.md),
                             ),
                             enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: BorderRadius.circular(AppRadius.md),
                               borderSide: BorderSide(
                                 color: isDark
                                     ? AppColors.darkBorderSubtle
@@ -1615,7 +1615,7 @@ class _BoardTabState extends State<BoardTab> {
                               ),
                             ),
                             focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: BorderRadius.circular(AppRadius.md),
                               borderSide: const BorderSide(
                                 color: AppColors.teal,
                                 width: 1.4,
@@ -1709,7 +1709,7 @@ class _BoardTabState extends State<BoardTab> {
                                 ),
                                 decoration: BoxDecoration(
                                   color: accentFg,
-                                  borderRadius: BorderRadius.circular(999),
+                                  borderRadius: BorderRadius.circular(AppRadius.pill),
                                 ),
                                 child: Text(
                                   '$activeMultiCount',
@@ -2158,7 +2158,7 @@ class _BoardTabState extends State<BoardTab> {
                               ),
                               decoration: BoxDecoration(
                                 color: doneColor.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(999),
+                                borderRadius: BorderRadius.circular(AppRadius.pill),
                               ),
                               child: Text(
                                 '$completionPct%',
@@ -2181,7 +2181,7 @@ class _BoardTabState extends State<BoardTab> {
                                 ),
                                 decoration: BoxDecoration(
                                   color: highFg.withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(999),
+                                  borderRadius: BorderRadius.circular(AppRadius.pill),
                                 ),
                                 child: Text(
                                   s.t('🔥 긴급 $highAlertCount', '🔥 High $highAlertCount'),
@@ -2253,7 +2253,7 @@ class _BoardTabState extends State<BoardTab> {
                   const SizedBox(height: 8),
                   ClipRRect(
                     key: const Key('board-analytics-status-bar'),
-                    borderRadius: BorderRadius.circular(999),
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
                     child: SizedBox(
                       height: 9,
                       child: total == 0
@@ -2419,7 +2419,7 @@ class _BoardTabState extends State<BoardTab> {
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
             decoration: BoxDecoration(
               color: stColor.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(999),
+              borderRadius: BorderRadius.circular(AppRadius.pill),
             ),
             child: Text(
               '$count',
@@ -2461,10 +2461,10 @@ class _BoardTabState extends State<BoardTab> {
         ),
         child: Material(
           color: isDark ? AppColors.darkPanel : AppColors.lightCard,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppRadius.card),
           child: InkWell(
             key: ValueKey('board-swimlane-header-$laneKey'),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(AppRadius.card),
             onTap: onToggle,
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 48),
@@ -2474,7 +2474,7 @@ class _BoardTabState extends State<BoardTab> {
                   vertical: 8,
                 ),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(AppRadius.card),
                   border: Border.all(
                     color: isDark
                         ? AppColors.darkBorderSubtle
@@ -2511,7 +2511,7 @@ class _BoardTabState extends State<BoardTab> {
                       ),
                       decoration: BoxDecoration(
                         color: pillBg,
-                        borderRadius: BorderRadius.circular(999),
+                        borderRadius: BorderRadius.circular(AppRadius.pill),
                       ),
                       child: Text(
                         '$count',
@@ -2691,10 +2691,10 @@ class _BoardTabState extends State<BoardTab> {
             ),
             child: Material(
               color: isDark ? AppColors.darkPanel : AppColors.lightCard,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(AppRadius.card),
               child: InkWell(
                 key: ValueKey('board-timeline-header-$bucket'),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(AppRadius.card),
                 onTap: () => setState(() {
                   if (!_collapsedLanes.remove(collapseId)) {
                     _collapsedLanes.add(collapseId);
@@ -2708,7 +2708,7 @@ class _BoardTabState extends State<BoardTab> {
                       vertical: 8,
                     ),
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(AppRadius.card),
                       border: Border.all(
                         color: isDark
                             ? AppColors.darkBorderSubtle
@@ -2751,7 +2751,7 @@ class _BoardTabState extends State<BoardTab> {
                           ),
                           decoration: BoxDecoration(
                             color: accent.withValues(alpha: isDark ? 0.16 : 0.12),
-                            borderRadius: BorderRadius.circular(999),
+                            borderRadius: BorderRadius.circular(AppRadius.pill),
                           ),
                           child: Text(
                             '${items.length}',
@@ -2842,7 +2842,7 @@ class _BoardTabState extends State<BoardTab> {
                             ),
                             decoration: BoxDecoration(
                               color: stColor.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(999),
+                              borderRadius: BorderRadius.circular(AppRadius.pill),
                             ),
                             child: Text(
                               _statusLabel(s, task.status),
@@ -2861,7 +2861,7 @@ class _BoardTabState extends State<BoardTab> {
                             ),
                             decoration: BoxDecoration(
                               color: ageBg,
-                              borderRadius: BorderRadius.circular(999),
+                              borderRadius: BorderRadius.circular(AppRadius.pill),
                               border: Border.all(
                                 color: isDark
                                     ? AppColors.darkBorderSubtle
@@ -3066,7 +3066,7 @@ class _BoardTabState extends State<BoardTab> {
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
         decoration: BoxDecoration(
           color: bg,
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(AppRadius.pill),
           border: Border.all(color: fg.withValues(alpha: 0.35), width: 0.7),
         ),
         child: Row(
@@ -3136,7 +3136,7 @@ class _BoardTabState extends State<BoardTab> {
                             ),
                             decoration: BoxDecoration(
                               color: stColor.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(999),
+                              borderRadius: BorderRadius.circular(AppRadius.pill),
                             ),
                             child: Text(
                               _statusLabel(s, task.status),
@@ -3263,7 +3263,7 @@ class _BoardTabState extends State<BoardTab> {
                             ),
                             decoration: BoxDecoration(
                               color: stColor.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(999),
+                              borderRadius: BorderRadius.circular(AppRadius.pill),
                             ),
                             child: Text(
                               _statusLabel(s, task.status),
@@ -3384,7 +3384,7 @@ class _BoardTabState extends State<BoardTab> {
                     padding: const EdgeInsets.all(9),
                     decoration: BoxDecoration(
                       color: cs.surface.withValues(alpha: 0.7),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(AppRadius.xs),
                       border: Border.all(color: cs.outline.withValues(alpha: 0.4)),
                     ),
                     child: Text(
@@ -4117,7 +4117,7 @@ class _TaskDetailSheetState extends State<_TaskDetailSheet> {
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
                           color: cs.surface.withValues(alpha: 0.7),
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(AppRadius.sm),
                           border: Border.all(
                             color: cs.outline.withValues(alpha: 0.35),
                           ),
@@ -4273,7 +4273,7 @@ class _TaskDetailSheetState extends State<_TaskDetailSheet> {
                           ? doneColor
                           : accentFg)
                       .withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
                 ),
                 child: Text(
                   '$doneCount/$totalCount',
@@ -4293,7 +4293,7 @@ class _TaskDetailSheetState extends State<_TaskDetailSheet> {
           if (items.isNotEmpty) ...[
             const SizedBox(height: 8),
             ClipRRect(
-              borderRadius: BorderRadius.circular(999),
+              borderRadius: BorderRadius.circular(AppRadius.pill),
               child: LinearProgressIndicator(
                 key: const Key('task-detail-checklist-progress'),
                 value: progress,

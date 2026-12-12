@@ -87,11 +87,54 @@ class AppSpacing {
   static const double xl = 20;
 }
 
+/// Smooth, tactile corner-radius scale (better-ui surface craft).
+///
+/// The scale is intentionally monotonic (`xs < sm < md < card < dialog <
+/// sheet < pill`) so nesting surfaces never produce an outer radius that is
+/// sharper than the inner one.
 class AppRadius {
-  static const double sm = 10;
+  /// Skeletons, micro tags.
+  static const double xs = 8;
+
+  /// Compact inner tiles, small badges, chips.
+  static const double sm = 12;
+
+  /// Inputs, buttons, search bars, standard inner controls.
   static const double md = 14;
-  static const double lg = 16;
-  static const double sheet = 22;
+
+  /// Cards, chat list rows, task cards, bot cards.
+  static const double card = 18;
+
+  /// Grouped containers, primary elevated surfaces, FAB.
+  static const double lg = 20;
+
+  /// Chat bubble body.
+  static const double bubble = 20;
+
+  /// The single sharp tail corner of a chat bubble.
+  static const double bubbleTail = 6;
+
+  /// Alert dialogs.
+  static const double dialog = 24;
+
+  /// Modal bottom sheet top corners.
+  static const double sheet = 26;
+
+  /// Status pills, chips, unread badges, pill toggles.
+  static const double pill = 999;
+
+  /// Concentric corner geometry: `outer = inner + padding + borderWidth`.
+  ///
+  /// A padded parent that wraps an inner surface must widen its own radius by
+  /// the inset, otherwise the child's corners appear to pierce the parent.
+  static double concentric(
+    double inner, {
+    required double padding,
+    double border = 1,
+  }) => inner + padding + border;
+
+  /// Squircle-ish avatar radius that scales with the avatar's size.
+  static double avatar(double size) => (size * 0.36).clamp(8.0, 22.0);
 }
 
 TextTheme _buildTextTheme(Color primary, Color secondary) {
@@ -218,14 +261,14 @@ ThemeData buildDarkTheme() {
       elevation: 0,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadius.lg),
+        borderRadius: BorderRadius.circular(AppRadius.card),
         side: const BorderSide(color: AppColors.darkBorderSubtle, width: 0.8),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.sm),
+          borderRadius: BorderRadius.circular(AppRadius.md),
         ),
         textStyle: const TextStyle(
           fontFamily: 'Pretendard',
@@ -234,12 +277,48 @@ ThemeData buildDarkTheme() {
         ),
       ),
     ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+        ),
+        textStyle: const TextStyle(
+          fontFamily: 'Pretendard',
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+        ),
+        textStyle: const TextStyle(
+          fontFamily: 'Pretendard',
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        minimumSize: const WidgetStatePropertyAll(Size(48, 44)),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.card),
+          ),
+        ),
+      ),
+    ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: AppColors.darkSoft,
         side: const BorderSide(color: AppColors.darkBorder, width: 0.9),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.sm),
+          borderRadius: BorderRadius.circular(AppRadius.md),
         ),
         textStyle: const TextStyle(
           fontFamily: 'Pretendard',
@@ -272,8 +351,8 @@ ThemeData buildDarkTheme() {
     floatingActionButtonTheme: FloatingActionButtonThemeData(
       backgroundColor: AppColors.teal,
       foregroundColor: AppColors.darkBg,
-      elevation: 3,
-      highlightElevation: 5,
+      elevation: 2,
+      highlightElevation: 3,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.lg),
       ),
@@ -287,6 +366,7 @@ ThemeData buildDarkTheme() {
     bottomSheetTheme: const BottomSheetThemeData(
       backgroundColor: AppColors.darkPanel,
       surfaceTintColor: Colors.transparent,
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
           top: Radius.circular(AppRadius.sheet),
@@ -296,7 +376,9 @@ ThemeData buildDarkTheme() {
     dialogTheme: DialogThemeData(
       backgroundColor: AppColors.darkPanel,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.dialog),
+      ),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
@@ -313,7 +395,7 @@ ThemeData buildDarkTheme() {
         color: AppColors.darkText,
       ),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.card),
         side: const BorderSide(color: AppColors.darkBorder, width: 0.9),
       ),
       elevation: 4,
@@ -337,6 +419,14 @@ ThemeData buildDarkTheme() {
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.md),
         borderSide: const BorderSide(color: AppColors.teal, width: 1.4),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        borderSide: const BorderSide(color: AppColors.rose, width: 0.9),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        borderSide: const BorderSide(color: AppColors.rose, width: 1.4),
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
@@ -408,21 +498,18 @@ ThemeData buildLightTheme() {
     ),
     cardTheme: CardThemeData(
       color: AppColors.lightCard,
-      elevation: 0.4,
+      elevation: 0,
       shadowColor: const Color(0x140F172A),
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        side: BorderSide(
-          color: AppColors.lightBorder.withValues(alpha: 0.8),
-          width: 0.7,
-        ),
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        side: const BorderSide(color: AppColors.lightBorder, width: 0.8),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.sm),
+          borderRadius: BorderRadius.circular(AppRadius.md),
         ),
         textStyle: const TextStyle(
           fontFamily: 'Pretendard',
@@ -431,12 +518,48 @@ ThemeData buildLightTheme() {
         ),
       ),
     ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+        ),
+        textStyle: const TextStyle(
+          fontFamily: 'Pretendard',
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+        ),
+        textStyle: const TextStyle(
+          fontFamily: 'Pretendard',
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        minimumSize: const WidgetStatePropertyAll(Size(48, 44)),
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.card),
+          ),
+        ),
+      ),
+    ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
         foregroundColor: const Color(0xFF334155),
         side: const BorderSide(color: AppColors.lightBorder, width: 0.9),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.sm),
+          borderRadius: BorderRadius.circular(AppRadius.md),
         ),
         textStyle: const TextStyle(
           fontFamily: 'Pretendard',
@@ -469,8 +592,8 @@ ThemeData buildLightTheme() {
     floatingActionButtonTheme: FloatingActionButtonThemeData(
       backgroundColor: AppColors.chatUnreadLight,
       foregroundColor: Colors.white,
-      elevation: 2.5,
-      highlightElevation: 4,
+      elevation: 2,
+      highlightElevation: 3,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadius.lg),
       ),
@@ -484,6 +607,7 @@ ThemeData buildLightTheme() {
     bottomSheetTheme: const BottomSheetThemeData(
       backgroundColor: AppColors.lightCard,
       surfaceTintColor: Colors.transparent,
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
           top: Radius.circular(AppRadius.sheet),
@@ -493,7 +617,9 @@ ThemeData buildLightTheme() {
     dialogTheme: DialogThemeData(
       backgroundColor: AppColors.lightCard,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.dialog),
+      ),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
@@ -510,7 +636,8 @@ ThemeData buildLightTheme() {
         color: Colors.white,
       ),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        side: const BorderSide(color: Color(0xFF334155), width: 0.9),
       ),
       elevation: 4,
     ),
@@ -533,6 +660,14 @@ ThemeData buildLightTheme() {
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadius.md),
         borderSide: const BorderSide(color: AppColors.lightTeal, width: 1.4),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        borderSide: const BorderSide(color: Color(0xFFE11D48), width: 0.9),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        borderSide: const BorderSide(color: Color(0xFFE11D48), width: 1.4),
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
