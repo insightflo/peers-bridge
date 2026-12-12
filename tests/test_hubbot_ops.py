@@ -31,8 +31,10 @@ OPS_PATH = REPO_ROOT / "hubbot_ops.ts"
 TOKEN = "test-hubbot-ops-token"
 
 # The broker idempotently auto-seeds the public default operating guidelines once
-# at startup (`hub_settings.hubbot_default_guidelines_seeded_v2`).
-SEEDED_DEFAULT_GUIDELINE_COUNT = 8
+# at startup (`hub_settings.hubbot_default_guidelines_seeded_v3`).
+# v3 = the 8 v2 guidelines + 3 COO guidelines (room evidence first, routine
+# ownership, fleet audit & decision loop).
+SEEDED_DEFAULT_GUIDELINE_COUNT = 11
 
 MOCK_CLI_STATUS_JSON = json.dumps(
     {

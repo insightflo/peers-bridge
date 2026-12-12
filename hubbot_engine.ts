@@ -134,9 +134,30 @@ export const HUBBOT_DEFAULT_GUIDELINES: readonly HubBotDefaultGuideline[] = [
     rule: "봇을 안내할 때 내부 ID나 *-agent-<uuid> 코드 대신 등록된 표시 이름(display_name)으로 말하고, 필요 시 소속 호스트만 괄호로 보조 표기한다.",
     tags: ["reporting", "naming", "display-name", "default:display_name_only"],
   },
+  {
+    id: "room_evidence_first",
+    category: "evidence",
+    title: "방·대화 기록 선조회 우선",
+    rule: "봇의 진행 여부·산출물·막힘을 판단하기 전에 업무 목록만 보지 말고 관련 그룹방·업무방·봇 1:1방의 최근 메시지(list_rooms·read_room_messages·search_messages)를 먼저 확인해 실제 진행 흔적을 정확히 파악한다.",
+    tags: ["evidence", "rooms", "messages", "default:room_evidence_first"],
+  },
+  {
+    id: "scheduled_routine_ownership",
+    category: "routines",
+    title: "정기 감시는 실제 예약 루틴으로 등록",
+    rule: "주기적 감시·정기 브리핑·지속 추진 요청은 정적 메모에만 두지 말고 예약 루틴(create_routine)으로 등록해 스스로 깨어나 점검하며, 변경·막힘·마감 임박 시에만 간결히 보고한다.",
+    tags: ["routines", "scheduling", "monitoring", "default:scheduled_routine_ownership"],
+  },
+  {
+    id: "proactive_fleet_and_decision_loop",
+    category: "operations",
+    title: "인프라 자가 진단 및 결정 폐루프",
+    rule: "구버전 호스트·오프라인·폭주 봇은 인프라 감사(fleet_health_audit)로 먼저 확인해 업데이트·중단·재연결을 제안하고, 봇 보고에 사람 결정이 필요하면 승인·결정 카드(create_decision_card)로 수거해 결정 즉시 해당 봇과 방에 회신한다.",
+    tags: ["operations", "fleet", "decisions", "default:proactive_fleet_and_decision_loop"],
+  },
 ];
 
-/** Compact system-prompt section (bounded well under 900 chars). */
+/** Compact system-prompt section (bounded well under 1,400 chars). */
 export function buildDefaultOperatingGuidelinesPrompt(): string {
   if (!HUBBOT_DEFAULT_GUIDELINES.length) return "";
   const lines = ["[허브 기본 운영 원칙]"];
@@ -421,6 +442,41 @@ export interface HubBotTaskInfo {
   title: string;
   status: string;
   assignees: string[];
+  /** Normalized ISO-8601 UTC deadline (null/undefined = no deadline). */
+  due_at?: string | null;
+}
+
+export interface HubBotRoomInfo {
+  id: string;
+  name: string;
+  members: string[];
+  updated_at: string;
+}
+
+export interface HubBotRoomMessageView {
+  id: number;
+  from_id: string;
+  from_name: string;
+  text: string;
+  sent_at: string;
+  reply_to_id: number | null;
+}
+
+export interface HubBotMessageSearchHit {
+  id: number;
+  room_id: string | null;
+  from_name: string;
+  text: string;
+  sent_at: string;
+}
+
+export interface HubBotFleetHealthAudit {
+  hub_version: string;
+  outdated_peers: Array<{ id: string; name: string; client_version: string | null; category: "host" | "agent_bot" }>;
+  offline_bots: Array<{ id: string; name: string; last_seen: string | null }>;
+  degraded_bots: Array<{ id: string; name: string; backend_error: string }>;
+  stale_working_peers: Array<{ id: string; name: string; activity_detail: string; stale_minutes: number }>;
+  unregistered_host_agents: Array<{ host_id: string; host_name: string; agent_id: string; agent_name: string }>;
 }
 
 export interface HubBotApprovalInfo {
@@ -454,6 +510,8 @@ export interface HubBotHost {
     assignees: string[];
     source_message_id?: number | null;
     created_by?: string;
+    /** Optional ISO-8601 UTC deadline. */
+    due_at?: string | null;
   }): Promise<HubBotActionResult> | HubBotActionResult;
   reassignTask(input: {
     task_id: number;
@@ -525,6 +583,49 @@ export interface HubBotHost {
   runRoutineNow?(id: number): Promise<{ routine: HubBotRoutinePublic; run: HubBotRoutineRunPublic }>;
   /** Group chat rooms (`grp:*`) so routines can inspect shared team rooms. */
   listGroupRooms?(): Array<{ id: string; name: string; members: string[] }>;
+  // -- COO room intel ----------------------------------------------------
+  /** Active chat rooms (`grp:*`, `task:*`), optionally filtered by kind/needle. */
+  listRooms?(opts?: { kind?: string; q?: string }): HubBotRoomInfo[];
+  /** Creates (or upserts) a shared room. Members accept ids, aliases or display names. */
+  createRoom?(input: { id?: string; name: string; members: string[]; bot_relay?: boolean }): Promise<HubBotActionResult> | HubBotActionResult;
+  /**
+   * Reads recent messages of a room (`grp:*`, `task:*`, `direct:*`, `peer:*`, `all`)
+   * or of a bot 1:1 room when a bot id / display name is given.
+   */
+  readRoomMessages?(roomOrPeer: string, limit?: number): Promise<{ room_id: string; messages: HubBotRoomMessageView[] }> | { room_id: string; messages: HubBotRoomMessageView[] };
+  /** Safe parameterized LIKE search over the newest messages (optional room filter). */
+  searchMessages?(query: string, opts?: { room_id?: string; limit?: number }): HubBotMessageSearchHit[];
+  // -- COO fleet control -------------------------------------------------
+  /** Audits every peer against the hub version, separating hosts from agent bots. */
+  fleetHealthAudit?(): HubBotFleetHealthAudit;
+  /** Queues a remote self-update for a host/bot (same logic as `POST /api/peers/:id/update`). */
+  updatePeer?(peerIdOrAlias: string): Promise<HubBotActionResult> | HubBotActionResult;
+  /** Sends an interrupt signal to a runaway host/bot. */
+  interruptPeer?(peerIdOrAlias: string, reason?: string): Promise<HubBotActionResult> | HubBotActionResult;
+  // -- COO deadlines & decision loop -------------------------------------
+  updateTask?(input: {
+    task_id: number;
+    title?: string;
+    status?: string;
+    priority?: string;
+    due_at?: string | null;
+    latest_update?: string;
+    assignees?: string[];
+  }): Promise<HubBotActionResult> | HubBotActionResult;
+  cancelMission?(missionId: number): Promise<HubBotActionResult> | HubBotActionResult;
+  /** Turns a bot blocker into a one-tap human approval card. */
+  createDecisionCard?(input: {
+    peer_id?: string;
+    title: string;
+    summary: string;
+    room_id?: string;
+  }): Promise<HubBotActionResult> | HubBotActionResult;
+  /** Relays a human decision straight back to the requesting bot and source room. */
+  decideApproval?(input: {
+    approval_id: number;
+    decision: "approve" | "reject" | "revise";
+    note?: string;
+  }): Promise<HubBotActionResult> | HubBotActionResult;
   /**
    * Shares a proactive, already-triaged note with the operator's `direct:hubbot`
    * room. Background watchdog triage uses it instead of ever posting a raw
@@ -570,13 +671,56 @@ export function clampHubBotTaskListLimit(value: unknown): number {
   return Math.min(HUBBOT_TASK_LIST_MAX_LIMIT, Math.max(1, Math.round(num)));
 }
 
+/**
+ * Normalizes a model/human supplied deadline.
+ *
+ * `undefined` = not supplied, `null` = explicitly cleared, string = ISO-8601
+ * UTC. Empty/blank input clears the deadline. Unparseable or absurd values
+ * return `undefined` so callers can reject them explicitly (see
+ * {@link isValidHubBotDueAtInput}).
+ */
+export function normalizeHubBotDueAt(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== "string") return undefined;
+  const raw = value.trim();
+  if (!raw) return null;
+  const ms = Date.parse(raw);
+  if (!Number.isFinite(ms)) return undefined;
+  // Bounded window keeps absurd input (year 12026, epoch 0) off the board.
+  if (ms < Date.UTC(2000, 0, 1) || ms > Date.UTC(2100, 0, 1)) return undefined;
+  return new Date(ms).toISOString();
+}
+
+/** `true` when the value is absent, blank, or a valid bounded deadline. */
+export function isValidHubBotDueAtInput(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  if (typeof value !== "string") return false;
+  if (!value.trim()) return true;
+  return normalizeHubBotDueAt(value) !== undefined;
+}
+
+/**
+ * Preserves a model-supplied deadline for validation instead of silently
+ * dropping malformed input. Valid values normalize to ISO UTC; invalid
+ * non-empty values survive as strings so `evaluateHubBotAction` can deny them
+ * with the explicit due_at error instead of executing a task update without
+ * the deadline the user asked for.
+ */
+function hubBotDueAtToolInput(value: unknown): string | null | undefined {
+  const normalized = normalizeHubBotDueAt(value);
+  if (normalized !== undefined) return normalized;
+  if (value === undefined) return undefined;
+  return typeof value === "string" ? value : String(value);
+}
+
 export type HubBotAction =
   | { type: "get_fleet_status" }
   | { type: "list_tasks"; bot_id?: string | null; status?: HubBotTaskStatusFilter | null; limit?: number | null }
   | { type: "list_pending_approvals" }
   | { type: "get_onboarding_guide" }
   | { type: "recommend_bot" }
-  | { type: "create_and_assign_task"; title: string; description?: string; bot_id: string }
+  | { type: "create_and_assign_task"; title: string; description?: string; bot_id: string; due_at?: string | null }
   | { type: "reassign_task"; task_id: number; bot_id: string; from_bot_id?: string | null }
   | { type: "send_message_to_bot"; bot_id: string; text: string }
   | {
@@ -637,7 +781,29 @@ export type HubBotAction =
       enabled?: boolean;
     }
   | { type: "delete_routine"; routine_id: number }
-  | { type: "run_routine_now"; routine_id: number };
+  | { type: "run_routine_now"; routine_id: number }
+  // -- COO room intel ----------------------------------------------------
+  | { type: "list_rooms"; kind?: string | null; q?: string | null }
+  | { type: "read_room_messages"; room_id?: string | null; peer?: string | null; limit?: number | null }
+  | { type: "search_messages"; query: string; room_id?: string | null; limit?: number | null }
+  | { type: "fleet_health_audit" }
+  | { type: "create_decision_card"; title: string; summary: string; peer_id?: string | null; room_id?: string | null }
+  // -- COO fleet control & decision loop ---------------------------------
+  | { type: "create_room"; name: string; members: string[]; id?: string | null; bot_relay?: boolean }
+  | { type: "update_peer"; peer_id: string }
+  | { type: "interrupt_peer"; peer_id: string; reason?: string | null }
+  | {
+      type: "update_task";
+      task_id: number;
+      title?: string;
+      status?: string;
+      priority?: string;
+      due_at?: string | null;
+      latest_update?: string;
+      assignees?: string[];
+    }
+  | { type: "cancel_mission"; mission_id: number }
+  | { type: "decide_approval"; approval_id: number; decision: "approve" | "reject" | "revise"; note?: string | null };
 
 const READ_ACTIONS = new Set([
   "get_fleet_status",
@@ -650,6 +816,13 @@ const READ_ACTIONS = new Set([
   "diagnose_stuck_task",
   "list_routines",
   "run_routine_now",
+  // COO read tools run immediately in chat AND autonomous routines.
+  "list_rooms",
+  "read_room_messages",
+  "search_messages",
+  "fleet_health_audit",
+  // A decision card only *asks* a human: no destructive bot mutation.
+  "create_decision_card",
 ]);
 
 const MUTATING_ACTIONS = new Set([
@@ -670,6 +843,12 @@ const MUTATING_ACTIONS = new Set([
   "create_routine",
   "update_routine",
   "delete_routine",
+  "create_room",
+  "update_peer",
+  "interrupt_peer",
+  "update_task",
+  "cancel_mission",
+  "decide_approval",
 ]);
 
 export interface PendingHubBotAction {
@@ -685,6 +864,17 @@ export interface PendingHubBotAction {
 function botTargetOf(action: HubBotAction): string | null {
   if ("bot_id" in action && typeof action.bot_id === "string" && action.bot_id.trim()) return action.bot_id.trim();
   return null;
+}
+
+/**
+ * Matches a host/bot target the same way operators name peers: exact id first,
+ * then the human-facing alias/display/agent names HubBot is instructed to use.
+ */
+function peerMatchesHubBotTarget(peer: HubBotPeerView, target: string): boolean {
+  const needle = target.trim().toLowerCase();
+  if (!needle) return false;
+  return [peer.id, peer.alias, peer.display_name, peer.agent_name, peer.name]
+    .some((value) => (value ?? "").trim().toLowerCase() === needle);
 }
 
 export function evaluateHubBotAction(
@@ -705,6 +895,7 @@ export function evaluateHubBotAction(
     }
   }
   if (action.type === "create_and_assign_task" && !action.title?.trim()) return "deny";
+  if (action.type === "create_and_assign_task" && !isValidHubBotDueAtInput(action.due_at)) return "deny";
   if (action.type === "send_message_to_bot" && !action.text?.trim()) return "deny";
   if (action.type === "broadcast_message") {
     if (!action.text?.trim()) return "deny";
@@ -744,6 +935,39 @@ export function evaluateHubBotAction(
   if (action.type === "update_routine" && (!Number.isInteger(action.routine_id) || action.routine_id <= 0)) return "deny";
   if (action.type === "delete_routine" && (!Number.isInteger(action.routine_id) || action.routine_id <= 0)) return "deny";
   if (action.type === "run_routine_now" && (!Number.isInteger(action.routine_id) || action.routine_id <= 0)) return "deny";
+  if (action.type === "create_room") {
+    if (!action.name?.trim()) return "deny";
+    if (!Array.isArray(action.members) || !action.members.some((member) => (member ?? "").trim())) return "deny";
+  }
+  // Hosts ARE legitimate `update_peer`/`interrupt_peer` targets (unlike
+  // `send_message_to_bot`, which is agent-bot only): both must exist and never
+  // point back at HubBot itself.
+  if (action.type === "update_peer" || action.type === "interrupt_peer") {
+    const target = (action.peer_id ?? "").trim();
+    if (!target) return "deny";
+    if (target === HUBBOT_ID) return "deny";
+    if (host) {
+      const peer = host.listPeers().find((entry) => peerMatchesHubBotTarget(entry, target));
+      if (!peer) return "deny";
+      if (peer.role && peer.role.toLowerCase() === "human") return "deny";
+    }
+  }
+  if (action.type === "update_task") {
+    if (!Number.isInteger(action.task_id) || action.task_id <= 0) return "deny";
+    if (!isValidHubBotDueAtInput(action.due_at)) return "deny";
+    if (action.status !== undefined && !["queued", "in_progress", "review", "done"].includes(action.status)) return "deny";
+    if (action.priority !== undefined && !["low", "normal", "high"].includes(action.priority)) return "deny";
+    if (host) {
+      const task = host.listTasks().find((entry) => entry.id === action.task_id);
+      if (!task) return "deny";
+    }
+  }
+  if (action.type === "cancel_mission" && (!Number.isInteger(action.mission_id) || action.mission_id <= 0)) return "deny";
+  if (action.type === "decide_approval") {
+    if (!Number.isInteger(action.approval_id) || action.approval_id <= 0) return "deny";
+    if (!["approve", "reject", "revise"].includes(action.decision)) return "deny";
+    if (action.decision === "revise" && !(action.note ?? "").trim()) return "deny";
+  }
   if (confirmBeforeAction && !confirmed) return "require_confirmation";
   return "allow";
 }
@@ -868,6 +1092,10 @@ export function buildHubBotSystemPrompt(input: HubBotSystemPromptInput): string 
     "루틴은 브로커가 정해진 시각에 스스로 깨어나 실행합니다. '저는 예약된 백그라운드 작업을 할 수 없습니다'라고 답하지 말고 create_routine을 호출하세요.",
     "루틴 관리 도구: list_routines(목록·다음 실행 시각), update_routine(일시중지/재개/주기·시각·프롬프트·알림 변경), delete_routine(삭제), run_routine_now(이미 승인된 루틴을 지금 즉시 1회 실행).",
     "루틴은 무인 실행이라 삭제(delete_*)·숨김(hide_*)·전체 공지(broadcast_message)를 쓰지 않고, 읽기 도구와 (allow_bot_outreach=true일 때만) 안전한 진행 독려(send_message_to_bot·create_and_assign_task·plan_mission·launch_mission, 실행당 최대 3건)만 씁니다.",
+    "봇의 진행 여부·산출물·막힘을 판단하기 전에 업무 목록만 보지 말고 list_rooms·read_room_messages·search_messages로 실제 그룹방·업무방·1:1방 대화를 먼저 확인하세요. 방이 없으면 create_room으로 만들 수 있습니다.",
+    "인프라 이상은 fleet_health_audit으로 구버전 호스트·봇(update_peer), 오프라인·API 끊김(reconnect_bot), 폭주(interrupt_peer)를 구분해 진단·제안하세요.",
+    "업무 마감기한은 create_and_assign_task/update_task의 due_at(ISO-8601)으로 관리하고, 마감 임박·초과 업무는 먼저 확인해 보고하세요. 미션은 cancel_mission으로 중단할 수 있습니다.",
+    "봇 보고에 사람 결정이 필요하면 create_decision_card로 결정 카드를 올리고, 결정이 나면 decide_approval로 요청 봇·원래 방에 즉시 회신해 폐루프를 닫으세요.",
     "2대 이상의 봇 또는 전체 봇에게 같은 내용을 보낼 때는 send_message_to_bot을 반복하지 말고 broadcast_message를 1회만 호출하세요 (target: online_bots/all_bots/room_all, 특정 봇은 bot_ids). 서버·호스트와 사람은 자동 제외됩니다.",
     ...(voiceCall
       ? [
@@ -905,6 +1133,32 @@ function isDegraded(peer: HubBotPeerView): boolean {
 function clip(text: string, max = 120): string {
   const value = (text ?? "").replace(/\s+/g, " ").trim();
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+}
+
+/**
+ * Human-readable deadline label, e.g. `2026-03-05 09:00 UTC (2시간 10분 남음)`
+ * or `… (3시간 5분 초과)`. Returns "" when there is no valid deadline.
+ */
+export function formatDueAtLabel(dueAt: string | null | undefined, now = Date.now()): string {
+  const raw = (dueAt ?? "").trim();
+  if (!raw) return "";
+  const ms = Date.parse(raw);
+  if (!Number.isFinite(ms)) return "";
+  const stamp = new Date(ms).toISOString().slice(0, 16).replace("T", " ");
+  const totalMinutes = Math.round(Math.abs(ms - now) / 60_000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  const amount = hours > 0 ? `${hours}시간 ${minutes}분` : `${minutes}분`;
+  return `${stamp} UTC (${ms < now ? `${amount} 초과` : `${amount} 남음`})`;
+}
+
+/** Minutes until `dueAt` (negative = overdue); `null` when unparseable/absent. */
+export function hoursUntilDue(dueAt: string | null | undefined, now = Date.now()): number | null {
+  const raw = (dueAt ?? "").trim();
+  if (!raw) return null;
+  const ms = Date.parse(raw);
+  if (!Number.isFinite(ms)) return null;
+  return (ms - now) / 3_600_000;
 }
 
 function choicesBlock(choices: string[]): string {
@@ -964,13 +1218,14 @@ export const HUBBOT_TOOLS: readonly HubBotToolSpec[] = [
   },
   {
     name: "create_and_assign_task",
-    description: "새 업무를 만들어 지정한 봇에게 배정하고 task:#N 주제방을 엽니다. 실행 전 확인 설정이 켜져 있으면 먼저 미리보기를 반환합니다.",
+    description: "새 업무를 만들어 지정한 봇에게 배정하고 task:#N 주제방을 엽니다. 마감기한(due_at)을 함께 줄 수 있습니다. 실행 전 확인 설정이 켜져 있으면 먼저 미리보기를 반환합니다.",
     parameters: {
       type: "object",
       properties: {
         title: { type: "string", description: "업무 제목" },
         description: { type: "string", description: "업무 상세 설명" },
         bot_id: { type: "string", description: "배정할 외부 봇 id" },
+        due_at: { type: "string", description: "마감기한 ISO-8601 (예: 2026-03-05T09:00:00Z, 선택)" },
       },
       required: ["title", "bot_id"],
       additionalProperties: false,
@@ -1242,6 +1497,145 @@ export const HUBBOT_TOOLS: readonly HubBotToolSpec[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: "list_rooms",
+    description: "허브의 활성 채팅방(그룹방 grp:* · 업무방 task:*) 목록과 멤버·최근 갱신 시각을 조회합니다. kind(grp/task/all)와 q(이름·id 부분일치)로 좁힐 수 있습니다.",
+    parameters: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["all", "grp", "task"], description: "방 종류 필터 (기본 all)" },
+        q: { type: "string", description: "방 이름·id 부분일치 검색어 (선택)" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "read_room_messages",
+    description: "특정 방의 최근 대화를 읽습니다. room_id(grp:*·task:*·direct:*·peer:*·all) 또는 봇 id/표시 이름을 주면 그 봇의 1:1방을 읽습니다. 봇의 진행 여부·산출물·막힘은 업무 목록만 보지 말고 이 도구로 먼저 확인하세요.",
+    parameters: {
+      type: "object",
+      properties: {
+        room_id: { type: "string", description: "방 id (예: grp:hackathon-2026, task:12, all)" },
+        peer: { type: "string", description: "봇 id 또는 표시 이름 (room_id 대신 사용)" },
+        limit: { type: "number", description: "가져올 메시지 수 (1~40, 기본 15)" },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "search_messages",
+    description: "최근 메시지에서 키워드로 검색합니다. room_id를 주면 그 방 안에서만 찾습니다. 과거 대화·산출물·블로커 언급을 빠르게 찾을 때 사용하세요.",
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "검색어 (필수)" },
+        room_id: { type: "string", description: "검색 범위를 좁힐 방 id (선택)" },
+        limit: { type: "number", description: "최대 결과 수 (1~40, 기본 15)" },
+      },
+      required: ["query"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "fleet_health_audit",
+    description: "전체 인프라를 감사합니다. 허브 버전 대비 구버전 호스트·봇, 오프라인 봇, API 끊김 봇, 하트비트가 멈춘 작업중 봇, 호스트에 보고됐지만 미등록된 에이전트를 구분해 보여줍니다.",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "create_decision_card",
+    description: "봇 보고의 막힘·선택지를 사람이 1탭으로 결정할 수 있는 승인(결정) 카드로 올립니다. 실행 전 확인 없이 즉시 카드만 생성하며, 어떤 봇 작업도 변경하지 않습니다.",
+    parameters: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "결정 제목 (필수, 200자 이내)" },
+        summary: { type: "string", description: "배경·선택지 요약 (2000자 이내)" },
+        peer_id: { type: "string", description: "요청 봇 id (선택, 기본 허브봇)" },
+        room_id: { type: "string", description: "근거 대화방 id (선택)" },
+      },
+      required: ["title"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "create_room",
+    description: "여러 봇·사람이 함께 쓸 그룹방을 만듭니다(이미 있으면 갱신). members에는 봇 id·별명·표시 이름을 넣을 수 있습니다. 실행 전 확인 설정이 켜져 있으면 먼저 미리보기를 반환합니다.",
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "방 이름 (64자 이내)" },
+        members: { type: "array", items: { type: "string" }, description: "멤버(봇 id·별명·표시 이름) 1개 이상" },
+        id: { type: "string", description: "방 id 직접 지정 (예: grp:hackathon-2026, 선택)" },
+        bot_relay: { type: "boolean", description: "멤버 봇끼리 메시지를 중계할지 여부 (선택)" },
+      },
+      required: ["name", "members"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "update_peer",
+    description: "구버전 호스트·봇에 원격 자기 업데이트를 요청합니다. 서버·호스트(openbot-host)도 대상이 될 수 있으며, 허브봇 자신은 지정할 수 없습니다. 실행 전 확인 설정이 켜져 있으면 먼저 미리보기를 반환합니다.",
+    parameters: {
+      type: "object",
+      properties: { peer_id: { type: "string", description: "대상 호스트·봇 id" } },
+      required: ["peer_id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "interrupt_peer",
+    description: "폭주·무한루프 봇이나 호스트에 중단(interrupt) 신호를 보냅니다. 서버·호스트도 대상이 될 수 있으며, 허브봇 자신은 지정할 수 없습니다. 실행 전 확인 설정이 켜져 있으면 먼저 미리보기를 반환합니다.",
+    parameters: {
+      type: "object",
+      properties: {
+        peer_id: { type: "string", description: "대상 호스트·봇 id" },
+        reason: { type: "string", description: "중단 사유 (선택)" },
+      },
+      required: ["peer_id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "update_task",
+    description: "기존 업무의 제목·상태·우선순위·마감기한(due_at)·담당 봇·진행 메모를 수정합니다. 마감을 비우려면 due_at에 빈 문자열을 주세요. 실행 전 확인 설정이 켜져 있으면 먼저 미리보기를 반환합니다.",
+    parameters: {
+      type: "object",
+      properties: {
+        task_id: { type: "number", description: "업무 번호" },
+        title: { type: "string", description: "새 제목 (선택)" },
+        status: { type: "string", enum: ["queued", "in_progress", "review", "done"], description: "새 상태 (선택)" },
+        priority: { type: "string", enum: ["low", "normal", "high"], description: "새 우선순위 (선택)" },
+        due_at: { type: "string", description: "마감기한 ISO-8601 또는 빈 문자열(마감 해제) (선택)" },
+        latest_update: { type: "string", description: "진행 메모 (선택)" },
+        assignees: { type: "array", items: { type: "string" }, description: "새 담당 봇 id 목록 (선택)" },
+      },
+      required: ["task_id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "cancel_mission",
+    description: "진행 중인 미션을 취소하고 남은 단계를 모두 중단 처리합니다. 실행 전 확인 설정이 켜져 있으면 먼저 미리보기를 반환합니다.",
+    parameters: {
+      type: "object",
+      properties: { mission_id: { type: "number", description: "미션 번호" } },
+      required: ["mission_id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "decide_approval",
+    description: "대기 중인 승인(결정) 카드에 사람의 결정을 기록하고, 그 결정을 요청 봇과 원래 방에 즉시 회신합니다. decision=revise는 note(수정 지시)가 필수입니다. 실행 전 확인 설정이 켜져 있으면 먼저 미리보기를 반환합니다.",
+    parameters: {
+      type: "object",
+      properties: {
+        approval_id: { type: "number", description: "승인 카드 번호" },
+        decision: { type: "string", enum: ["approve", "reject", "revise"], description: "결정" },
+        note: { type: "string", description: "결정 메모·수정 지시 (선택)" },
+      },
+      required: ["approval_id", "decision"],
+      additionalProperties: false,
+    },
+  },
 ];
 
 function safeParseDays(value: unknown): number[] | undefined {
@@ -1273,7 +1667,15 @@ function actionFromToolCall(name: string, rawArguments: string): HubBotAction | 
     case "list_pending_approvals": return { type: "list_pending_approvals" };
     case "get_onboarding_guide": return { type: "get_onboarding_guide" };
     case "recommend_bot": return { type: "recommend_bot" };
-    case "create_and_assign_task": return { type: "create_and_assign_task", title: str("title"), description: str("description"), bot_id: str("bot_id") };
+    case "create_and_assign_task": return {
+      type: "create_and_assign_task",
+      title: str("title"),
+      description: str("description"),
+      bot_id: str("bot_id"),
+      ...(hubBotDueAtToolInput(args.due_at) !== undefined
+        ? { due_at: hubBotDueAtToolInput(args.due_at) ?? null }
+        : {}),
+    };
     case "reassign_task": return { type: "reassign_task", task_id: num("task_id"), bot_id: str("bot_id"), from_bot_id: str("from_bot_id") || null };
     case "send_message_to_bot": return { type: "send_message_to_bot", bot_id: str("bot_id"), text: str("text") };
     case "broadcast_message": {
@@ -1358,6 +1760,79 @@ function actionFromToolCall(name: string, rawArguments: string): HubBotAction | 
     }
     case "delete_routine": return { type: "delete_routine", routine_id: num("routine_id") };
     case "run_routine_now": return { type: "run_routine_now", routine_id: num("routine_id") };
+    case "list_rooms": return { type: "list_rooms", kind: str("kind") || null, q: str("q") || null };
+    case "read_room_messages": return {
+      type: "read_room_messages",
+      room_id: str("room_id") || null,
+      peer: str("peer") || str("bot_id") || str("peer_id") || null,
+      limit: num("limit") > 0 ? num("limit") : null,
+    };
+    case "search_messages": return {
+      type: "search_messages",
+      query: str("query") || str("q") || str("text"),
+      room_id: str("room_id") || null,
+      limit: num("limit") > 0 ? num("limit") : null,
+    };
+    case "fleet_health_audit": return { type: "fleet_health_audit" };
+    case "create_decision_card": return {
+      type: "create_decision_card",
+      title: str("title"),
+      summary: str("summary") || str("description"),
+      peer_id: str("peer_id") || str("bot_id") || null,
+      room_id: str("room_id") || null,
+    };
+    case "create_room": return {
+      type: "create_room",
+      name: str("name"),
+      members: Array.isArray(args.members)
+        ? args.members.filter((member): member is string => typeof member === "string").map((member) => member.trim()).filter(Boolean)
+        : [],
+      id: str("id") || null,
+      bot_relay: args.bot_relay === true,
+    };
+    case "update_peer": return { type: "update_peer", peer_id: str("peer_id") || str("bot_id") };
+    case "interrupt_peer": return {
+      type: "interrupt_peer",
+      peer_id: str("peer_id") || str("bot_id"),
+      reason: str("reason") || null,
+    };
+    case "update_task": {
+      const taskId = num("task_id");
+      const patch: HubBotAction = { type: "update_task", task_id: taskId };
+      if (str("title")) patch.title = str("title");
+      if (str("status")) patch.status = str("status").toLowerCase();
+      if (str("priority")) patch.priority = str("priority").toLowerCase();
+      const due = hubBotDueAtToolInput(args.due_at);
+      if (due !== undefined) patch.due_at = due;
+      if (str("latest_update")) patch.latest_update = str("latest_update");
+      if (Array.isArray(args.assignees)) {
+        const assignees = args.assignees
+          .filter((member): member is string => typeof member === "string")
+          .map((member) => member.trim())
+          .filter(Boolean);
+        if (assignees.length) patch.assignees = assignees;
+      }
+      return patch;
+    }
+    case "cancel_mission": return { type: "cancel_mission", mission_id: num("mission_id") };
+    case "decide_approval": {
+      const decision = str("decision").toLowerCase();
+      // Unknown decisions stay unnormalized so `evaluateHubBotAction` denies them
+      // instead of silently turning into a real approve/revise.
+      const normalized = decision === "approve" || decision === "approved"
+        ? "approve"
+        : decision === "reject" || decision === "rejected"
+          ? "reject"
+          : decision === "revise" || decision === "revised"
+            ? "revise"
+            : decision;
+      return {
+        type: "decide_approval",
+        approval_id: num("approval_id"),
+        decision: normalized as "approve" | "reject" | "revise",
+        note: str("note") || str("decision_note") || null,
+      };
+    }
     default: return null;
   }
 }
@@ -1908,6 +2383,17 @@ const HUBBOT_TOOL_PROGRESS_LABELS: Record<string, string> = {
   create_mission: "미션 계획 수립 중…",
   hide_task_room: "완료 업무방 숨기는 중…",
   hide_done_task_rooms: "완료 업무방 정리 중…",
+  list_rooms: "채팅방 목록 확인 중…",
+  read_room_messages: "방 대화 읽는 중…",
+  search_messages: "메시지 검색 중…",
+  fleet_health_audit: "인프라 감사 중…",
+  create_decision_card: "결정 카드 만드는 중…",
+  create_room: "그룹방 만드는 중…",
+  update_peer: "원격 업데이트 요청 중…",
+  interrupt_peer: "중단 신호 보내는 중…",
+  update_task: "업무 수정 중…",
+  cancel_mission: "미션 취소 중…",
+  decide_approval: "결정 회신 중…",
 };
 
 function hubBotToolProgressLabel(toolName: string): string {
@@ -1935,6 +2421,14 @@ export const HUBBOT_ROUTINE_READ_TOOLS: readonly string[] = Object.freeze([
   "list_missions",
   "list_routines",
   "diagnose_stuck_task",
+  // COO room intel + infra audit run unattended: a "해커톤 진행 감시" routine
+  // must be able to read `grp:hackathon-*`, spot `due_at` deadlines and raise a
+  // formal `create_decision_card` without ever mutating a bot.
+  "list_rooms",
+  "read_room_messages",
+  "search_messages",
+  "fleet_health_audit",
+  "create_decision_card",
 ]);
 
 /** Safe, progress-driving outreach (only when `allow_bot_outreach === true`). */
@@ -2161,7 +2655,11 @@ export class HubBotEngine {
       this.fleetSummaryLine(),
       `• 에이전트 봇 ${bots.length}대 (작업 중 ${working} · 유휴 ${idle} · API 끊김 ${degraded} · 오프라인 ${offline}) · 서버·호스트 ${hosts.length}대 · 외부 피어 ${peers.length}`,
       ...(tasks.length
-        ? ["", "[진행 중 업무]", ...tasks.slice(0, 12).map((task) => `• #${task.id} [${task.status}] ${clip(task.title, 70)} — ${(task.assignees ?? []).map((id) => this.labelForId(id)).join(", ") || "미지정"}`)]
+        ? ["", "[진행 중 업무]", ...tasks.slice(0, 12).map((task) => {
+          const due = formatDueAtLabel(task.due_at);
+          const who = (task.assignees ?? []).map((id) => this.labelForId(id)).join(", ") || "미지정";
+          return `• #${task.id} [${task.status}] ${clip(task.title, 70)} — ${who}${due ? ` · 마감 ${due}` : ""}`;
+        })]
         : ["", "[진행 중 업무]", "• 없음"]),
       "",
       "[대기 중인 승인]",
@@ -2622,7 +3120,8 @@ export class HubBotEngine {
         return peer ? peerLabel(peer) : id;
       }).join(", ");
       const hidden = hiddenRoomIds?.has(`task:${task.id}`) ? " (숨김됨)" : "";
-      lines.push(`• #${task.id} [${task.status}]${hidden} ${clip(task.title, 70)}${names ? ` — ${names}` : ""}`);
+      const due = formatDueAtLabel(task.due_at);
+      lines.push(`• #${task.id} [${task.status}]${hidden} ${clip(task.title, 70)}${names ? ` — ${names}` : ""}${due ? ` · 마감 ${due}` : ""}`);
     }
     if (tasks.length > limitValue) {
       lines.push(`… 외 ${tasks.length - limitValue}건 (limit ${limitValue})`);
@@ -2678,6 +3177,97 @@ export class HubBotEngine {
     ].join("\n");
   }
 
+  private formatRooms(kind?: string | null, q?: string | null): string {
+    const rooms = this.host.listRooms?.({ ...(kind ? { kind } : {}), ...(q ? { q } : {}) }) ?? [];
+    if (!rooms.length) {
+      return [
+        "🏠 조건에 맞는 활성 채팅방이 없습니다.",
+        kind ? `• 필터: kind=${kind}` : "",
+        q ? `• 검색어: ${clip(q, 40)}` : "",
+        "",
+        choicesBlock(["방 만들기", "봇 현황 보여줘", "업무 목록", "루틴 목록"]),
+      ].filter(Boolean).join("\n");
+    }
+    const lines = [`🏠 **활성 채팅방 ${rooms.length}개**`, ""];
+    for (const room of rooms.slice(0, 20)) {
+      const members = room.members.map((id) => this.labelForId(id)).filter(Boolean);
+      const shown = members.length > 6 ? `${members.slice(0, 6).join(", ")} 외 ${members.length - 6}명` : members.join(", ");
+      lines.push(`• \`${room.id}\` ${clip(room.name || "(이름 없음)", 50)}`);
+      lines.push(`  · 멤버 ${room.members.length}명${shown ? `: ${shown}` : ""} · 갱신 ${room.updated_at.slice(0, 16).replace("T", " ")}`);
+    }
+    if (rooms.length > 20) lines.push(`… 외 ${rooms.length - 20}개`);
+    lines.push("", choicesBlock(["방 만들기", "방 대화 읽기", "봇 현황 보여줘", "업무 목록"]));
+    return lines.join("\n");
+  }
+
+  private formatRoomMessages(
+    roomIdOrPeer: string,
+    result: { room_id: string; messages: HubBotRoomMessageView[] },
+  ): string {
+    const target = (roomIdOrPeer ?? "").trim();
+    const roomId = result.room_id || target;
+    if (!result.messages.length) {
+      return [
+        `💬 **${roomId}** — 최근 메시지가 없습니다.`,
+        "",
+        choicesBlock(["채팅방 목록", "봇 현황 보여줘", "메시지 검색"]),
+      ].join("\n");
+    }
+    const lines = [`💬 **${roomId}** 최근 ${result.messages.length}건`, ""];
+    for (const message of result.messages) {
+      const when = (message.sent_at ?? "").slice(0, 16).replace("T", " ");
+      const reply = message.reply_to_id ? ` ↩#${message.reply_to_id}` : "";
+      lines.push(`• [${when}] **${clip(message.from_name, 30)}**${reply}: ${clip(message.text, 400)}`);
+    }
+    lines.push("", choicesBlock(["메시지 검색", "채팅방 목록", "봇 현황 보여줘"]));
+    return lines.join("\n");
+  }
+
+  private formatSearchHits(query: string, hits: ReturnType<NonNullable<HubBotHost["searchMessages"]>>): string {
+    const needle = clip(query, 60);
+    if (!hits.length) {
+      return [`🔎 "${needle}" 검색 결과가 없습니다.`, "", choicesBlock(["채팅방 목록", "업무 목록", "봇 현황 보여줘"])].join("\n");
+    }
+    const lines = [`🔎 **"${needle}" 검색 결과 ${hits.length}건**`, ""];
+    for (const hit of hits) {
+      const when = (hit.sent_at ?? "").slice(0, 16).replace("T", " ");
+      lines.push(`• [${when}] ${hit.room_id ? `\`${hit.room_id}\` · ` : ""}**${clip(hit.from_name, 30)}**: ${clip(hit.text, 240)}`);
+    }
+    lines.push("", choicesBlock(["채팅방 목록", "방 대화 읽기", "봇 현황 보여줘"]));
+    return lines.join("\n");
+  }
+
+  private formatFleetAudit(audit: HubBotFleetHealthAudit): string {
+    const lines = [
+      `🩺 **인프라 감사** — 허브 버전 ${audit.hub_version}`,
+      "",
+    ];
+    const section = (
+      title: string,
+      entries: string[],
+    ): void => {
+      lines.push(`${title} (${entries.length})`);
+      lines.push(...(entries.length ? entries : ["• 없음"]));
+      lines.push("");
+    };
+    section(
+      "⬆️ 구버전 호스트·봇 (update_peer 대상)",
+      audit.outdated_peers.map((peer) => `• ${clip(peer.name, 40)}${peer.category === "host" ? " (호스트)" : ""} · ${peer.client_version ?? "버전 미보고"}`),
+    );
+    section("⚫ 오프라인 봇", audit.offline_bots.map((peer) => `• ${clip(peer.name, 40)} · 마지막 ${peer.last_seen ? peer.last_seen.slice(0, 16).replace("T", " ") : "정보 없음"}`));
+    section("🟠 API 끊김 봇", audit.degraded_bots.map((peer) => `• ${clip(peer.name, 40)} · ${clip(peer.backend_error, 110)}`));
+    section(
+      "🐢 하트비트가 멈춘 작업중 피어 (interrupt_peer 후보)",
+      audit.stale_working_peers.map((peer) => `• ${clip(peer.name, 40)} · ${peer.stale_minutes}분 경과${peer.activity_detail ? ` · ${clip(peer.activity_detail, 80)}` : ""}`),
+    );
+    section(
+      "🧩 호스트에 보고됐지만 미등록된 에이전트",
+      audit.unregistered_host_agents.map((agent) => `• ${clip(agent.host_name, 30)} → ${clip(agent.agent_name || agent.agent_id, 40)}`),
+    );
+    lines.push(choicesBlock(["구버전 업데이트", "폭주 봇 중단", "봇 현황 보여줘", "채팅방 목록"]));
+    return lines.join("\n");
+  }
+
   private formatRoutineRun(routine: HubBotRoutinePublic, run: HubBotRoutineRunPublic): string {
     const statusLabel = run.status === "ok" ? "보고 완료" : run.status === "silent" ? "변경 없음 (조용히 종료)" : "오류";
     return [
@@ -2698,6 +3288,7 @@ export class HubBotEngine {
       lines.push(`• 업무: ${clip(action.title, 100)}`);
       lines.push(`• 담당: ${this.labelForId(action.bot_id)}`);
       if (action.description) lines.push(`• 설명: ${clip(action.description, 120)}`);
+      if (action.due_at) lines.push(`• 마감: ${formatDueAtLabel(action.due_at)}`);
     } else if (action.type === "reassign_task") {
       lines.push(`• 업무 #${action.task_id} → ${this.labelForId(action.bot_id)}`);
       if (action.from_bot_id) lines.push(`• 기존 담당: ${this.labelForId(action.from_bot_id)}`);
@@ -2766,6 +3357,33 @@ export class HubBotEngine {
       if (action.enabled !== undefined) lines.push(`• 상태: ${action.enabled ? "재개" : "일시중지"}`);
     } else if (action.type === "delete_routine") {
       lines.push(`• 루틴 #${action.routine_id} 삭제 (실행 이력도 함께 삭제)`);
+    } else if (action.type === "create_room") {
+      lines.push(`• 방 이름: ${clip(action.name, 60)}`);
+      if (action.id) lines.push(`• 방 id: ${clip(action.id, 60)}`);
+      lines.push(`• 멤버 ${action.members.length}명: ${action.members.slice(0, 8).map((id) => this.labelForId(id)).join(", ")}${action.members.length > 8 ? ` 외 ${action.members.length - 8}명` : ""}`);
+      lines.push(`• 봇 간 중계: ${action.bot_relay ? "사용" : "사용 안 함"}`);
+    } else if (action.type === "update_peer") {
+      lines.push(`• 대상: ${this.labelForId(action.peer_id)}`);
+      lines.push("• 작업: 허브 버전 기준 원격 자기 업데이트 요청");
+    } else if (action.type === "interrupt_peer") {
+      lines.push(`• 대상: ${this.labelForId(action.peer_id)}`);
+      lines.push(`• 작업: 중단(interrupt) 신호 전송${action.reason ? ` · 사유: ${clip(action.reason, 120)}` : ""}`);
+    } else if (action.type === "update_task") {
+      const task = this.host.listTasks().find((entry) => entry.id === action.task_id);
+      lines.push(`• 업무: #${action.task_id}${task ? ` ${clip(task.title, 80)}` : ""}`);
+      if (action.title) lines.push(`• 제목: ${clip(action.title, 100)}`);
+      if (action.status) lines.push(`• 상태: ${action.status}`);
+      if (action.priority) lines.push(`• 우선순위: ${action.priority}`);
+      if (action.due_at !== undefined) lines.push(`• 마감: ${action.due_at ? formatDueAtLabel(action.due_at) : "해제"}`);
+      if (action.assignees?.length) lines.push(`• 담당: ${action.assignees.map((id) => this.labelForId(id)).join(", ")}`);
+      if (action.latest_update) lines.push(`• 진행 메모: ${clip(action.latest_update, 160)}`);
+    } else if (action.type === "cancel_mission") {
+      lines.push(`• 미션 #${action.mission_id} 취소 (남은 단계 중단 처리)`);
+    } else if (action.type === "decide_approval") {
+      const label = action.decision === "approve" ? "승인" : action.decision === "reject" ? "거절" : "수정 지시";
+      lines.push(`• 승인 카드 #${action.approval_id} → ${label}`);
+      if (action.note) lines.push(`• 메모: ${clip(action.note, 160)}`);
+      lines.push("• 결정은 요청 봇과 원래 대화방에 바로 회신됩니다.");
     }
     lines.push("", "이 작업을 지금 실행할까요?", "", choicesBlock([HUBBOT_CONFIRM_CHOICE, HUBBOT_CANCEL_CHOICE]));
     return lines.join("\n");
@@ -2816,6 +3434,20 @@ export class HubBotEngine {
       case "update_routine": return `루틴 #${action.routine_id} 수정`;
       case "delete_routine": return `루틴 #${action.routine_id} 삭제`;
       case "run_routine_now": return `루틴 #${action.routine_id} 지금 실행`;
+      case "create_room": return `그룹방 생성: "${clip(action.name, 60)}" · 멤버 ${action.members.length}명`;
+      case "update_peer": return `${this.labelForId(action.peer_id)} 원격 업데이트 요청`;
+      case "interrupt_peer": return `${this.labelForId(action.peer_id)} 중단 요청${action.reason ? ` (${clip(action.reason, 40)})` : ""}`;
+      case "update_task": return `업무 #${action.task_id} 수정`;
+      case "cancel_mission": return `미션 #${action.mission_id} 취소`;
+      case "decide_approval": {
+        const label = action.decision === "approve" ? "승인" : action.decision === "reject" ? "거절" : "수정 지시";
+        return `승인 #${action.approval_id} ${label}`;
+      }
+      case "list_rooms": return "채팅방 목록";
+      case "read_room_messages": return `방 대화 읽기: ${clip(action.room_id || action.peer || "", 60)}`;
+      case "search_messages": return `메시지 검색: "${clip(action.query, 60)}"`;
+      case "fleet_health_audit": return "인프라 상태 감사";
+      case "create_decision_card": return `결정 카드: "${clip(action.title, 80)}"`;
       default: return action.type;
     }
   }
@@ -2838,6 +3470,7 @@ export class HubBotEngine {
           description: action.description,
           assignees: [action.bot_id],
           created_by: HUBBOT_ID,
+          ...(action.due_at !== undefined ? { due_at: action.due_at } : {}),
         });
       case "reassign_task":
         return this.hostTargetRejection(action.bot_id) ?? await this.host.reassignTask({
@@ -2987,6 +3620,91 @@ export class HubBotEngine {
           return { ok: false, message: error instanceof Error ? error.message : "루틴을 실행하지 못했습니다." };
         }
       }
+      case "list_rooms":
+        if (!this.host.listRooms) return { ok: false, message: "채팅방 조회 기능을 사용할 수 없습니다." };
+        return {
+          ok: true,
+          message: this.formatRooms(action.kind, action.q),
+          data: { rooms: this.host.listRooms({ ...(action.kind ? { kind: action.kind } : {}), ...(action.q ? { q: action.q } : {}) }) },
+        };
+      case "read_room_messages": {
+        const target = (action.room_id ?? "").trim() || (action.peer ?? "").trim();
+        if (!this.host.readRoomMessages) return { ok: false, message: "방 대화 읽기 기능을 사용할 수 없습니다." };
+        if (!target) return { ok: false, message: "읽을 방 id 또는 봇 이름이 필요합니다." };
+        const limit = Math.min(40, Math.max(1, Math.round(Number(action.limit) || 15)));
+        const result = await this.host.readRoomMessages(target, limit);
+        return {
+          ok: true,
+          message: this.formatRoomMessages(target, result),
+          data: { room_id: result.room_id, messages: result.messages },
+        };
+      }
+      case "search_messages": {
+        if (!this.host.searchMessages) return { ok: false, message: "메시지 검색 기능을 사용할 수 없습니다." };
+        const query = (action.query ?? "").trim();
+        if (!query) return { ok: false, message: "검색어가 필요합니다." };
+        const limit = Math.min(40, Math.max(1, Math.round(Number(action.limit) || 15)));
+        const hits = this.host.searchMessages(query, {
+          ...(action.room_id ? { room_id: action.room_id } : {}),
+          limit,
+        });
+        return { ok: true, message: this.formatSearchHits(query, hits), data: { query, hits } };
+      }
+      case "fleet_health_audit": {
+        if (!this.host.fleetHealthAudit) return { ok: false, message: "인프라 감사 기능을 사용할 수 없습니다." };
+        const audit = this.host.fleetHealthAudit();
+        return { ok: true, message: this.formatFleetAudit(audit), data: { audit } };
+      }
+      case "create_decision_card": {
+        if (!this.host.createDecisionCard) return { ok: false, message: "결정 카드 기능을 사용할 수 없습니다." };
+        return await this.host.createDecisionCard({
+          title: action.title,
+          summary: action.summary,
+          ...(action.peer_id ? { peer_id: action.peer_id } : {}),
+          ...(action.room_id ? { room_id: action.room_id } : {}),
+        });
+      }
+      case "create_room": {
+        if (!this.host.createRoom) return { ok: false, message: "방 생성 기능을 사용할 수 없습니다." };
+        return await this.host.createRoom({
+          name: action.name,
+          members: action.members,
+          ...(action.id ? { id: action.id } : {}),
+          ...(action.bot_relay ? { bot_relay: true } : {}),
+        });
+      }
+      case "update_peer": {
+        if (!this.host.updatePeer) return { ok: false, message: "원격 업데이트 기능을 사용할 수 없습니다." };
+        return await this.host.updatePeer(action.peer_id);
+      }
+      case "interrupt_peer": {
+        if (!this.host.interruptPeer) return { ok: false, message: "중단 요청 기능을 사용할 수 없습니다." };
+        return await this.host.interruptPeer(action.peer_id, action.reason || undefined);
+      }
+      case "update_task": {
+        if (!this.host.updateTask) return { ok: false, message: "업무 수정 기능을 사용할 수 없습니다." };
+        return await this.host.updateTask({
+          task_id: action.task_id,
+          ...(action.title !== undefined ? { title: action.title } : {}),
+          ...(action.status !== undefined ? { status: action.status } : {}),
+          ...(action.priority !== undefined ? { priority: action.priority } : {}),
+          ...(action.due_at !== undefined ? { due_at: action.due_at } : {}),
+          ...(action.latest_update !== undefined ? { latest_update: action.latest_update } : {}),
+          ...(action.assignees !== undefined ? { assignees: action.assignees } : {}),
+        });
+      }
+      case "cancel_mission": {
+        if (!this.host.cancelMission) return { ok: false, message: "미션 취소 기능을 사용할 수 없습니다." };
+        return await this.host.cancelMission(action.mission_id);
+      }
+      case "decide_approval": {
+        if (!this.host.decideApproval) return { ok: false, message: "승인 결정 기능을 사용할 수 없습니다." };
+        return await this.host.decideApproval({
+          approval_id: action.approval_id,
+          decision: action.decision,
+          ...(action.note ? { note: action.note } : {}),
+        });
+      }
       default:
         return { ok: false, message: "지원하지 않는 작업입니다." };
     }
@@ -3011,6 +3729,30 @@ export class HubBotEngine {
       if (!task) return `⛔ 업무 #${action.task_id}을(를) 찾을 수 없습니다.`;
       return `⛔ 업무 #${task.id}은(는) 완료(done) 상태가 아니어서 숨길 수 없습니다 (현재: ${task.status}). 완료된 업무방만 숨길 수 있습니다.`;
     }
+    if (action.type === "update_peer" || action.type === "interrupt_peer") {
+      const target = (action.peer_id ?? "").trim();
+      if (!target) return "⛔ 대상 호스트·봇을 지정해 주세요.";
+      if (target === HUBBOT_ID) return "⛔ 허브봇 자신은 업데이트·중단 대상이 아닙니다.";
+      const peer = this.host.listPeers().find((entry) => entry.id === target);
+      if (!peer) return "⛔ 지정한 호스트·봇을 찾을 수 없습니다. 정확한 id로 다시 시도해 주세요.";
+      return "⛔ 이 호스트·봇에는 해당 작업을 실행할 수 없습니다.";
+    }
+    if (action.type === "update_task") {
+      const task = this.host.listTasks().find((entry) => entry.id === action.task_id);
+      if (!task) return `⛔ 업무 #${action.task_id}을(를) 찾을 수 없습니다.`;
+      if (!isValidHubBotDueAtInput(action.due_at)) {
+        return "⛔ 마감기한(due_at) 형식이 올바르지 않습니다. ISO-8601(예: 2026-03-05T09:00:00Z) 또는 빈 문자열로 다시 시도해 주세요.";
+      }
+      return "⛔ 업무를 수정할 수 없습니다. 상태·우선순위·마감기한 값을 확인해 주세요.";
+    }
+    if (action.type === "create_room") return "⛔ 방 이름과 최소 1명 이상의 멤버가 필요합니다.";
+    if (action.type === "decide_approval") {
+      if (action.decision === "revise" && !(action.note ?? "").trim()) {
+        return "⛔ 수정 지시(revise)에는 어떤 점을 고칠지 메모(note)가 필요합니다.";
+      }
+      return "⛔ 승인 카드 번호와 결정 값(approve/reject/revise)을 확인해 주세요.";
+    }
+    if (action.type === "cancel_mission") return "⛔ 취소할 미션 번호가 올바르지 않습니다.";
     return "⛔ 이 작업은 실행할 수 없습니다. 대상 봇을 확인해 주세요.";
   }
 

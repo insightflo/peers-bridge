@@ -38,8 +38,18 @@ GUIDELINE_IDS = {
     "concise-ops-memory",
     "host_vs_agent_separation",
     "display_name_only",
+    "room_evidence_first",
+    "scheduled_routine_ownership",
+    "proactive_fleet_and_decision_loop",
 }
-SEED_MARKER_KEY = "hubbot_default_guidelines_seeded_v2"
+# v3 catalog: the 3 new COO guidelines ride the same `default:<id>` tag scheme.
+COO_GUIDELINE_IDS = {
+    "room_evidence_first",
+    "scheduled_routine_ownership",
+    "proactive_fleet_and_decision_loop",
+}
+SEED_MARKER_KEY = "hubbot_default_guidelines_seeded_v3"
+LEGACY_SEED_MARKER_KEY = "hubbot_default_guidelines_seeded_v2"
 
 SYSTEM_PROMPT_ENGINE_SCRIPT = """
 import {
@@ -101,7 +111,8 @@ class DefaultGuidelinesTestCase(HubBotOpsTestCase):
             self.assertIn(f"default:{guideline['id']}", guideline["tags"])
         self.assertIsInstance(prompt, str)
         self.assertTrue(prompt.strip())
-        self.assertLessEqual(len(prompt), 900)
+        # The compact block stays bounded (11 guidelines incl. the 3 COO rules).
+        self.assertLessEqual(len(prompt), 1400)
         # Both envelope readers see the defaults.
         config = payload.get("config") or {}
         self.assertEqual(config.get("default_guidelines"), guidelines)
@@ -236,7 +247,7 @@ class DefaultGuidelinesTestCase(HubBotOpsTestCase):
         # The compact default-guidelines block keeps its bounded public contract.
         defaults = out["defaults"]
         self.assertTrue(defaults.strip())
-        self.assertLessEqual(len(defaults), 900)
+        self.assertLessEqual(len(defaults), 1400)
         self.assert_public(prompt)
         self.assert_public(defaults)
 
