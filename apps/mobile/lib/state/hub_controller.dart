@@ -2529,6 +2529,42 @@ class HubController extends ChangeNotifier {
     return c.testHubBotConnection(override: override);
   }
 
+  /// Probes the optional 2-tier decision model (`POST /hubbot/decision/test`).
+  ///
+  /// [override] carries the settings sheet's unsaved decision form values so the
+  /// probe covers exactly what the user just typed (older hubs ignore it).
+  Future<HubBotDecisionTestResult> testHubBotDecision({
+    Map<String, dynamic>? override,
+  }) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    return c.testHubBotDecision(override: override);
+  }
+
+  /// Loads the local Ollama decision-model status.
+  ///
+  /// Older hubs without `/hubbot/decision/local-status` return an unavailable
+  /// status from the client, so the local model card simply hides.
+  Future<HubBotLocalDecisionStatus> fetchHubBotLocalDecisionStatus() async {
+    final c = _client;
+    if (c == null) return const HubBotLocalDecisionStatus.unavailable();
+    return c.fetchHubBotLocalDecisionStatus();
+  }
+
+  /// Pulls an allowlisted local decision model after explicit user approval.
+  Future<HubBotLocalDecisionStatus> installHubBotLocalDecisionModel(
+    String model, {
+    required bool confirmed,
+  }) async {
+    final c = _client;
+    if (c == null) {
+      throw HubApiException('연결된 허브가 없습니다.');
+    }
+    return c.installHubBotLocalDecisionModel(model, confirmed: confirmed);
+  }
+
   /// Fetches the proactive watchdog briefing.
   ///
   /// Older hubs without `/hubbot/briefing` return an empty briefing from the

@@ -868,6 +868,62 @@ class HubApiClient {
     return HubBotTestResult.fromJson(data);
   }
 
+  /// Runs a one-shot decision-model probe (`POST /hubbot/decision/test`).
+  ///
+  /// [override] forwards the unsaved settings-sheet values
+  /// (`decision_provider`, `decision_model`, `decision_base_url`,
+  /// `decision_api_key`, `decision_confidence_threshold`). Always sends a JSON
+  /// object body (`{}` when [override] is null) so older hubs behind
+  /// `cloudflared` never receive a bodyless/chunked POST.
+  Future<HubBotDecisionTestResult> testHubBotDecision({
+    Map<String, dynamic>? override,
+  }) async {
+    final data = await _requestHubBot(
+      'POST',
+      '/hubbot/decision/test',
+      body: override ?? const <String, dynamic>{},
+      timeout: const Duration(seconds: 20),
+    );
+    return HubBotDecisionTestResult.fromJson(data);
+  }
+
+  /// Probes local Ollama availability (`GET /hubbot/decision/local-status`).
+  ///
+  /// Older hubs without the route return an unavailable status so the local
+  /// model card hides instead of surfacing a SnackBar.
+  Future<HubBotLocalDecisionStatus> fetchHubBotLocalDecisionStatus() async {
+    try {
+      final data = await _requestHubBot(
+        'GET',
+        '/hubbot/decision/local-status',
+        timeout: const Duration(seconds: 20),
+      );
+      return HubBotLocalDecisionStatus.fromJson(data);
+    } on HubApiException catch (e) {
+      if (_isMissingRoute(e)) {
+        return const HubBotLocalDecisionStatus.unavailable();
+      }
+      rethrow;
+    }
+  }
+
+  /// Pulls an allowlisted local decision model (`POST /hubbot/decision/local-install`).
+  ///
+  /// The broker fails closed unless `confirmed: true` is sent, so the caller must
+  /// get explicit user approval first.
+  Future<HubBotLocalDecisionStatus> installHubBotLocalDecisionModel(
+    String model, {
+    required bool confirmed,
+  }) async {
+    final data = await _requestHubBot(
+      'POST',
+      '/hubbot/decision/local-install',
+      body: {'model': model.trim(), 'confirmed': confirmed},
+      timeout: const Duration(seconds: 30),
+    );
+    return HubBotLocalDecisionStatus.fromJson(data);
+  }
+
   /// Starts a dual-auth flow for [provider] (`POST /hubbot/auth/start`).
   Future<HubBotAuthFlow> startHubBotAuth(String provider) async {
     final data = await _requestHubBot(

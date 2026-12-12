@@ -168,6 +168,11 @@ class DemoHubApiClient extends HubApiClient {
   late HubBotInfo _hubBotInfo;
   late HubBotConfig _hubBotConfig;
   HubBotAuthFlow? _hubBotFlow;
+
+  /// Demo decision-model telemetry, advanced by [testHubBotDecision] so the
+  /// settings sheet's stats banner has something to show.
+  HubBotDecisionStats _hubBotDecisionStats =
+      const HubBotDecisionStats.empty();
   late HubBotBriefing _hubBotBriefing;
   final List<HubBotMemory> _hubBotMemories = <HubBotMemory>[];
   final List<HubBotMission> _hubBotMissions = <HubBotMission>[];
@@ -1873,6 +1878,28 @@ class DemoHubApiClient extends HubApiClient {
       providers: _hubBotConfig.providers,
       cliStatus: _hubBotConfig.cliStatus,
       authFlow: _hubBotFlow,
+      decisionMode: _decisionModeFromBody(body),
+      decisionEnabled: _decisionModeFromBody(body) != 'off',
+      decisionProvider:
+          (body['decision_provider'] ?? _hubBotConfig.decisionProvider)
+              .toString()
+              .trim(),
+      decisionModel: (body['decision_model'] ?? _hubBotConfig.decisionModel)
+          .toString()
+          .trim(),
+      decisionBaseUrl:
+          (body['decision_base_url'] ?? _hubBotConfig.decisionBaseUrl)
+              .toString()
+              .trim(),
+      hasDecisionApiKey:
+          body['decision_api_key']?.toString().trim().isNotEmpty == true ||
+              _hubBotConfig.hasDecisionApiKey,
+      decisionApiKeyHint: _decisionApiKeyHintFor(body['decision_api_key']),
+      decisionConfidenceThreshold:
+          (body['decision_confidence_threshold'] as num?)?.toDouble() ??
+              _hubBotConfig.decisionConfidenceThreshold,
+      decisionProviders: _hubBotConfig.decisionProviders,
+      decisionStats: _hubBotDecisionStats,
       updatedAt: _nowIso(),
     );
     _hubBotInfo = HubBotInfo(
@@ -1920,13 +1947,32 @@ class DemoHubApiClient extends HubApiClient {
     return '••••$tail';
   }
 
+  String _decisionApiKeyHintFor(dynamic rawKey) {
+    final key = rawKey?.toString().trim() ?? '';
+    if (key.isEmpty) return _hubBotConfig.decisionApiKeyHint;
+    final tail = key.length <= 4 ? key : key.substring(key.length - 4);
+    return '••••$tail';
+  }
+
+  /// Resolves the 3-stage decision mode from a `PUT /hubbot/config` body,
+  /// honouring the legacy `decision_enabled` boolean alias.
+  String _decisionModeFromBody(Map<String, dynamic> body) {
+    final raw = body['decision_mode']?.toString().trim().toLowerCase();
+    if (raw == 'off' || raw == 'shadow' || raw == 'on') return raw!;
+    final enabled = body['decision_enabled'];
+    if (enabled is bool) return enabled ? 'on' : 'off';
+    return _hubBotConfig.decisionMode;
+  }
+
   @override
   Future<HubBotConfig> resetHubBotConfig() async {
     _hubBotConfig = HubBotConfig(
       mode: 'builtin_stage1',
       providers: _hubBotConfig.providers,
       cliStatus: _hubBotConfig.cliStatus,
+      decisionProviders: _hubBotConfig.decisionProviders,
     );
+    _hubBotDecisionStats = const HubBotDecisionStats.empty();
     _hubBotInfo = HubBotInfo(
       displayName: _hubBotInfo.label,
       summary: _hubBotInfo.summary,
@@ -1954,6 +2000,108 @@ class DemoHubApiClient extends HubApiClient {
     model: _hubBotConfig.model,
     latencyMs: 42,
   );
+
+  @override
+  Future<HubBotDecisionTestResult> testHubBotDecision({
+    Map<String, dynamic>? override,
+  }) async {
+    final provider =
+        (override?['decision_provider'] ?? _hubBotConfig.decisionProvider)
+            .toString()
+            .trim();
+    final spec = _hubBotConfig.decisionProviders.firstWhere(
+      (p) => p.id == provider,
+      orElse: () => const HubBotDecisionProviderInfo(id: 'none'),
+    );
+    final rawModel = override?['decision_model'] ??
+        (spec.defaultModel.isNotEmpty
+            ? spec.defaultModel
+            : _hubBotConfig.decisionModel);
+    final model = rawModel.toString().trim();
+    const latencyMs = 38;
+    _hubBotDecisionStats = HubBotDecisionStats(
+      totalCalls: _hubBotDecisionStats.totalCalls + 1,
+      fastPathHits: _hubBotDecisionStats.fastPathHits + 1,
+      compressedLlmHits: _hubBotDecisionStats.compressedLlmHits,
+      shadowCalls: _hubBotDecisionStats.shadowCalls +
+          (_hubBotConfig.decisionMode == 'shadow' ? 1 : 0),
+      localSkips: _hubBotDecisionStats.localSkips,
+      abstains: _hubBotDecisionStats.abstains,
+      fallbacks: _hubBotDecisionStats.fallbacks,
+      avgLatencyMs: latencyMs,
+      estimatedTokensSaved: _hubBotDecisionStats.estimatedTokensSaved + 940,
+    );
+    _hubBotConfig = _hubBotConfig.copyWithDecision(
+      decisionStats: _hubBotDecisionStats,
+      updatedAt: _nowIso(),
+    );
+    _emitSnapshot();
+    return HubBotDecisionTestResult(
+      ok: true,
+      provider: provider.isEmpty ? 'none' : provider,
+      model: model,
+      intent: 'find_status',
+      localProb: 0.92,
+      confidence: 0.88,
+      verdict: 'fast_path',
+      latencyMs: latencyMs,
+      message: _t('디시전 테스트 성공', 'Decision test passed'),
+    );
+  }
+
+  @override
+  Future<HubBotLocalDecisionStatus> fetchHubBotLocalDecisionStatus() async {
+    return const HubBotLocalDecisionStatus(
+      available: true,
+      ollamaInstalled: true,
+      ollamaRunning: true,
+      installedModels: <String>['qwen3:1.7b'],
+      recommendedModels: kFallbackHubBotLocalDecisionModels,
+    );
+  }
+
+  @override
+  Future<HubBotLocalDecisionStatus> installHubBotLocalDecisionModel(
+    String model, {
+    required bool confirmed,
+  }) async {
+    final clean = model.trim();
+    final allowed = kFallbackHubBotLocalDecisionModels.any(
+      (m) => m.id == clean,
+    );
+    if (!confirmed || !allowed) {
+      return HubBotLocalDecisionStatus(
+        available: true,
+        ollamaInstalled: true,
+        ollamaRunning: true,
+        installedModels: const <String>['qwen3:1.7b'],
+        recommendedModels: kFallbackHubBotLocalDecisionModels,
+        activeInstallStatus: confirmed ? 'error' : 'cancelled',
+        activeInstallModel: clean,
+        activeInstallMessage: confirmed
+            ? _t('지원하지 않는 로컬 모델입니다.', 'Unsupported local model.')
+            : _t('사용자 승인이 필요합니다.', 'User approval is required.'),
+      );
+    }
+    return HubBotLocalDecisionStatus(
+      available: true,
+      ollamaInstalled: true,
+      ollamaRunning: true,
+      installedModels: <String>['qwen3:1.7b', clean],
+      recommendedModels: [
+        for (final m in kFallbackHubBotLocalDecisionModels)
+          HubBotLocalDecisionModel(
+            id: m.id,
+            label: m.label,
+            sizeHint: m.sizeHint,
+            installed: true,
+          ),
+      ],
+      activeInstallStatus: 'succeeded',
+      activeInstallModel: clean,
+      activeInstallMessage: _t('설치를 완료했습니다.', 'Install finished.'),
+    );
+  }
 
   @override
   Future<HubBotAuthFlow> startHubBotAuth(String provider) async {
