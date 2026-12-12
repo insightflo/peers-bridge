@@ -2671,17 +2671,29 @@ class HubBotTestResult {
 /// Built-in decision-model catalog used when an older hub does not advertise
 /// `decision_providers`.
 ///
-/// Mirrors the broker's canonical order (native zero-output-token decision
-/// models first, then fast light cloud classifiers, the local OpenCodex gateway
-/// and finally the local/generic OpenAI-compatible options).
+/// Mirrors the broker's canonical 11-provider order (native zero-output-token
+/// decision models first, then the local System-1 runtimes, the fast light
+/// cloud classifiers, the local OpenCodex gateway and finally the generic
+/// OpenAI-compatible options).
 const List<HubBotDecisionProviderInfo> kFallbackHubBotDecisionProviders =
     <HubBotDecisionProviderInfo>[
+      HubBotDecisionProviderInfo(
+        id: 'jev-typesafe',
+        label: 'TypeSafe Jev (Direct)',
+        category: 'native_decision',
+        apiStyle: 'decisions_openrouter',
+        defaultBaseUrl: 'https://api.typesafe.ai/v1/systemone',
+        defaultModel: 'jev-1.13.0',
+        requiresApiKey: true,
+        zeroOutputTokens: true,
+        description: '출력 토큰 0 · 네이티브 디시전',
+      ),
       HubBotDecisionProviderInfo(
         id: 'jev-openrouter',
         label: 'TypeSafe Jev',
         category: 'native_decision',
         apiStyle: 'decisions_openrouter',
-        defaultBaseUrl: 'https://openrouter.ai/api/alpha',
+        defaultBaseUrl: 'https://openrouter.ai/api/alpha/decisions',
         defaultModel: 'typesafe/jev-1.14',
         requiresApiKey: true,
         zeroOutputTokens: true,
@@ -2692,11 +2704,23 @@ const List<HubBotDecisionProviderInfo> kFallbackHubBotDecisionProviders =
         label: 'Google Gemini Decision 1',
         category: 'native_decision',
         apiStyle: 'decisions_google',
-        defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+        defaultBaseUrl:
+            'https://generativelanguage.googleapis.com/v1beta/decisions',
         defaultModel: 'gemini-decision-1',
         requiresApiKey: true,
         zeroOutputTokens: true,
         description: '출력 토큰 0 · 네이티브 디시전',
+      ),
+      HubBotDecisionProviderInfo(
+        id: 'local-ollaya',
+        label: '로컬 Ollaya (System-1)',
+        category: 'local_decision',
+        apiStyle: 'decisions_openrouter',
+        defaultBaseUrl: 'http://127.0.0.1:11435/v1/systemone',
+        defaultModel: 'laya:multilingual',
+        allowPrivateHttp: true,
+        zeroOutputTokens: true,
+        description: '로컬 System-1 · 출력 토큰 0 · 승인 후 설치',
       ),
       HubBotDecisionProviderInfo(
         id: 'google-flash-lite',
@@ -2751,13 +2775,14 @@ const List<HubBotDecisionProviderInfo> kFallbackHubBotDecisionProviders =
       ),
       HubBotDecisionProviderInfo(
         id: 'local-ollama',
-        label: '로컬 Ollama (승인 후 설치)',
-        category: 'local',
-        apiStyle: 'openai_json',
-        defaultBaseUrl: 'http://127.0.0.1:11434/v1',
-        defaultModel: 'qwen3:1.7b',
+        label: '로컬 Ollama (/v1/systemone)',
+        category: 'local_decision',
+        apiStyle: 'decisions_openrouter',
+        defaultBaseUrl: 'http://127.0.0.1:11434/v1/systemone',
+        defaultModel: 'tev1:0.8b',
         allowPrivateHttp: true,
-        description: '로컬 실행 · 사용자 승인 후 설치',
+        zeroOutputTokens: true,
+        description: '로컬 System-1 · 출력 토큰 0 · 승인 후 설치',
       ),
       HubBotDecisionProviderInfo(
         id: 'custom-openai',
@@ -2766,7 +2791,6 @@ const List<HubBotDecisionProviderInfo> kFallbackHubBotDecisionProviders =
         apiStyle: 'openai_json',
         defaultBaseUrl: '',
         defaultModel: '',
-        requiresApiKey: true,
         allowPrivateHttp: true,
         description: 'OpenAI 호환 엔드포인트 직접 지정',
       ),
@@ -2798,8 +2822,15 @@ class HubBotDecisionProviderInfo {
   final bool zeroOutputTokens;
   final String description;
 
-  bool get isLocal => category.trim().toLowerCase() == 'local' ||
-      id == 'local-ollama';
+  bool get isLocal {
+    final normalizedCategory = category.trim().toLowerCase();
+    final normalizedId = id.trim().toLowerCase();
+    return normalizedCategory == 'local' ||
+        normalizedCategory == 'local_decision' ||
+        normalizedCategory == 'local_llm' ||
+        normalizedId == 'local-ollaya' ||
+        normalizedId == 'local-ollama';
+  }
 
   String get displayLabel => label.trim().isNotEmpty ? label.trim() : id;
 
@@ -2826,7 +2857,7 @@ class HubBotDecisionProviderInfo {
   }
 
   /// Parses the envelope `decision_providers` array, falling back to the
-  /// built-in catalog so newer mobile builds keep the full 9-provider list on
+  /// built-in catalog so newer mobile builds keep the full 11-provider list on
   /// older hubs that omit the field.
   static List<HubBotDecisionProviderInfo> parseAll(dynamic raw) {
     final out = <HubBotDecisionProviderInfo>[];
@@ -2987,51 +3018,151 @@ class HubBotLocalDecisionModel {
   }
 }
 
-/// Built-in allowlisted local decision models (mirrors the broker allowlist).
-const List<HubBotLocalDecisionModel> kFallbackHubBotLocalDecisionModels =
+/// Built-in allowlisted **Ollaya** System-1 decision models
+/// (`http://127.0.0.1:11435/v1/systemone`). Mirrors the broker allowlist and
+/// labels verbatim.
+const List<HubBotLocalDecisionModel> kFallbackHubBotOllayaModels =
     <HubBotLocalDecisionModel>[
       HubBotLocalDecisionModel(
-        id: 'qwen3:1.7b',
-        label: 'Qwen3 1.7B',
-        sizeHint: '약 1.4GB',
+        id: 'laya:multilingual',
+        label: 'Laya Multilingual 322M · 한국어/다국어 기본',
+        sizeHint: '~680MB',
       ),
       HubBotLocalDecisionModel(
-        id: 'qwen3:4b',
-        label: 'Qwen3 4B',
-        sizeHint: '약 2.6GB',
+        id: 'decima:agent',
+        label: 'Decima Agent 321M · 에이전트 의사결정',
+        sizeHint: '~1.3GB',
       ),
       HubBotLocalDecisionModel(
-        id: 'gemma3:4b',
-        label: 'Gemma3 4B',
-        sizeHint: '약 3.3GB',
+        id: 'largha',
+        label: 'Largha 144M · 초경량 CPU',
+        sizeHint: '~330MB',
       ),
       HubBotLocalDecisionModel(
-        id: 'llama3.2:3b',
-        label: 'Llama 3.2 3B',
-        sizeHint: '약 2.0GB',
+        id: 'decima:small',
+        label: 'Decima Small 122M · 초경량 다국어',
+        sizeHint: '~500MB',
+      ),
+      HubBotLocalDecisionModel(
+        id: 'winnow:e4b',
+        label: 'Winnow E4B · 고정확도(GPU/Apple Silicon)',
+        sizeHint: '~4.5GB',
+      ),
+      HubBotLocalDecisionModel(
+        id: 'clef',
+        label: 'Clef-Flash 9B · Cloudflare(GPU)',
+        sizeHint: '~5.8GB',
       ),
     ];
 
-/// Local Ollama probe result (`GET /hubbot/decision/local-status`).
+/// Built-in allowlisted **Ollama** `/v1/systemone` decision models. Mirrors the
+/// broker allowlist and labels verbatim.
+const List<HubBotLocalDecisionModel> kFallbackHubBotOllamaModels =
+    <HubBotLocalDecisionModel>[
+      HubBotLocalDecisionModel(
+        id: 'tev1:0.8b',
+        label: 'Tev1 0.8B · 초경량 라우팅',
+        sizeHint: '~600MB',
+      ),
+      HubBotLocalDecisionModel(
+        id: 'tev1:4b',
+        label: 'Tev1 4B · 균형 라우팅',
+        sizeHint: '~2.6GB',
+      ),
+      HubBotLocalDecisionModel(
+        id: 'pplx-decider:flash',
+        label: 'Perplexity Decider Flash 4B · 고정확도',
+        sizeHint: '~2.6GB',
+      ),
+      HubBotLocalDecisionModel(
+        id: 'd1-omni',
+        label: 'Liquid d1-omni 600M · 경량 보정',
+        sizeHint: '~500MB',
+      ),
+      HubBotLocalDecisionModel(
+        id: 'nimble',
+        label: 'Nimble 9B · Bespoke(GPU)',
+        sizeHint: '~5.5GB',
+      ),
+      HubBotLocalDecisionModel(
+        id: 'clef-flash',
+        label: 'Clef-Flash 9B · Cloudflare(GPU)',
+        sizeHint: '~5.8GB',
+      ),
+    ];
+
+/// Backward-compatible alias: the default local runtime is Ollama, so callers
+/// that still address the catalog without a provider get Ollama's models.
+const List<HubBotLocalDecisionModel> kFallbackHubBotLocalDecisionModels =
+    kFallbackHubBotOllamaModels;
+
+/// Provider-specific fallback allowlist (`local-ollaya` vs `local-ollama`).
+///
+/// Unknown providers default to the canonical `local-ollama` runtime so the
+/// local card always offers an install target.
+List<HubBotLocalDecisionModel> fallbackHubBotLocalDecisionModels(
+  String providerId,
+) {
+  final normalized = providerId.trim().toLowerCase();
+  if (normalized == 'local-ollaya' ||
+      normalized == 'ollaya' ||
+      normalized == 'laya') {
+    return kFallbackHubBotOllayaModels;
+  }
+  return kFallbackHubBotOllamaModels;
+}
+
+/// Local decision-runtime probe result
+/// (`GET /hubbot/decision/local-status?provider=...`).
 class HubBotLocalDecisionStatus {
   const HubBotLocalDecisionStatus({
     this.available = false,
-    this.ollamaInstalled = false,
-    this.ollamaRunning = false,
+    this.provider = 'local-ollama',
+    String runtime = '',
+    this.runtimeInstalled = false,
+    this.runtimeRunning = false,
     this.installedModels = const <String>[],
     this.recommendedModels = const <HubBotLocalDecisionModel>[],
     this.activeInstallStatus = '',
     this.activeInstallModel = '',
     this.activeInstallMessage = '',
-  });
+  }) : _runtime = runtime;
 
   /// `false` when the hub does not implement the route (older hubs) or the
   /// probe could not be performed.
-  const HubBotLocalDecisionStatus.unavailable() : this();
+  const HubBotLocalDecisionStatus.unavailable({
+    String provider = 'local-ollama',
+  }) : this(provider: provider);
 
   final bool available;
-  final bool ollamaInstalled;
-  final bool ollamaRunning;
+
+  /// Canonical provider id this probe describes
+  /// (`local-ollaya` | `local-ollama`).
+  final String provider;
+
+  final String _runtime;
+
+  /// Runtime name (`ollaya` | `ollama`), derived from [provider] when the hub
+  /// omits the `runtime` field.
+  String get runtime {
+    final explicit = _runtime.trim().toLowerCase();
+    if (explicit.isNotEmpty) return explicit;
+    return provider.trim().toLowerCase() == 'local-ollaya'
+        ? 'ollaya'
+        : 'ollama';
+  }
+
+  final bool runtimeInstalled;
+  final bool runtimeRunning;
+
+  /// Backward-compatible alias for hub envelopes that only sent
+  /// `ollama_installed`.
+  bool get ollamaInstalled => runtimeInstalled;
+
+  /// Backward-compatible alias for hub envelopes that only sent
+  /// `ollama_running`.
+  bool get ollamaRunning => runtimeRunning;
+
   final List<String> installedModels;
   final List<HubBotLocalDecisionModel> recommendedModels;
   final String activeInstallStatus;
@@ -3042,22 +3173,58 @@ class HubBotLocalDecisionStatus {
       activeInstallStatus.trim().toLowerCase() == 'running' ||
       activeInstallStatus.trim().toLowerCase() == 'pending';
 
-  /// Recommended models, falling back to the built-in allowlist so the local
-  /// card always offers an install target even on older hubs.
+  /// Recommended models, falling back to the provider-specific built-in
+  /// allowlist so the local card always offers an install target even on older
+  /// hubs. Installed tags (`largha:latest`) are folded into the model list.
   List<HubBotLocalDecisionModel> get models {
-    if (recommendedModels.isNotEmpty) return recommendedModels;
-    return kFallbackHubBotLocalDecisionModels;
+    final base = recommendedModels.isNotEmpty
+        ? recommendedModels
+        : fallbackHubBotLocalDecisionModels(provider);
+    if (installedModels.isEmpty) return base;
+    return <HubBotLocalDecisionModel>[
+      for (final model in base)
+        model.installed || _isInstalled(model.id)
+            ? HubBotLocalDecisionModel(
+                id: model.id,
+                label: model.label,
+                sizeHint: model.sizeHint,
+                installed: true,
+              )
+            : model,
+    ];
   }
+
+  /// Matches `id`, `id:latest` and tags whose `:latest` suffix is stripped.
+  bool _isInstalled(String id) {
+    final needle = _stripLatest(id.trim().toLowerCase());
+    if (needle.isEmpty) return false;
+    for (final raw in installedModels) {
+      final tag = raw.trim().toLowerCase();
+      if (tag.isEmpty) continue;
+      if (tag == id.trim().toLowerCase()) return true;
+      if (_stripLatest(tag) == needle) return true;
+    }
+    return false;
+  }
+
+  static String _stripLatest(String tag) => tag.endsWith(':latest')
+      ? tag.substring(0, tag.length - ':latest'.length)
+      : tag;
 
   factory HubBotLocalDecisionStatus.fromJson(Map<String, dynamic> json) {
     final rawActive = json['active_install'];
     final active = rawActive is Map
         ? Map<String, dynamic>.from(rawActive)
         : const <String, dynamic>{};
+    final provider = _stringOrNull(json['provider']) ?? '';
     return HubBotLocalDecisionStatus(
       available: json['ok'] != false,
-      ollamaInstalled: json['ollama_installed'] == true,
-      ollamaRunning: json['ollama_running'] == true,
+      provider: provider.trim().isEmpty ? 'local-ollama' : provider.trim(),
+      runtime: _stringOrNull(json['runtime']) ?? '',
+      runtimeInstalled:
+          json['runtime_installed'] == true || json['ollama_installed'] == true,
+      runtimeRunning:
+          json['runtime_running'] == true || json['ollama_running'] == true,
       installedModels: _stringList(json['installed_models']),
       recommendedModels: HubBotLocalDecisionModel.parseAll(
         json['recommended_models'],

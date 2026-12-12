@@ -2050,13 +2050,20 @@ class DemoHubApiClient extends HubApiClient {
   }
 
   @override
-  Future<HubBotLocalDecisionStatus> fetchHubBotLocalDecisionStatus() async {
-    return const HubBotLocalDecisionStatus(
+  Future<HubBotLocalDecisionStatus> fetchHubBotLocalDecisionStatus({
+    String provider = 'local-ollama',
+  }) async {
+    final target = provider.trim().isEmpty
+        ? 'local-ollama'
+        : provider.trim();
+    final models = fallbackHubBotLocalDecisionModels(target);
+    return HubBotLocalDecisionStatus(
       available: true,
-      ollamaInstalled: true,
-      ollamaRunning: true,
-      installedModels: <String>['qwen3:1.7b'],
-      recommendedModels: kFallbackHubBotLocalDecisionModels,
+      provider: target,
+      runtimeInstalled: true,
+      runtimeRunning: true,
+      installedModels: <String>[models.first.id],
+      recommendedModels: models,
     );
   }
 
@@ -2064,18 +2071,23 @@ class DemoHubApiClient extends HubApiClient {
   Future<HubBotLocalDecisionStatus> installHubBotLocalDecisionModel(
     String model, {
     required bool confirmed,
+    String provider = 'local-ollama',
   }) async {
+    final target = provider.trim().isEmpty
+        ? 'local-ollama'
+        : provider.trim();
     final clean = model.trim();
-    final allowed = kFallbackHubBotLocalDecisionModels.any(
-      (m) => m.id == clean,
-    );
+    final allowlist = fallbackHubBotLocalDecisionModels(target);
+    final allowed = allowlist.any((m) => m.id == clean);
+    final installed = <String>[allowlist.first.id];
     if (!confirmed || !allowed) {
       return HubBotLocalDecisionStatus(
         available: true,
-        ollamaInstalled: true,
-        ollamaRunning: true,
-        installedModels: const <String>['qwen3:1.7b'],
-        recommendedModels: kFallbackHubBotLocalDecisionModels,
+        provider: target,
+        runtimeInstalled: true,
+        runtimeRunning: true,
+        installedModels: installed,
+        recommendedModels: allowlist,
         activeInstallStatus: confirmed ? 'error' : 'cancelled',
         activeInstallModel: clean,
         activeInstallMessage: confirmed
@@ -2085,11 +2097,12 @@ class DemoHubApiClient extends HubApiClient {
     }
     return HubBotLocalDecisionStatus(
       available: true,
-      ollamaInstalled: true,
-      ollamaRunning: true,
-      installedModels: <String>['qwen3:1.7b', clean],
+      provider: target,
+      runtimeInstalled: true,
+      runtimeRunning: true,
+      installedModels: <String>[...installed, clean],
       recommendedModels: [
-        for (final m in kFallbackHubBotLocalDecisionModels)
+        for (final m in allowlist)
           HubBotLocalDecisionModel(
             id: m.id,
             label: m.label,

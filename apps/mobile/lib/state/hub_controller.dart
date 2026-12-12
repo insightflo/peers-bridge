@@ -2543,26 +2543,37 @@ class HubController extends ChangeNotifier {
     return c.testHubBotDecision(override: override);
   }
 
-  /// Loads the local Ollama decision-model status.
+  /// Loads the local System-1 decision-model status.
   ///
+  /// [provider] is `local-ollama` (Ollama `/v1/systemone`) or `local-ollaya`
+  /// (Ollaya `/v1/systemone`); the default keeps existing call sites working.
   /// Older hubs without `/hubbot/decision/local-status` return an unavailable
   /// status from the client, so the local model card simply hides.
-  Future<HubBotLocalDecisionStatus> fetchHubBotLocalDecisionStatus() async {
+  Future<HubBotLocalDecisionStatus> fetchHubBotLocalDecisionStatus({
+    String provider = 'local-ollama',
+  }) async {
     final c = _client;
-    if (c == null) return const HubBotLocalDecisionStatus.unavailable();
-    return c.fetchHubBotLocalDecisionStatus();
+    if (c == null) {
+      return HubBotLocalDecisionStatus.unavailable(provider: provider);
+    }
+    return c.fetchHubBotLocalDecisionStatus(provider: provider);
   }
 
   /// Pulls an allowlisted local decision model after explicit user approval.
   Future<HubBotLocalDecisionStatus> installHubBotLocalDecisionModel(
     String model, {
     required bool confirmed,
+    String provider = 'local-ollama',
   }) async {
     final c = _client;
     if (c == null) {
       throw HubApiException('연결된 허브가 없습니다.');
     }
-    return c.installHubBotLocalDecisionModel(model, confirmed: confirmed);
+    return c.installHubBotLocalDecisionModel(
+      model,
+      confirmed: confirmed,
+      provider: provider,
+    );
   }
 
   /// Fetches the proactive watchdog briefing.

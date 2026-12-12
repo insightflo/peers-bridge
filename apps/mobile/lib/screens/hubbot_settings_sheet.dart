@@ -216,6 +216,14 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
   HubBotLocalDecisionStatus _localStatus =
       const HubBotLocalDecisionStatus.unavailable();
 
+  /// Provider id the current [_localStatus] probe belongs to (`local-ollaya` or
+  /// `local-ollama`); guards against rendering a stale runtime card.
+  String _localStatusProvider = 'local-ollama';
+
+  /// Providers already probed in this sheet session; prevents a rebuild loop
+  /// when an older hub answers `unavailable`.
+  final Set<String> _localStatusTried = <String>{};
+
   bool _saving = false;
   bool _testing = false;
   bool _resetting = false;
@@ -264,7 +272,7 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
     _flow = _controller.hubBotAuthFlow;
     unawaited(_refreshConfig());
     unawaited(_loadSkills());
-    if (_decisionProvider == 'local-ollama') unawaited(_loadLocalStatus());
+    _scheduleLocalStatusLoad(_decisionProvider);
   }
 
   @override
@@ -414,22 +422,58 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
       _decisionModelCtrl.text = spec.defaultModel;
       _decisionBaseUrlCtrl.text = spec.defaultBaseUrl;
     });
-    if (value == 'local-ollama') unawaited(_loadLocalStatus());
+    // Both local System-1 runtimes (`local-ollaya`, `local-ollama`) expose the
+    // approval-gated install card, so refresh the probe for whichever was picked.
+    if (_isLocalDecisionProvider(value)) {
+      _scheduleLocalStatusLoad(value, force: true);
+    }
   }
 
-  /// Probes local Ollama availability; older hubs fail closed to `unavailable`.
-  Future<void> _loadLocalStatus() async {
+  /// `local-ollaya` and `local-ollama` are the approval-gated System-1 runtimes.
+  bool _isLocalDecisionProvider(String id) =>
+      id == 'local-ollaya' || id == 'local-ollama';
+
+  String _resolveLocalProvider(String provider) {
+    final explicit = provider.trim();
+    if (explicit.isNotEmpty) return explicit;
+    final selected = _decisionProvider.trim();
+    return _isLocalDecisionProvider(selected) ? selected : 'local-ollama';
+  }
+
+  /// Defers a provider-scoped local status probe to the next frame so it can be
+  /// requested straight from `build` without a `setState()`-during-build.
+  void _scheduleLocalStatusLoad(String providerId, {bool force = false}) {
+    if (!_isLocalDecisionProvider(providerId)) return;
+    if (force) _localStatusTried.remove(providerId);
+    if (_localStatusTried.contains(providerId)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_localStatusTried.contains(providerId)) return;
+      unawaited(_loadLocalStatus(provider: providerId));
+    });
+  }
+
+  /// Probes the local System-1 runtime; older hubs fail closed to `unavailable`.
+  Future<void> _loadLocalStatus({String provider = ''}) async {
+    final target = _resolveLocalProvider(provider);
     if (_loadingLocal) return;
+    _localStatusTried.add(target);
     setState(() => _loadingLocal = true);
     try {
-      final status = await _controller.fetchHubBotLocalDecisionStatus();
+      final status = await _controller.fetchHubBotLocalDecisionStatus(
+        provider: target,
+      );
       if (!mounted) return;
-      setState(() => _localStatus = status);
+      setState(() {
+        _localStatus = status;
+        _localStatusProvider = target;
+      });
     } catch (_) {
       if (!mounted) return;
-      setState(
-        () => _localStatus = const HubBotLocalDecisionStatus.unavailable(),
-      );
+      setState(() {
+        _localStatus = HubBotLocalDecisionStatus.unavailable(provider: target);
+        _localStatusProvider = target;
+      });
     } finally {
       if (mounted) setState(() => _loadingLocal = false);
     }
@@ -483,10 +527,17 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
     }
   }
 
-  /// Mandatory explicit approval gate before any local Ollama model install.
-  Future<void> _confirmInstallLocalModel(HubBotLocalDecisionModel model) async {
+  /// Mandatory explicit approval gate before any local System-1 model install.
+  ///
+  /// Applies to BOTH `local-ollaya` and `local-ollama`; cancelling sends zero
+  /// install requests, confirming sends exactly one with `confirmed: true`.
+  Future<void> _confirmInstallLocalModel(
+    HubBotLocalDecisionModel model,
+    String providerId,
+  ) async {
     if (!mounted) return;
     final s = AppStrings.of(context, _controller);
+    final runtimeName = providerId == 'local-ollaya' ? 'Ollaya' : 'Ollama';
     final size = model.sizeHint.trim().isEmpty
         ? s.t('약 1.4GB', 'about 1.4GB')
         : model.sizeHint.trim();
@@ -514,8 +565,8 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
             const SizedBox(height: 8),
             Text(
               s.t(
-                '허브 서버에 이 모델을 내려받아 설치합니다. 계속할까요?',
-                'This model will be downloaded and installed on the hub server. Continue?',
+                '허브 서버($runtimeName)에 이 모델을 내려받아 설치합니다. 계속할까요?',
+                'This model will be downloaded and installed on the hub server ($runtimeName). Continue?',
               ),
               style: const TextStyle(fontSize: 12, height: 1.35),
             ),
@@ -536,10 +587,13 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
       ),
     );
     if (approved != true) return;
-    await _installLocalModel(model);
+    await _installLocalModel(model, providerId);
   }
 
-  Future<void> _installLocalModel(HubBotLocalDecisionModel model) async {
+  Future<void> _installLocalModel(
+    HubBotLocalDecisionModel model,
+    String providerId,
+  ) async {
     final s = AppStrings.of(context, _controller);
     setState(() {
       _installingLocal = true;
@@ -549,9 +603,14 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
       final status = await _controller.installHubBotLocalDecisionModel(
         model.id,
         confirmed: true,
+        provider: providerId,
       );
       if (!mounted) return;
-      setState(() => _localStatus = status);
+      setState(() {
+        _localStatus = status;
+        _localStatusProvider = providerId;
+        _localStatusTried.add(providerId);
+      });
       final message = status.activeInstallMessage.trim();
       _setFeedback(
         message.isNotEmpty
@@ -2242,9 +2301,9 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
                 ),
               ],
             ),
-            if (providerId == 'local-ollama') ...[
+            if (_isLocalDecisionProvider(providerId)) ...[
               const SizedBox(height: 10),
-              _buildLocalDecisionCard(s, cs),
+              _buildLocalDecisionCard(s, cs, providerId),
             ],
           ],
         ],
@@ -2301,16 +2360,34 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
     );
   }
 
-  /// Local Ollama model card with the mandatory approval-gated install flow.
-  Widget _buildLocalDecisionCard(AppStrings s, ColorScheme cs) {
+  /// Local System-1 model card (`local-ollaya` / `local-ollama`) with the
+  /// mandatory approval-gated install flow.
+  Widget _buildLocalDecisionCard(
+    AppStrings s,
+    ColorScheme cs,
+    String providerId,
+  ) {
+    _scheduleLocalStatusLoad(providerId);
+    final runtimeName = providerId == 'local-ollaya' ? 'Ollaya' : 'Ollama';
     final status = _localStatus;
-    final models = status.models;
-    final installed = status.installedModels;
-    final statusLabel = status.ollamaRunning
-        ? s.t('Ollama 실행 중', 'Ollama running')
-        : status.ollamaInstalled
-        ? s.t('Ollama 설치됨 · 실행 안 됨', 'Ollama installed · not running')
-        : s.t('Ollama 미설치 · 확인 필요', 'Ollama not detected');
+    // A probe result only applies to the provider it was requested for.
+    final matches = status.available && _localStatusProvider == providerId;
+    final models = matches
+        ? status.models
+        : fallbackHubBotLocalDecisionModels(providerId);
+    final installed = matches ? status.installedModels : const <String>[];
+    final statusLabel = !matches
+        ? (_loadingLocal
+              ? s.t('$runtimeName 확인 중…', 'Checking $runtimeName…')
+              : s.t('$runtimeName 확인 필요', '$runtimeName not checked'))
+        : status.runtimeRunning
+        ? s.t('$runtimeName 실행 중', '$runtimeName running')
+        : status.runtimeInstalled
+        ? s.t(
+            '$runtimeName 설치됨 · 실행 안 됨',
+            '$runtimeName installed · not running',
+          )
+        : s.t('$runtimeName 미설치 · 확인 필요', '$runtimeName not detected');
     return Container(
       key: const ValueKey('hubbot-decision-local-card'),
       width: double.infinity,
@@ -2327,7 +2404,7 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            s.t('로컬 Ollama 모델', 'Local Ollama models'),
+            s.t('로컬 $runtimeName 모델', 'Local $runtimeName models'),
             style: const TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w700,
@@ -2395,7 +2472,7 @@ class _HubBotSettingsSheetState extends State<HubBotSettingsSheet> {
                       ),
                       onPressed: _busy || _installingLocal
                           ? null
-                          : () => _confirmInstallLocalModel(model),
+                          : () => _confirmInstallLocalModel(model, providerId),
                       child: _installingLocal && _installingModelId == model.id
                           ? const SizedBox(
                               width: 14,
