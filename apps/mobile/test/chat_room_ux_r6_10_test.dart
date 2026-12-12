@@ -870,7 +870,13 @@ Middle text
 
         // 1) Copy CSV button >= 48dp copies exact RFC 4180 CSV.
         final csvBtn = find.byKey(const ValueKey('md-table-copy-csv-btn-0'));
+        // Full-width document replies make the timeline taller than the old
+        // narrow bubbles, so park the list at the top before hit-testing the
+        // table toolbar (it must not sit under the app bar band).
+        await tester.drag(find.byType(ListView).first, const Offset(0, 2000));
+        await tester.pumpAndSettle();
         await tester.ensureVisible(csvBtn);
+        await tester.pumpAndSettle();
         expect(csvBtn, findsOneWidget);
         expect(tester.getSize(csvBtn).width, greaterThanOrEqualTo(48.0));
         expect(tester.getSize(csvBtn).height, greaterThanOrEqualTo(48.0));
@@ -1236,7 +1242,18 @@ Middle text
               );
 
               // 2) Start TTS -> verify mini-player controls >= 48dp & WCAG AA.
-              await tester.tap(find.byKey(const ValueKey('msg-speak-2')));
+              // Full-width document replies make the timeline taller, so make
+              // sure the listen affordance for msg #2 is actually built first.
+              final speakFinder = find.byKey(const ValueKey('msg-speak-2'));
+              if (speakFinder.evaluate().isEmpty) {
+                await tester.scrollUntilVisible(
+                  speakFinder,
+                  200,
+                  scrollable: find.byType(Scrollable).first,
+                );
+                await tester.pumpAndSettle();
+              }
+              await tester.tap(speakFinder);
               await tester.pumpAndSettle();
               final speedBtn = find.byKey(const ValueKey('chat-tts-speed-btn'));
               final stopBtn = find.byKey(const ValueKey('chat-tts-stop-btn'));

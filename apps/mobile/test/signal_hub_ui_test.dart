@@ -485,8 +485,9 @@ void main() {
     );
     // Live work status bar renders host-resolved live activity detail once (no duplicate typing bubble).
     expect(find.textContaining('APK 빌드 로그 분석 중…'), findsOneWidget);
-    // Server-supplied quoted reply fallback renders even without msg #12 loaded.
-    expect(find.text('나에게 답장'), findsOneWidget);
+    // Server-supplied quoted reply fallback renders (2.5px blue accent bar +
+    // author + single-line quote body) even without msg #12 loaded.
+    expect(find.byKey(const ValueKey('msg-quote-jump-50')), findsOneWidget);
     expect(find.text('이전 지시 내용'), findsOneWidget);
     // Quick choice button renders and sends immediately as a reply when tapped.
     expect(find.text('예, 진행'), findsOneWidget);
@@ -791,8 +792,9 @@ void main() {
 
       final barFinder = find.byKey(const ValueKey('chat-work-status-bar'));
       expect(barFinder, findsOneWidget);
-      // Must stay a compact single-line strip so it doesn't crowd the chat viewport.
-      expect(tester.getSize(barFinder).height, lessThanOrEqualTo(34));
+      // Must stay a compact strip so it doesn't crowd the chat viewport
+      // (redesign: elevated 2-line status + timer + stop pill).
+      expect(tester.getSize(barFinder).height, lessThanOrEqualTo(56));
       expect(
         find.descendant(
           of: barFinder,

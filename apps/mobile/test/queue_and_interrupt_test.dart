@@ -374,7 +374,8 @@ void main() {
       expect(barBox.top, greaterThan(300));
       final stopBtn = find.byKey(const ValueKey('chat-interrupt-bot-btn'));
       expect(stopBtn, findsOneWidget);
-      expect(find.text('⏹ 중단'), findsOneWidget);
+      // Redesign: soft coral-bordered pill reads '■ 중지'.
+      expect(find.text('■ 중지'), findsOneWidget);
 
       await tester.tap(stopBtn);
       await tester.pump();
@@ -463,7 +464,7 @@ void main() {
             findsOneWidget,
           );
           expect(
-            find.text(lang == AppLanguage.ko ? '⏹ 중단' : '⏹ Stop'),
+            find.text(lang == AppLanguage.ko ? '■ 중지' : '■ Stop'),
             findsOneWidget,
           );
 

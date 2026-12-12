@@ -23,6 +23,7 @@ import '../widgets/app_sheet.dart';
 import '../widgets/bot_avatar.dart';
 import '../widgets/bot_voice_picker_sheet.dart';
 import '../widgets/hub_auth_sheet.dart';
+import '../widgets/hubbot_report_card.dart';
 import '../widgets/kubai_icon.dart';
 import '../widgets/kubai_menu.dart';
 import '../widgets/link_safety_sheet.dart';
@@ -532,6 +533,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   int? _firstUnreadMsgId;
   bool _pendingInitialUnreadCapture = false;
   bool _searchOpen = false;
+
+  // Header-diet bell popover (`🔔 알림 및 빠른 도구`).
+  bool _quickToolsOpen = false;
+  final GlobalKey<PopupMenuButtonState<String>> _roomMenuKey =
+      GlobalKey<PopupMenuButtonState<String>>();
   String _searchQuery = '';
   int _searchMatchIndex = 0;
   final Map<int, GlobalKey> _messageItemKeys = {};
@@ -5507,7 +5513,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   ),
                 ),
                 child: Text(
-                  s.t('⏹ 중단', '⏹ Stop'),
+                  s.t('■ 중지', '■ Stop'),
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,
@@ -6023,102 +6029,629 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
   }
 
+  Widget _buildHubVoiceCallLink(
+    BuildContext context, {
+    required AppStrings s,
+    required Color color,
+    required HubBotInfo hubbot,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 6),
+      child: Semantics(
+        button: true,
+        label: s.t('허브봇 음성 통화', 'HubBot voice call'),
+        child: Tooltip(
+          message: s.t(
+            '허브봇 음성 통화 (AI 자율)',
+            'HubBot voice call (AI autonomous)',
+          ),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              key: const ValueKey('hubbot-voice-call-btn'),
+              borderRadius: BorderRadius.circular(999),
+              onTap: () {
+                final peer = hubbot.toVirtualPeerInfo();
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => VoiceCallScreen(
+                      controller: widget.controller,
+                      peer: peer,
+                      roomId: widget.roomId,
+                      voiceService: widget.voiceService,
+                    ),
+                  ),
+                );
+              },
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 22),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 7,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: color.withValues(alpha: 0.45),
+                    width: 0.9,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.call_rounded, size: 11, color: color),
+                    const SizedBox(width: 3),
+                    Text(
+                      s.t('통화', 'Call'),
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        height: 1.1,
+                        color: color,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildHubBotNeedsYouBanner(
     BuildContext context, {
     required AppStrings s,
     required bool isDark,
     required int count,
   }) {
-    final bgColor = isDark ? const Color(0xFF2B2111) : const Color(0xFFFFFBEB);
-    final accentFg = isDark ? AppColors.amber : const Color(0xFF92400E);
-    final detailFg = isDark ? AppColors.darkText : const Color(0xFF78350F);
+    final bgColor = isDark
+        ? AppColors.alertStripDark
+        : AppColors.alertStripLight;
+    final accentFg = isDark ? AppColors.docAmber : const Color(0xFF92400E);
+    final detailFg = isDark ? const Color(0xFFFDE68A) : const Color(0xFF7C2D12);
     return Semantics(
       liveRegion: true,
       container: true,
       child: Container(
         key: const ValueKey('chat-hubbot-needs-you-banner'),
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: const EdgeInsets.fromLTRB(12, 4, 6, 4),
         decoration: BoxDecoration(
           color: bgColor,
           border: Border(
             bottom: BorderSide(
-              color: accentFg.withValues(alpha: 0.36),
+              color: AppColors.docAmber.withValues(alpha: isDark ? 0.30 : 0.22),
               width: 0.9,
             ),
           ),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Row(
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 1),
-                  child: Icon(
-                    Icons.notifications_active_rounded,
-                    size: 16,
-                    color: accentFg,
+            Container(
+              width: 22,
+              height: 22,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppColors.docAmber.withValues(alpha: 0.16),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.notifications_active_rounded,
+                size: 13,
+                color: accentFg,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                s.t(
+                  '확인 필요 $count건',
+                  '$count need you',
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.25,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  color: detailFg,
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Semantics(
+              button: true,
+              label: s.t('확인 필요 항목 열기', 'Open items that need you'),
+              child: TextButton(
+                key: const ValueKey('chat-hubbot-scan-btn'),
+                style: TextButton.styleFrom(
+                  foregroundColor: accentFg,
+                  minimumSize: const Size(48, 36),
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  visualDensity: VisualDensity.compact,
+                  textStyle: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
+                onPressed: () => showHubBotOpsSheet(
+                  context,
+                  widget.controller,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(s.t('확인하기', 'Review')),
+                    const SizedBox(width: 1),
+                    const Icon(Icons.chevron_right_rounded, size: 16),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Header-diet bell popover: `🔔 알림 및 빠른 도구`
+  // ---------------------------------------------------------------------------
+
+  void _closeQuickTools() {
+    if (!_quickToolsOpen) return;
+    setState(() => _quickToolsOpen = false);
+  }
+
+  void _toggleQuickTools() {
+    setState(() => _quickToolsOpen = !_quickToolsOpen);
+  }
+
+  Widget _quickToolsSmallButton({
+    required Key buttonKey,
+    required String label,
+    required bool isDark,
+    required Color fg,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: isDark ? const Color(0x1FFFFFFF) : Colors.white,
+      borderRadius: BorderRadius.circular(AppRadius.sm),
+      child: InkWell(
+        key: buttonKey,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 34),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+            border: Border.all(
+              color: AppColors.docAmber.withValues(alpha: isDark ? 0.38 : 0.3),
+              width: 1,
+            ),
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.15,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.1,
+              color: fg,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _quickToolTile(
+    ({IconData icon, String label, VoidCallback onTap}) tool, {
+    required bool isDark,
+    required Color ink,
+    required Color accent,
+  }) {
+    return Semantics(
+      button: true,
+      label: tool.label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          onTap: tool.onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 1),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFF1E2836)
+                        : const Color(0xFFF1F5FA),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(tool.icon, size: 16, color: accent),
+                ),
+                const SizedBox(height: 4),
+                // `FittedBox(scaleDown)` keeps every label on one unclipped
+                // line inside the 75dp tile at textScale 1.3 — the ellipsis
+                // stays as a last-resort guard for longer locales.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
                   child: Text(
-                    s.t(
-                      '확인 필요 $count건 — 승인·멈춤 작업이 기다리고 있습니다.',
-                      '$count need you — approvals or stalled tasks are waiting.',
-                    ),
-                    maxLines: 2,
+                    tool.label,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 12,
-                      height: 1.3,
+                      fontSize: 10.5,
+                      height: 1.15,
                       fontWeight: FontWeight.w600,
-                      color: detailFg,
+                      color: ink,
                     ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 2),
-            Wrap(
-              spacing: 4,
-              runSpacing: 2,
-              children: [
-                TextButton.icon(
-                  key: const ValueKey('chat-hubbot-scan-btn'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: accentFg,
-                    minimumSize: const Size(48, 48),
-                    tapTargetSize: MaterialTapTargetSize.padded,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  onPressed: () => showHubBotOpsSheet(
-                    context,
-                    widget.controller,
-                  ),
-                  icon: const Icon(Icons.radar_rounded, size: 16),
-                  label: Text(s.t('지금 점검', 'Scan now')),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQuickToolsPopover(
+    BuildContext context, {
+    required AppStrings s,
+    required bool isDark,
+    required int needsYou,
+    required PeerInfo? voicePeer,
+  }) {
+    final surface = isDark
+        ? AppColors.docSurfaceDark
+        : AppColors.docSurfaceLight;
+    final hairline = isDark
+        ? AppColors.docHairlineDark
+        : AppColors.docHairlineLight;
+    final ink = isDark ? const Color(0xFFEBF1FA) : const Color(0xFF111827);
+    final muted = isDark ? const Color(0xFF9FB0C7) : const Color(0xFF64748B);
+    final accent = isDark ? AppColors.teal : AppColors.docBlue;
+    final needsBg = isDark ? const Color(0x29F59E0B) : const Color(0xFFFFF7E8);
+    final amberFg = isDark ? const Color(0xFFFBD28A) : const Color(0xFF8A5A00);
+    final amberBody = isDark ? const Color(0xFFD9C7A6) : const Color(0xFF7A5210);
+
+    void run(VoidCallback action) {
+      _closeQuickTools();
+      action();
+    }
+
+    final tools = <({IconData icon, String label, VoidCallback onTap})>[
+      (
+        icon: Icons.dashboard_customize_outlined,
+        label: s.t('앱·모듈', 'Apps'),
+        onTap: () => run(
+          () => unawaited(showHubBotOpsSheet(context, widget.controller)),
+        ),
+      ),
+      (
+        icon: Icons.tune_rounded,
+        label: s.t('설정·제어', 'Settings'),
+        onTap: () => run(
+          () => unawaited(showHubBotSettingsSheet(context, widget.controller)),
+        ),
+      ),
+      (
+        icon: Icons.search_rounded,
+        label: s.t('검색', 'Search'),
+        onTap: () => run(() {
+          if (_zenMode) unawaited(_setZenMode(false));
+          _toggleSearch();
+        }),
+      ),
+      (
+        icon: Icons.groups_2_outlined,
+        label: s.t('담당자', 'Assignees'),
+        onTap: () => run(() => unawaited(_showEditMembersSheet(s))),
+      ),
+      (
+        icon: Icons.call_rounded,
+        label: s.t('음성 통화', 'Voice call'),
+        onTap: () => run(() {
+          if (voicePeer == null) return;
+          unawaited(
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => VoiceCallScreen(
+                  controller: widget.controller,
+                  peer: voicePeer,
+                  roomId: widget.roomId,
+                  voiceService: widget.voiceService,
                 ),
-                TextButton.icon(
-                  key: const ValueKey('chat-hubbot-ops-shortcut-btn'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: accentFg,
-                    minimumSize: const Size(48, 48),
-                    tapTargetSize: MaterialTapTargetSize.padded,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+            ),
+          );
+        }),
+      ),
+      (
+        icon: widget.controller.autoReadTts
+            ? Icons.volume_up_rounded
+            : Icons.volume_up_outlined,
+        label: s.t('소리·스피커', 'Speaker'),
+        onTap: () => run(() => _toggleAutoReadTts(s)),
+      ),
+      (
+        icon: Icons.refresh_rounded,
+        label: s.t('새로고침', 'Refresh'),
+        onTap: () => run(
+          () => unawaited(widget.controller.loadRoomInitial(widget.roomId)),
+        ),
+      ),
+      (
+        icon: Icons.more_horiz_rounded,
+        label: s.t('더보기', 'More'),
+        onTap: () => run(() => _roomMenuKey.currentState?.showButtonMenu()),
+      ),
+    ];
+
+    Widget row(int start) => Row(
+      children: [
+        for (var i = start; i < start + 4; i++) ...[
+          if (i > start) const SizedBox(width: 4),
+          Expanded(
+            child: _quickToolTile(
+              tools[i],
+              isDark: isDark,
+              ink: ink,
+              accent: accent,
+            ),
+          ),
+        ],
+      ],
+    );
+
+    return Material(
+      key: const ValueKey('chat-quick-tools-popover'),
+      color: surface,
+      elevation: 10,
+      shadowColor: Colors.black.withValues(alpha: 0.18),
+      borderRadius: BorderRadius.circular(AppRadius.card),
+      clipBehavior: Clip.antiAlias,
+      child: Container(
+        width: double.infinity,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppRadius.card),
+          border: Border.all(color: hairline, width: 1),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 4, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      s.t('알림 및 빠른 도구', 'Alerts & quick tools'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 1.2,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                        color: ink,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('chat-quick-tools-close-btn'),
                     visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 40,
+                      minHeight: 40,
+                    ),
+                    tooltip: s.t('닫기', 'Close'),
+                    icon: Icon(Icons.close_rounded, size: 17, color: muted),
+                    onPressed: _closeQuickTools,
                   ),
-                  onPressed: () => showHubBotOpsSheet(
-                    context,
-                    widget.controller,
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+              child: Container(
+                key: const ValueKey('chat-quick-tools-needs-you'),
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(10, 9, 10, 10),
+                decoration: BoxDecoration(
+                  color: needsBg,
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  border: Border.all(
+                    color: AppColors.docAmber.withValues(
+                      alpha: isDark ? 0.3 : 0.22,
+                    ),
+                    width: 1,
                   ),
-                  icon: const Icon(Icons.rule_folder_outlined, size: 16),
-                  label: Text(s.t('규칙·미션', 'Rules & missions')),
                 ),
-              ],
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          needsYou > 0
+                              ? Icons.notifications_active_rounded
+                              : Icons.check_circle_outline_rounded,
+                          size: 14,
+                          color: amberFg,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            needsYou > 0
+                                ? s.t(
+                                    '확인 필요 $needsYou건',
+                                    '$needsYou need you',
+                                  )
+                                : s.t('확인 필요 없음', 'Nothing needs you'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              height: 1.2,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                              color: amberFg,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      s.t(
+                        '승인·멈춤 작업이 기다리고 있습니다.',
+                        'Approvals and blocked tasks are waiting.',
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.35,
+                        fontWeight: FontWeight.w500,
+                        color: amberBody,
+                      ),
+                    ),
+                    const SizedBox(height: 9),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _quickToolsSmallButton(
+                            buttonKey: const ValueKey(
+                              'chat-quick-tools-scan-btn',
+                            ),
+                            label: s.t('지금 점검', 'Scan now'),
+                            isDark: isDark,
+                            fg: amberFg,
+                            onTap: () => run(
+                              () => unawaited(
+                                showHubBotOpsSheet(context, widget.controller),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: _quickToolsSmallButton(
+                            buttonKey: const ValueKey(
+                              'chat-quick-tools-ops-btn',
+                            ),
+                            label: s.t('규칙·미션', 'Rules'),
+                            isDark: isDark,
+                            fg: amberFg,
+                            onTap: () => run(
+                              () => unawaited(
+                                showHubBotOpsSheet(context, widget.controller),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    s.t('빠른 도구', 'Quick tools'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1.2,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.1,
+                      color: muted,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  row(0),
+                  const SizedBox(height: 4),
+                  row(4),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: const ValueKey('chat-quick-tools-settings-btn'),
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                  onTap: () => run(
+                    () => unawaited(
+                      showHubBotSettingsSheet(context, widget.controller),
+                    ),
+                  ),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 36),
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            s.t(
+                              '알림 및 도구 설정',
+                              'Alerts & tools settings',
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.2,
+                              fontWeight: FontWeight.w700,
+                              color: accent,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 1),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 16,
+                          color: accent,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
           ],
         ),
@@ -7339,6 +7872,24 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                 : const [],
                           ),
                         ),
+                      ] else if (isHubBot && hubbot?.online != false) ...[
+                        // Subtle green `● Online` status dot for HubBot.
+                        Container(
+                          key: const ValueKey('chat-hubbot-online-dot'),
+                          width: 8,
+                          height: 8,
+                          margin: const EdgeInsets.only(right: 6),
+                          decoration: BoxDecoration(
+                            color: AppColors.emerald,
+                            shape: BoxShape.circle,
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppColors.emerald.withValues(alpha: 0.5),
+                                blurRadius: 5,
+                              ),
+                            ],
+                          ),
+                        ),
                       ],
                       if (isTaskTopic) ...[
                         Icon(
@@ -7352,7 +7903,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       ],
                       Flexible(
                         child: Text(
-                          appBarTitle,
+                          isHubBot ? s.t('허브봇', 'HubBot') : appBarTitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -7405,16 +7956,47 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                             ),
                           ),
                         ),
+                        if (isHubBot && hubbot?.isAutonomous == true)
+                          _buildHubVoiceCallLink(
+                            context,
+                            s: s,
+                            color: subtitleColor,
+                            hubbot: hubbot!,
+                          ),
+                      ],
+                    )
+                  else if (isHubBot)
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            hubbot?.isWorking == true
+                                ? subtitleText
+                                : s.t('업무 대화', 'Work chat'),
+                            key: hubbot?.isWorking == true
+                                ? const ValueKey('chat-hubbot-working-pill')
+                                : null,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: subtitleColor,
+                            ),
+                          ),
+                        ),
+                        if (hubbot?.isAutonomous == true)
+                          _buildHubVoiceCallLink(
+                            context,
+                            s: s,
+                            color: subtitleColor,
+                            hubbot: hubbot!,
+                          ),
                       ],
                     )
                   else
                     Text(
-                      isHubBot && hubbot?.isWorking == true
-                          ? '${s.t('작업 중', 'Working')} · $subtitleText'
-                          : subtitleText,
-                      key: isHubBot && hubbot?.isWorking == true
-                          ? const ValueKey('chat-hubbot-working-pill')
-                          : null,
+                      subtitleText,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -7483,60 +8065,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 ),
               ),
             ),
-          if (isHubBot)
-            IconButton(
-              key: const ValueKey('chat-hubbot-ops-btn'),
-              visualDensity: isNarrow
-                  ? VisualDensity.compact
-                  : VisualDensity.standard,
-              constraints: isNarrow
-                  ? const BoxConstraints(minWidth: 28, minHeight: 36)
-                  : const BoxConstraints(minWidth: 48, minHeight: 48),
-              style: isNarrow
-                  ? IconButton.styleFrom(
-                      minimumSize: const Size(28, 36),
-                      padding: const EdgeInsets.all(2),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    )
-                  : null,
-              padding: isNarrow ? const EdgeInsets.all(2) : null,
-              tooltip: s.t(
-                '운영 허브 (브리핑·규칙·미션)',
-                'Ops hub (briefing, rules, missions)',
-              ),
-              icon: Icon(
-                Icons.dashboard_customize_rounded,
-                size: isNarrow ? 18 : 20,
-              ),
-              onPressed: () => showHubBotOpsSheet(
-                context,
-                widget.controller,
-              ),
-            ),
-          if (isHubBot)
-            IconButton(
-              key: const ValueKey('chat-hubbot-settings-btn'),
-              visualDensity: isNarrow
-                  ? VisualDensity.compact
-                  : VisualDensity.standard,
-              constraints: isNarrow
-                  ? const BoxConstraints(minWidth: 28, minHeight: 36)
-                  : const BoxConstraints(minWidth: 48, minHeight: 48),
-              style: isNarrow
-                  ? IconButton.styleFrom(
-                      minimumSize: const Size(28, 36),
-                      padding: const EdgeInsets.all(2),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    )
-                  : null,
-              padding: isNarrow ? const EdgeInsets.all(2) : null,
-              tooltip: s.t('허브봇 AI 두뇌 설정', 'HubBot AI brain settings'),
-              icon: Icon(Icons.tune_rounded, size: isNarrow ? 18 : 20),
-              onPressed: () => showHubBotSettingsSheet(
-                context,
-                widget.controller,
-              ),
-            ),
+          // Header diet: HubBot keeps ONLY 🔍 + ⋮ in the tray. Ops, settings,
+          // voice call, TTS, refresh and Zen live in the single overflow menu.
           Semantics(
             button: true,
             label: _searchOpen
@@ -7565,15 +8095,55 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               },
             ),
           ),
-          Semantics(
-            button: true,
-            toggled: _zenMode,
-            label: _zenMode
-                ? s.t('집중 모드 해제', 'Exit Zen focus mode')
-                : s.t('집중 모드', 'Zen focus mode'),
-            child: IconButton(
-              key: const ValueKey('chat-zen-mode-btn'),
-              visualDensity: VisualDensity.standard,
+          // Header diet: the `🔔` bell opens the floating `알림 및 빠른 도구`
+          // popover (needs-you alerts + 8 quick tools).
+          if (isHubBot)
+            Semantics(
+              button: true,
+              toggled: _quickToolsOpen,
+              label: s.t('알림 및 빠른 도구', 'Alerts & quick tools'),
+              child: IconButton(
+                key: const ValueKey('chat-quick-tools-bell-btn'),
+                visualDensity: VisualDensity.compact,
+                constraints: compactActionConstraints,
+                padding: isNarrow ? const EdgeInsets.all(6) : null,
+                tooltip: s.t('알림 및 빠른 도구', 'Alerts & quick tools'),
+                icon: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    const KubaiDuoIcon(
+                      KubaiIconName.bell,
+                      size: 20,
+                      compatIcon: Icons.notifications_none_rounded,
+                    ),
+                    if ((hubbot?.needsYouCount ?? 0) > 0)
+                      Positioned(
+                        right: 0,
+                        top: 0,
+                        child: Container(
+                          key: const ValueKey('chat-quick-tools-bell-badge'),
+                          width: 7,
+                          height: 7,
+                          decoration: const BoxDecoration(
+                            color: AppColors.docBlue,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                onPressed: _toggleQuickTools,
+              ),
+            ),
+          if (!isHubBot)
+            Semantics(
+              button: true,
+              toggled: _zenMode,
+              label: _zenMode
+                  ? s.t('집중 모드 해제', 'Exit Zen focus mode')
+                  : s.t('집중 모드', 'Zen focus mode'),
+              child: IconButton(
+                key: const ValueKey('chat-zen-mode-btn'),
               constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               style: IconButton.styleFrom(
                 minimumSize: const Size(48, 48),
@@ -7594,7 +8164,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               onPressed: () => unawaited(_toggleZenMode()),
             ),
           ),
-          if (!isNarrow && directPeer != null && !directPeer.isHuman)
+          if (!isHubBot && !isNarrow && directPeer != null && !directPeer.isHuman)
             IconButton(
               key: const ValueKey('chat-notify-mute-btn'),
               visualDensity: VisualDensity.compact,
@@ -7616,44 +8186,20 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
               onPressed: () => _toggleNotifyMute(s, directPeer),
             ),
-          if (directPeer != null ||
-              (isHubBot && hubbot != null && hubbot.isAutonomous))
+          if (!isHubBot && directPeer != null)
             IconButton(
-              key: ValueKey(
-                isHubBot ? 'hubbot-voice-call-btn' : 'chat-voice-call-btn',
-              ),
+              key: const ValueKey('chat-voice-call-btn'),
               visualDensity: isNarrow ? VisualDensity.compact : null,
-              constraints: isHubBot && isNarrow
-                  ? const BoxConstraints(minWidth: 28, minHeight: 36)
-                  : compactActionConstraints,
-              style: isHubBot && isNarrow
-                  ? IconButton.styleFrom(
-                      minimumSize: const Size(28, 36),
-                      padding: const EdgeInsets.all(2),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    )
-                  : null,
-              padding: isNarrow
-                  ? EdgeInsets.all(isHubBot ? 2 : 6)
-                  : null,
-              tooltip: isHubBot
-                  ? s.t(
-                      '허브봇 음성 통화 (AI 자율)',
-                      'HubBot voice call (AI autonomous)',
-                    )
-                  : s.t('음성 통화', 'Voice Call'),
-              icon: KubaiDuoIcon(
-                KubaiIconName.phone,
-                size: isHubBot && isNarrow ? 18 : 20,
-              ),
+              constraints: compactActionConstraints,
+              padding: isNarrow ? const EdgeInsets.all(6) : null,
+              tooltip: s.t('음성 통화', 'Voice Call'),
+              icon: const KubaiDuoIcon(KubaiIconName.phone, size: 20),
               onPressed: () {
-                final peer = directPeer ?? hubbot?.toVirtualPeerInfo();
-                if (peer == null) return;
                 Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => VoiceCallScreen(
                       controller: widget.controller,
-                      peer: peer,
+                      peer: directPeer,
                       roomId: widget.roomId,
                       voiceService: widget.voiceService,
                     ),
@@ -7661,7 +8207,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 );
               },
             ),
-          if (!isNarrow && !isHistory)
+          if (!isHubBot && !isNarrow && !isHistory)
             IconButton(
               key: const ValueKey('chat-auto-read-tts-btn'),
               tooltip: widget.controller.autoReadTts
@@ -7677,14 +8223,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
               onPressed: () => _toggleAutoReadTts(s),
             ),
-          if (!isNarrow && isMulti)
+          if (!isHubBot && !isNarrow && isMulti)
             IconButton(
               key: const ValueKey('chat-summarize-btn'),
               tooltip: s.t('의견 정리', 'Summarize'),
               icon: const KubaiDuoIcon(KubaiIconName.list, size: 20),
               onPressed: () => _showSummarizeSheet(s, members, fullTimeline),
             ),
-          if (!isNarrow)
+          if (!isHubBot && !isNarrow)
             IconButton(
               tooltip: s.t('새로고침', 'Refresh'),
               icon: const KubaiDuoIcon(KubaiIconName.refresh, size: 20),
@@ -7692,8 +8238,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             ),
           if (showOverflowMenu)
             PopupMenuButton<String>(
-              key: const ValueKey('chat-room-menu-btn'),
-              icon: const KubaiDuoIcon(KubaiIconName.more, size: 20),
+              key: _roomMenuKey,
+              icon: SizedBox(
+                key: const ValueKey('chat-room-menu-btn'),
+                width: 24,
+                height: 24,
+                child: const KubaiDuoIcon(KubaiIconName.more, size: 20),
+              ),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(AppRadius.md),
                 side: BorderSide(
@@ -7743,6 +8294,30 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     }
                   case 'auto_read_tts':
                     unawaited(_toggleAutoReadTts(s));
+                  case 'hubbot_settings':
+                    unawaited(
+                      showHubBotSettingsSheet(context, widget.controller),
+                    );
+                  case 'hubbot_ops':
+                    unawaited(showHubBotOpsSheet(context, widget.controller));
+                  case 'voice_call':
+                    final peer = hubbot?.toVirtualPeerInfo();
+                    if (peer != null) {
+                      unawaited(
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => VoiceCallScreen(
+                              controller: widget.controller,
+                              peer: peer,
+                              roomId: widget.roomId,
+                              voiceService: widget.voiceService,
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+                  case 'zen_mode':
+                    unawaited(_toggleZenMode());
                   case 'summarize':
                     _showSummarizeSheet(s, members, fullTimeline);
                   case 'refresh':
@@ -7801,6 +8376,82 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 final amberColor = isDark
                     ? AppColors.amber
                     : AppColors.amberLightText;
+                if (isHubBot) {
+                  // Header diet: every HubBot tool lives in this one menu.
+                  items.addAll([
+                    PopupMenuItem(
+                      key: const ValueKey('chat-hubbot-settings-btn'),
+                      value: 'hubbot_settings',
+                      child: KubaiPopupMenuRow(
+                        icon: KubaiIconName.tune,
+                        color: accentColor,
+                        label: s.t('허브봇 설정', 'HubBot settings'),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      key: const ValueKey('chat-hubbot-ops-btn'),
+                      value: 'hubbot_ops',
+                      child: KubaiPopupMenuRow(
+                        icon: KubaiIconName.board,
+                        color: accentColor,
+                        active: (hubbot?.needsYouCount ?? 0) > 0,
+                        label: s.t(
+                          '운영 보드 · 규칙/미션',
+                          'Ops board · rules/missions',
+                        ),
+                      ),
+                    ),
+                    if (hubbot != null && hubbot.isAutonomous)
+                      PopupMenuItem(
+                        key: const ValueKey('chat-voice-call-btn'),
+                        value: 'voice_call',
+                        child: KubaiPopupMenuRow(
+                          icon: KubaiIconName.phone,
+                          color: accentColor,
+                          label: s.t(
+                            '음성 통화 (AI 자율)',
+                            'Voice call (AI autonomous)',
+                          ),
+                        ),
+                      ),
+                    PopupMenuItem(
+                      key: const ValueKey('chat-auto-read-tts-btn'),
+                      value: 'auto_read_tts',
+                      child: KubaiPopupMenuRow(
+                        icon: widget.controller.autoReadTts
+                            ? KubaiIconName.soundOff
+                            : KubaiIconName.sound,
+                        color: accentColor,
+                        active: widget.controller.autoReadTts,
+                        label: widget.controller.autoReadTts
+                            ? s.t('음성 읽기 끄기', 'Disable read-aloud')
+                            : s.t('음성 읽기 (TTS)', 'Read aloud (TTS)'),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      key: const ValueKey('chat-zen-mode-menu-item'),
+                      value: 'zen_mode',
+                      child: KubaiPopupMenuRow(
+                        icon: KubaiIconName.eye,
+                        color: accentColor,
+                        active: _zenMode,
+                        label: _zenMode
+                            ? s.t('집중 모드 해제', 'Exit Zen focus mode')
+                            : s.t('집중 모드', 'Zen focus mode'),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      key: const ValueKey('chat-refresh-menu-item'),
+                      value: 'refresh',
+                      child: KubaiPopupMenuRow(
+                        icon: KubaiIconName.refresh,
+                        color: accentColor,
+                        label: s.t('새로고침', 'Refresh'),
+                      ),
+                    ),
+                    const PopupMenuDivider(),
+                  ]);
+                }
                 items.add(
                   PopupMenuItem(
                     key: const ValueKey('chat-menu-starred'),
@@ -8108,7 +8759,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             ),
         ],
       ),
-      body: Column(
+      body: Stack(
+        children: [
+          Column(
         children: [
           if (showReauthBanner)
             Container(
@@ -9308,14 +9961,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               child: SafeArea(
                 top: false,
                 child: Container(
-                  padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
+                  padding: const EdgeInsets.fromLTRB(8, 7, 8, 7),
                 decoration: BoxDecoration(
-                  color: isDark ? AppColors.darkChrome : AppColors.lightCard,
+                  color: isDark ? AppColors.docSurfaceDark : Colors.white,
                   border: Border(
                     top: BorderSide(
                       color: isDark
-                          ? AppColors.darkBorder
-                          : AppColors.lightBorder,
+                          ? AppColors.docHairlineDark
+                          : AppColors.docHairlineLight,
                     ),
                   ),
                 ),
@@ -9372,71 +10025,26 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        IconButton(
-                          tooltip: s.t('사진·파일 첨부', 'Attach files'),
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.all(6),
-                          constraints: const BoxConstraints(
-                            minWidth: 34,
-                            minHeight: 34,
-                          ),
-                          onPressed: _sending ? null : _addAttachments,
-                          icon: Icon(
-                            Icons.add_rounded,
-                            size: 24,
-                            color: cs.onSurface.withValues(alpha: 0.72),
-                          ),
-                        ),
                         Semantics(
                           button: true,
-                          label: s.t('빠른 매크로 (/)', 'Quick macros (/)'),
+                          label: s.t('사진·파일 첨부', 'Attach files'),
                           child: IconButton(
-                            key: const Key('chat-slash-btn'),
-                            tooltip: s.t('빠른 매크로 (/)', 'Quick macros (/)'),
-                            visualDensity: VisualDensity.standard,
+                            key: const Key('chat-attach-btn'),
+                            tooltip: s.t('사진·파일 첨부', 'Attach files'),
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.all(6),
                             constraints: const BoxConstraints(
-                              minWidth: 48,
-                              minHeight: 48,
+                              minWidth: 40,
+                              minHeight: 40,
                             ),
-                            style: IconButton.styleFrom(
-                              minimumSize: const Size(48, 48),
-                              tapTargetSize: MaterialTapTargetSize.padded,
-                              padding: EdgeInsets.zero,
-                            ),
-                            onPressed: _sending ? null : _toggleSlashMenu,
-                            icon: Container(
-                              width: 28,
-                              height: 28,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: showSlashPopup
-                                    ? (isDark
-                                          ? AppColors.teal
-                                          : AppColors.chatUnreadLight)
-                                    : (isDark
-                                          ? Colors.white.withValues(alpha: 0.08)
-                                          : const Color(0xFFE2E8F0)),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                '/',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w800,
-                                  height: 1.0,
-                                  color: showSlashPopup
-                                      ? (isDark
-                                            ? AppColors.darkBg
-                                            : Colors.white)
-                                      : (isDark
-                                            ? AppColors.darkText
-                                            : AppColors.lightText),
-                                ),
-                              ),
+                            onPressed: _sending ? null : _addAttachments,
+                            icon: Icon(
+                              Icons.add_rounded,
+                              size: 24,
+                              color: cs.onSurface.withValues(alpha: 0.66),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 2),
                         Expanded(
                           child: TextField(
                             controller: _textCtrl,
@@ -9473,8 +10081,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                               isDense: true,
                               filled: true,
                               fillColor: isDark
-                                  ? const Color(0xFF1A2230)
-                                  : const Color(0xFFF1F5F6),
+                                  ? const Color(0xFF1B2433)
+                                  : const Color(0xFFF4F6FA),
                               prefixIcon: _createTask
                                   ? Semantics(
                                       button: true,
@@ -9528,13 +10136,56 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                         ),
                                       ),
                                     )
-                                  : null,
+                                  : Semantics(
+                                      button: true,
+                                      label: s.t(
+                                        '빠른 매크로 (/)',
+                                        'Quick macros (/)',
+                                      ),
+                                      child: IconButton(
+                                        key: const Key('chat-slash-btn'),
+                                        tooltip: s.t(
+                                          '빠른 매크로 (/)',
+                                          'Quick macros (/)',
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                        constraints: const BoxConstraints(
+                                          minWidth: 48,
+                                          minHeight: 48,
+                                        ),
+                                        style: IconButton.styleFrom(
+                                          minimumSize: const Size(48, 48),
+                                          padding: EdgeInsets.zero,
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.padded,
+                                        ),
+                                        onPressed: _sending
+                                            ? null
+                                            : _toggleSlashMenu,
+                                        icon: Text(
+                                          '/',
+                                          style: TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w800,
+                                            height: 1.0,
+                                            color: showSlashPopup
+                                                ? AppColors.docBlue
+                                                : cs.onSurface.withValues(
+                                                    alpha: 0.42,
+                                                  ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                               prefixIconConstraints: _createTask
                                   ? const BoxConstraints(
                                       minWidth: 28,
                                       minHeight: 28,
                                     )
-                                  : null,
+                                  : const BoxConstraints(
+                                      minWidth: 48,
+                                      minHeight: 48,
+                                    ),
                               suffixIcon: IconButton(
                                 key: const ValueKey('voice-mic-btn'),
                                 tooltip: s.t(
@@ -9593,15 +10244,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 8),
                         Builder(
                           builder: (context) {
-                            final sendBg = isDark
-                                ? AppColors.teal
-                                : AppColors.chatUnreadLight;
-                            final sendFg = isDark
-                                ? AppColors.darkBg
-                                : Colors.white;
+                            const sendBg = AppColors.docBlue;
+                            const sendFg = Colors.white;
                             return Semantics(
                               button: true,
                               enabled: canSend,
@@ -9617,16 +10264,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                     disabledBackgroundColor: _sending
                                         ? sendBg
                                         : (isDark
-                                              ? AppColors.darkCard
-                                              : const Color(0xFFE2E8F0)),
+                                              ? const Color(0xFF243044)
+                                              : const Color(0xFFE6EDF7)),
                                     disabledForegroundColor: _sending
                                         ? sendFg
                                         : (isDark
                                               ? AppColors.darkMuted
-                                              : const Color(0xFF94A3B8)),
+                                              : const Color(0xFF9AA8BC)),
                                     shape: const CircleBorder(),
-                                    padding: const EdgeInsets.all(11),
-                                    minimumSize: const Size(42, 42),
+                                    padding: const EdgeInsets.all(12),
+                                    minimumSize: const Size(44, 44),
                                   ),
                                   child: _sending
                                       ? SizedBox(
@@ -9657,6 +10304,45 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                 ),
               ),
             ),
+            ),
+          ],
+          ],
+          ),
+          if (_quickToolsOpen) ...[
+            // Outside-tap barrier behind the floating popover.
+            Positioned.fill(
+              child: Semantics(
+                button: true,
+                label: s.t(
+                  '알림 및 빠른 도구 닫기',
+                  'Close alerts and quick tools',
+                ),
+                child: GestureDetector(
+                  key: const ValueKey('chat-quick-tools-barrier'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _closeQuickTools,
+                ),
+              ),
+            ),
+            Positioned(
+              top: 6,
+              left: 12,
+              right: 12,
+              child: Align(
+                alignment: Alignment.topRight,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 336),
+                  child: _buildQuickToolsPopover(
+                    context,
+                    s: s,
+                    isDark: isDark,
+                    needsYou: hubbot?.needsYouCount ?? 0,
+                    voicePeer: isHubBot
+                        ? hubbot?.toVirtualPeerInfo()
+                        : directPeer,
+                  ),
+                ),
+              ),
             ),
           ],
         ],
@@ -9784,6 +10470,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final displayText = parsedChoices.choices.isNotEmpty
         ? parsedChoices.bodyText
         : m.text;
+    final reportParse = !isMine ? parseHubBotReportCard(m.text) : null;
+    final hasReportCard = reportParse != null && !reportParse.card.isEmpty;
     final splitTopicMatch = _kSplitTopicNoticeRegex.firstMatch(m.text);
     final splitTopicTaskId = splitTopicMatch != null
         ? int.tryParse(splitTopicMatch.group(1)!)
@@ -9796,7 +10484,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ? (isDark ? const Color(0xFF2B2D4A) : const Color(0xFFEEF2FF))
         : (isDark ? AppColors.peerBubbleDark : AppColors.peerBubbleLight);
     final bubbleFg = isMine
-        ? AppColors.myBubbleText
+        ? (isDark ? AppColors.myBubbleTextDark : AppColors.myBubbleText)
         : isPeerB
         ? (isDark ? const Color(0xFFEEF3FB) : const Color(0xFF1E1B4B))
         : (isDark ? const Color(0xFFEEF3FB) : const Color(0xFF111827));
@@ -9984,6 +10672,212 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ),
       );
     }
+
+        // Document-style incoming reply: quiet inline meta (star / listen /
+        // time / unread) that sits next to the sender name instead of a
+        // bulky side column.
+        Widget buildDocMeta() {
+          final parts = <Widget>[];
+          final metaMuted = isDark
+              ? const Color(0xFF8FA1BA)
+              : const Color(0xFF6B7A90);
+          final amberFg = isDark
+              ? AppColors.amber
+              : AppColors.amberLightText;
+          if (isStarred) {
+            parts.add(
+              Padding(
+                padding: const EdgeInsets.only(left: 6),
+                child: Semantics(
+                  label: s.t('즐겨찾기된 메시지', 'Starred message'),
+                  child: Container(
+                    key: ValueKey('msg-star-indicator-${m.id}'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      // Explicit soft amber surface so the ★ chip stays legible
+                      // on the neutral chat canvas in both themes (WCAG AA).
+                      color: isDark
+                          ? const Color(0xFF2C2313)
+                          : const Color(0xFFFFF7E8),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: amberFg.withValues(alpha: 0.45),
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Text(
+                      '★',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        height: 1.0,
+                        color: amberFg,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
+          if (showQuickSpeak) {
+            parts.add(
+              Tooltip(
+                message: isSpeakingThis
+                    ? s.t('읽기 중지', 'Stop reading')
+                    : s.t('음성으로 듣기', 'Listen'),
+                child: InkWell(
+                  key: ValueKey('msg-speak-${m.id}'),
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () => _toggleSpeakMessage(m),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 2,
+                    ),
+                    child: Icon(
+                      isSpeakingThis
+                          ? Icons.stop_circle_outlined
+                          : Icons.volume_up_outlined,
+                      size: 15,
+                      color: isSpeakingThis
+                          ? (isDark ? AppColors.teal : AppColors.lightTeal)
+                          : metaMuted,
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
+          if (showUnread) {
+            parts.add(
+              Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: Text(
+                  '${item.undeliveredCount}',
+                  key: ValueKey('unread-count-${m.id}'),
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    height: 1.15,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: isDark
+                        ? AppColors.chatUnreadDark
+                        : AppColors.chatUnreadLight,
+                  ),
+                ),
+              ),
+            );
+          }
+          if (showTime) {
+            parts.add(
+              Padding(
+                padding: const EdgeInsets.only(left: 6),
+                child: Text(
+                  _formatClock(m.sentAt, s),
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.2,
+                    fontWeight: FontWeight.w500,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: metaMuted,
+                  ),
+                ),
+              ),
+            );
+          }
+          if (parts.isEmpty) return const SizedBox.shrink();
+          return Row(mainAxisSize: MainAxisSize.min, children: parts);
+        }
+
+        // Quiet utility footer (copy / reply) under every bot reply.
+        Widget buildDocFooter() {
+          final footerMuted = isDark
+              ? const Color(0xFF8FA1BA)
+              : const Color(0xFF6B7A90);
+          Widget action({
+            required Key key,
+            required IconData icon,
+            required String label,
+            required VoidCallback onTap,
+          }) {
+            return Semantics(
+              button: true,
+              label: label,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: key,
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                  onTap: onTap,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 52,
+                      minHeight: 44,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(icon, size: 14, color: footerMuted),
+                          const SizedBox(width: 4),
+                          Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              height: 1.2,
+                              color: footerMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
+
+          return Row(
+            key: ValueKey('msg-utility-footer-${m.id}'),
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              action(
+                key: ValueKey('msg-copy-${m.id}'),
+                icon: Icons.content_copy_rounded,
+                label: s.t('복사', 'Copy'),
+                onTap: () {
+                  Clipboard.setData(ClipboardData(text: m.text));
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        duration: const Duration(seconds: 2),
+                        content: Text(s.t('복사되었습니다.', 'Copied.')),
+                      ),
+                    );
+                },
+              ),
+              const SizedBox(width: 2),
+              action(
+                key: ValueKey('msg-reply-${m.id}'),
+                icon: Icons.reply_rounded,
+                label: s.t('답글', 'Reply'),
+                onTap: () {
+                  setState(() => _replyTo = m);
+                  _textFocus.requestFocus();
+                },
+              ),
+            ],
+          );
+        }
 
     final isHighlighted =
         (_highlightedMessageId != null &&
@@ -10202,17 +11096,40 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                             right: alignRight ? 2 : 0,
                             bottom: isCompact ? 2 : 4,
                           ),
-                          child: Text(
-                            '$senderName$botToBotSuffix',
-                            key: ValueKey('msg-sender-${m.id}'),
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: isDark
-                                  ? const Color(0xFFB8C7DC)
-                                  : const Color(0xFF2A3E3D),
-                            ),
-                          ),
+                          child: alignRight
+                              ? Text(
+                                  '$senderName$botToBotSuffix',
+                                  key: ValueKey('msg-sender-${m.id}'),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: isDark
+                                        ? const Color(0xFFB8C7DC)
+                                        : const Color(0xFF2A3E3D),
+                                  ),
+                                )
+                              : Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        '$senderName$botToBotSuffix',
+                                        key: ValueKey('msg-sender-${m.id}'),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          height: 1.25,
+                                          letterSpacing: -0.2,
+                                          color: isDark
+                                              ? const Color(0xFFCFDCEC)
+                                              : const Color(0xFF1F2A3B),
+                                        ),
+                                      ),
+                                    ),
+                                    buildDocMeta(),
+                                  ],
+                                ),
                         ),
                       if (singleTargetRoute != null && isFirstInGroup)
                         Padding(
@@ -10240,7 +11157,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                               child: Stack(
                                 clipBehavior: Clip.none,
                                 children: [
-                                  if (isFirstInGroup)
+                                  if (isFirstInGroup && alignRight)
                                     Positioned(
                                       top: 0,
                                       left: alignRight ? null : -5,
@@ -10258,9 +11175,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                     duration: const Duration(milliseconds: 180),
                                     curve: Curves.easeOut,
                                     constraints: BoxConstraints(
-                                      maxWidth:
-                                          MediaQuery.of(context).size.width *
-                                          (_isSelectionMode ? 0.68 : 0.78),
+                                      maxWidth: alignRight
+                                          ? MediaQuery.of(context).size.width *
+                                                (_isSelectionMode
+                                                    ? 0.68
+                                                    : 0.78)
+                                          : double.infinity,
                                     ),
                                     padding: isCompact
                                         ? const EdgeInsets.symmetric(
@@ -10274,26 +11194,38 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                     decoration: BoxDecoration(
                                       color: isHighlighted
                                           ? Color.lerp(
-                                              bubbleBg,
+                                              alignRight
+                                                  ? bubbleBg
+                                                  : (isDark
+                                                        ? AppColors
+                                                              .docSurfaceDark
+                                                        : AppColors.docSurfaceLight),
                                               highlightColor,
                                               isDark ? 0.22 : 0.16,
                                             )
-                                          : bubbleBg,
+                                          : (alignRight
+                                                ? bubbleBg
+                                                : Colors.transparent),
                                       border: isHighlighted
                                           ? Border.all(
                                               color: highlightColor,
                                               width: 1.8,
                                             )
                                           : peerBBorder,
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors.black.withValues(
-                                            alpha: isDark ? 0.24 : 0.07,
-                                          ),
-                                          blurRadius: 3,
-                                          offset: const Offset(0, 1),
-                                        ),
-                                      ],
+                                      boxShadow: alignRight
+                                          ? [
+                                              BoxShadow(
+                                                color: Colors.black
+                                                    .withValues(
+                                                      alpha: isDark
+                                                          ? 0.24
+                                                          : 0.07,
+                                                    ),
+                                                blurRadius: 3,
+                                                offset: const Offset(0, 1),
+                                              ),
+                                            ]
+                                          : const [],
                                       borderRadius: BorderRadius.only(
                                         topLeft:
                                             !alignRight && isFirstInGroup
@@ -10310,8 +11242,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                     child: AbsorbPointer(
                                       absorbing: _isSelectionMode,
                                       child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
+                                        crossAxisAlignment: alignRight
+                                            ? CrossAxisAlignment.start
+                                            : CrossAxisAlignment.stretch,
                                         children: [
                                         if (quoteWho != null &&
                                             quoteBody != null)
@@ -10346,24 +11279,26 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                                       : null,
                                                   child: Container(
                                                     width: double.infinity,
-                                                    margin:
-                                                        const EdgeInsets.only(
-                                                          bottom: 6,
-                                                        ),
+                                                    margin: const EdgeInsets.only(
+                                                      bottom: 8,
+                                                    ),
                                                     padding:
-                                                        const EdgeInsets.only(
-                                                          bottom: 6,
+                                                        const EdgeInsets.fromLTRB(
+                                                          8,
+                                                          1,
+                                                          0,
+                                                          1,
                                                         ),
                                                     decoration: BoxDecoration(
                                                       border: Border(
-                                                        bottom: BorderSide(
-                                                          color: bubbleFg
-                                                              .withValues(
-                                                                alpha: isMine
-                                                                    ? 0.16
-                                                                    : 0.14,
-                                                              ),
-                                                          width: 0.8,
+                                                        left: BorderSide(
+                                                          color: isMine
+                                                              ? const Color(
+                                                                  0xFF1B73E8,
+                                                                )
+                                                              : AppColors
+                                                                    .docBlue,
+                                                          width: 2.5,
                                                         ),
                                                       ),
                                                     ),
@@ -10371,42 +11306,40 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                                       crossAxisAlignment:
                                                           CrossAxisAlignment
                                                               .start,
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
                                                       children: [
                                                         Text(
-                                                          s.t(
-                                                            '$quoteWho에게 답장',
-                                                          'Reply to $quoteWho',
+                                                          quoteWho,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style: TextStyle(
+                                                            fontSize: 11.5,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                            height: 1.25,
+                                                            color: bubbleFg
+                                                                .withValues(
+                                                                  alpha: 0.92,
+                                                                ),
+                                                          ),
                                                         ),
-                                                        style: TextStyle(
-                                                          fontSize: 11,
-                                                          fontWeight:
-                                                              FontWeight.w700,
-                                                          color: isMine
-                                                              ? const Color(
-                                                                  0xFF0A4F48,
-                                                                )
-                                                              : (isDark
-                                                                    ? AppColors
-                                                                          .teal
-                                                                    : const Color(
-                                                                        0xFF0F766E,
-                                                                      )),
+                                                        const SizedBox(height: 1),
+                                                        Text(
+                                                          quoteBody,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style: TextStyle(
+                                                            fontSize: 11.5,
+                                                            height: 1.25,
+                                                            color: bubbleFg
+                                                                .withValues(
+                                                                  alpha: 0.70,
+                                                                ),
+                                                          ),
                                                         ),
-                                                      ),
-                                                      const SizedBox(height: 1),
-                                                      Text(
-                                                        quoteBody,
-                                                        maxLines: 1,
-                                                        overflow: TextOverflow
-                                                            .ellipsis,
-                                                        style: TextStyle(
-                                                          fontSize: 11.5,
-                                                          color: bubbleFg
-                                                              .withValues(
-                                                                alpha: 0.78,
-                                                              ),
-                                                        ),
-                                                      ),
                                                       ],
                                                     ),
                                                   ),
@@ -10414,7 +11347,43 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                               ),
                                             ),
                                           ),
-                                      if (displayText.trim().isNotEmpty) ...[
+                                      if (reportParse != null &&
+                                          reportParse.card.items.isNotEmpty) ...[
+                                        HubBotReportCard(
+                                          data: reportParse.card,
+                                          isDark: isDark,
+                                          onAction: (action) =>
+                                              _sendQuickChoice(
+                                                m,
+                                                action.sendText,
+                                              ),
+                                        ),
+                                        if (reportParse.hasRest) ...[
+                                          const SizedBox(height: 8),
+                                          _ChatMessageRichBody(
+                                            text: reportParse.rest,
+                                            baseStyle: TextStyle(
+                                              fontSize: 13.5,
+                                              height: 1.44,
+                                              color: bubbleFg,
+                                            ),
+                                            isDark: isDark,
+                                            isMine: isMine,
+                                            onOpenLink: (url, label) =>
+                                                _openMarkdownLink(
+                                                  url,
+                                                  label: label,
+                                                ),
+                                            onExpandCode: (code, lang) =>
+                                                _openCodeArtifactSheet(
+                                                  code: code,
+                                                  language: lang,
+                                                ),
+                                          ),
+                                        ],
+                                      ] else if (displayText
+                                          .trim()
+                                          .isNotEmpty) ...[
                                         if (displayText.trim().length >
                                             _kAutoCollapseCharLimit) ...[
                                           Builder(
@@ -10770,7 +11739,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                                       if (approval != null)
                                         _buildApprovalCard(s, approval, isDark),
                                       if (parsedChoices.choices.isNotEmpty &&
-                                          approval == null)
+                                          approval == null &&
+                                          !hasReportCard)
                                         Padding(
                                           padding: const EdgeInsets.only(
                                             top: 8,
@@ -10857,9 +11827,23 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                             ),
                           ),
                         ),
-                        if (!alignRight) buildMetaColumn(alignRight: false),
                       ],
                     ),
+                    if (!alignRight && !isFirstInGroup && !_isSelectionMode)
+                      // Grouped follow-up bot replies have no sender header, so
+                      // keep time / star / listen / unread reachable in a quiet
+                      // meta row under the document body.
+                      Padding(
+                        padding: const EdgeInsets.only(left: 2, top: 3),
+                        child: buildDocMeta(),
+                      ),
+                    if (!alignRight &&
+                        !_isSelectionMode &&
+                        displayText.trim().isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 1, top: 1),
+                        child: buildDocFooter(),
+                      ),
                     if (reactions.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 2),
@@ -12647,12 +13631,10 @@ class _LiveWorkStatusBarState extends State<_LiveWorkStatusBar>
     final accent = isWaiting
         ? AppColors.amber
         : (isDark ? AppColors.teal : AppColors.lightTeal);
-    final bgColor = isWaiting
-        ? AppColors.amber.withValues(alpha: isDark ? 0.14 : 0.12)
-        : (isDark
-              ? AppColors.teal.withValues(alpha: 0.11)
-              : AppColors.lightTeal.withValues(alpha: 0.09));
-    final borderColor = accent.withValues(alpha: isDark ? 0.35 : 0.28);
+    final surface = isDark ? AppColors.docSurfaceDark : Colors.white;
+    final hairline = isDark
+        ? AppColors.docHairlineDark
+        : AppColors.docHairlineLight;
     final elapsed = _formatWorkMmSs(primary.updatedAt);
     final detailBody = primary.detail.isNotEmpty
         ? primary.detail
@@ -12662,150 +13644,140 @@ class _LiveWorkStatusBarState extends State<_LiveWorkStatusBar>
 
     return Material(
       key: const ValueKey('chat-work-status-bar'),
-      color: bgColor,
+      color: surface,
       child: InkWell(
         onTap: () => _openDetailSheet(context),
         child: Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          padding: const EdgeInsets.fromLTRB(12, 7, 8, 7),
           decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: borderColor, width: 0.7)),
+            border: Border(top: BorderSide(color: hairline, width: 0.9)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.05),
+                blurRadius: 10,
+                offset: const Offset(0, -2),
+              ),
+            ],
           ),
           child: Row(
             children: [
-              AnimatedBuilder(
-                animation: _pulseCtrl,
-                builder: (_, _) {
-                  final t = _pulseCtrl.value;
-                  return Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.45 + 0.55 * t),
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: accent.withValues(alpha: 0.4 * t),
-                          blurRadius: 4,
-                          spreadRadius: 0.5,
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-              const SizedBox(width: 7),
-              Flexible(
-                fit: FlexFit.loose,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 112),
-                  child: Text(
-                    '${primary.name} ${isWaiting ? s.t('승인 대기', 'Waiting') : s.t('작업 중', 'Working')}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      height: 1.2,
-                      color: isDark
-                          ? (isWaiting
-                                ? const Color(0xFFFDE68A)
-                                : AppColors.primaryText)
-                          : (isWaiting
-                                ? const Color(0xFF92400E)
-                                : const Color(0xFF0F766E)),
-                    ),
-                  ),
+              SizedBox(
+                width: 17,
+                height: 17,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.2,
+                  valueColor: AlwaysStoppedAnimation<Color>(accent),
+                  backgroundColor: accent.withValues(alpha: 0.18),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 9),
               Expanded(
-                child: Text(
-                  '· $detailBody',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    height: 1.2,
-                    color: cs.onSurface.withValues(alpha: 0.72),
-                  ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            '${primary.name} ${isWaiting ? s.t('승인 대기', 'Waiting') : s.t('작업 중', 'Working')}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              height: 1.25,
+                              letterSpacing: -0.15,
+                              color: isWaiting
+                                  ? (isDark
+                                        ? const Color(0xFFFDE68A)
+                                        : const Color(0xFF92400E))
+                                  : (isDark
+                                        ? AppColors.docBlue
+                                        : const Color(0xFF1D4ED8)),
+                            ),
+                          ),
+                        ),
+                        if (items.length > 1) ...[
+                          const SizedBox(width: 5),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: accent.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '+${items.length - 1}',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                height: 1.15,
+                                color: accent,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      detailBody,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.25,
+                        fontWeight: FontWeight.w500,
+                        color: cs.onSurface.withValues(alpha: 0.66),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               if (elapsed.isNotEmpty) ...[
-                const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 5,
-                    vertical: 1,
-                  ),
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: isDark ? 0.16 : 0.12),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    elapsed,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      height: 1.15,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      color: accent,
-                    ),
-                  ),
-                ),
-              ],
-              if (items.length > 1) ...[
-                const SizedBox(width: 4),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 5,
-                    vertical: 1,
-                  ),
-                  decoration: BoxDecoration(
-                    color: accent.withValues(alpha: isDark ? 0.22 : 0.16),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(
-                      color: accent.withValues(alpha: 0.45),
-                      width: 0.8,
-                    ),
-                  ),
-                  child: Text(
-                    '+${items.length - 1}',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      height: 1.15,
-                      color: accent,
-                    ),
+                const SizedBox(width: 8),
+                Text(
+                  elapsed,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    height: 1.2,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: cs.onSurface.withValues(alpha: 0.58),
                   ),
                 ),
               ],
               if (widget.onInterrupt != null) ...[
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
                 Material(
-                  color: AppColors.rose.withValues(alpha: isDark ? 0.18 : 0.12),
+                  color: AppColors.rose.withValues(alpha: isDark ? 0.16 : 0.08),
                   borderRadius: BorderRadius.circular(999),
                   child: InkWell(
                     key: const ValueKey('chat-interrupt-bot-btn'),
                     borderRadius: BorderRadius.circular(999),
                     onTap: widget.interrupting ? null : widget.onInterrupt,
                     child: Container(
+                      constraints: const BoxConstraints(minHeight: 30),
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2.5,
+                        horizontal: 9,
+                        vertical: 5,
                       ),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(999),
                         border: Border.all(
                           color: AppColors.rose.withValues(
-                            alpha: isDark ? 0.55 : 0.45,
+                            alpha: isDark ? 0.55 : 0.42,
                           ),
                         ),
                       ),
                       child: Text(
-                        s.t('⏹ 중단', '⏹ Stop'),
+                        s.t('■ 중지', '■ Stop'),
                         style: TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 11,
                           fontWeight: FontWeight.w700,
                           height: 1.15,
                           color: isDark
@@ -12821,7 +13793,7 @@ class _LiveWorkStatusBarState extends State<_LiveWorkStatusBar>
               Icon(
                 Icons.chevron_right_rounded,
                 size: 15,
-                color: accent.withValues(alpha: 0.8),
+                color: cs.onSurface.withValues(alpha: 0.4),
               ),
             ],
           ),
