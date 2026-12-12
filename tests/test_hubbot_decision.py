@@ -18,7 +18,11 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -137,6 +141,63 @@ def _google_results(noul: float = 0.9, choice: str = "find_status") -> dict[str,
             }
         ]
     }
+
+
+class DelayedDecisionMockServer:
+    """System-1/OpenAI-compatible mock that answers only after `delay` seconds.
+
+    Simulates a cold ONNX model load on CPU: the response is valid, but it
+    arrives slower than the live-chat routing timeout.
+    """
+
+    def __init__(self, response: dict[str, Any], delay: float = 3.9) -> None:
+        self.response = response
+        self.delay = delay
+        self.requests: list[dict[str, Any]] = []
+        self.lock = threading.Lock()
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, _fmt: str, *args: Any) -> None:
+                return
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length") or "0")
+                raw = self.rfile.read(length) if length else b"{}"
+                try:
+                    body = json.loads(raw.decode("utf-8"))
+                except json.JSONDecodeError:
+                    body = {"raw": raw.decode("utf-8", errors="replace")}
+                with outer.lock:
+                    outer.requests.append(
+                        {
+                            "path": urllib.parse.urlsplit(self.path).path,
+                            "headers": {k.lower(): v for k, v in self.headers.items()},
+                            "body": body,
+                        }
+                    )
+                time.sleep(outer.delay)
+                encoded = json.dumps(outer.response).encode("utf-8")
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(encoded)))
+                    self.end_headers()
+                    self.wfile.write(encoded)
+                except (BrokenPipeError, ConnectionResetError):
+                    # The caller already aborted (timeout); nothing to flush.
+                    return
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+        host, port = self.httpd.server_address[:2]
+        self.base_url = f"http://127.0.0.1:{port}"
+
+    def close(self) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.thread.join(timeout=2)
 
 
 def _sqlite_rows(db_path: Path) -> list[dict[str, Any]]:
@@ -1382,6 +1443,60 @@ class DecisionModuleContractTests(unittest.TestCase):
         self.assertEqual(self.out["aliasLocalDecision"], "local-ollaya")
         self.assertEqual(self.out["aliasLocalOllama"], "local-ollama")
         self.assertEqual(self.out["timeoutClamp"], [500, 15000, 1200])
+
+
+class LocalProbeColdLoadTimeoutTests(HubBotDecisionTestCase):
+    """`/decision/test` tolerates a cold local model load; chat routing stays snappy."""
+
+    # Slower than the 3_500ms live-chat default, far under the 15_000ms probe cap.
+    COLD_LOAD_DELAY = 3.9
+
+    def _delayed(self, response: dict[str, Any]) -> DelayedDecisionMockServer:
+        server = DelayedDecisionMockServer(response=response, delay=self.COLD_LOAD_DELAY)
+        self.mock_servers.append(server)
+        return server
+
+    def test_local_probe_waits_for_cold_load_beyond_runtime_default(self) -> None:
+        runtime = self._delayed(_jev_answers(noul=0.93))
+        self.put_decision(
+            decision_mode="on",
+            decision_provider="local-ollaya",
+            decision_base_url=f"{runtime.base_url}/v1/systemone",
+        )
+        started = time.monotonic()
+        status, payload = self.request("POST", "/api/hubbot/decision/test", {})
+        elapsed_ms = (time.monotonic() - started) * 1000
+        self.assertEqual(status, 200, payload)
+        self.assertTrue(payload["ok"], payload)
+        self.assertEqual(payload["provider"], "local-ollaya")
+        self.assertEqual(payload["api_style"], "decisions_openrouter")
+        self.assertEqual(payload["intent"], "find_status")
+        # Completing past the 3_500ms default proves the probe used the 15_000ms cap.
+        self.assertGreaterEqual(elapsed_ms, 3_700, payload)
+        self.assertGreaterEqual(payload["latency_ms"], 3_500, payload)
+        self.assertEqual(len(runtime.requests), 1)
+        self.assertEqual(runtime.requests[0]["path"], "/v1/systemone")
+
+    def test_runtime_default_timeout_still_applies_to_non_local_providers(self) -> None:
+        decider = self._delayed(_openai_decision(local_prob=0.9))
+        self.put_decision(
+            decision_mode="on",
+            decision_provider="openai-nano",
+            decision_base_url=decider.base_url,
+            decision_model="gpt-5-nano",
+            decision_api_key=DECISION_SECRET,
+        )
+        started = time.monotonic()
+        status, payload = self.request("POST", "/api/hubbot/decision/test", {})
+        elapsed_ms = (time.monotonic() - started) * 1000
+        self.assertEqual(status, 200, payload)
+        self.assertFalse(payload["ok"], payload)
+        self.assertEqual(payload["error_code"], "timeout")
+        self.assertEqual(payload["provider"], "openai-nano")
+        # Aborted at the unchanged 3_500ms default, before the slow mock answered.
+        self.assertLess(elapsed_ms, self.COLD_LOAD_DELAY * 1000, payload)
+        self.assertGreaterEqual(payload["latency_ms"], 3_200, payload)
+        self.assertLess(payload["latency_ms"], self.COLD_LOAD_DELAY * 1000, payload)
 
 
 if __name__ == "__main__":

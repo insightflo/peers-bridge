@@ -377,12 +377,55 @@ export interface HubBotHost {
     target_memory_id?: number | null;
   }): Promise<HubBotActionResult> | HubBotActionResult;
   listEvolutions?(): Promise<HubBotActionResult> | HubBotActionResult;
+  /** Hidden chat-room ids (`task:<id>`) recorded in the hub's room preferences. */
+  getHiddenTaskRoomIds?(): string[];
+  /** Adds `task:<id>` room ids to the hidden-room preferences (idempotent). */
+  hideTaskRooms?(input: { task_ids: number[] }): { hidden_room_ids: string[]; added_count: number };
+  /** Bulk-hides every completed (`status === "done"`) task room (idempotent). */
+  hideDoneTaskRooms?(): { hidden_room_ids: string[]; added_count: number };
   loadHistory?(limit: number): HubBotHistoryMessage[];
+}
+
+export type HubBotTaskStatusFilter =
+  | "active"
+  | "done"
+  | "review"
+  | "queued"
+  | "in_progress"
+  | "blocked"
+  | "all";
+
+export const HUBBOT_TASK_STATUS_FILTERS: readonly HubBotTaskStatusFilter[] = Object.freeze([
+  "active",
+  "done",
+  "review",
+  "queued",
+  "in_progress",
+  "blocked",
+  "all",
+]);
+
+export const HUBBOT_TASK_LIST_DEFAULT_LIMIT = 12;
+export const HUBBOT_TASK_LIST_MAX_LIMIT = 50;
+
+/** Normalizes a model-supplied `status` filter; anything unknown falls back to `active`. */
+export function normalizeHubBotTaskStatusFilter(value: unknown): HubBotTaskStatusFilter {
+  const raw = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return (HUBBOT_TASK_STATUS_FILTERS as readonly string[]).includes(raw)
+    ? raw as HubBotTaskStatusFilter
+    : "active";
+}
+
+/** Clamps the display limit to 1..50 (default 12). */
+export function clampHubBotTaskListLimit(value: unknown): number {
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num) || num <= 0) return HUBBOT_TASK_LIST_DEFAULT_LIMIT;
+  return Math.min(HUBBOT_TASK_LIST_MAX_LIMIT, Math.max(1, Math.round(num)));
 }
 
 export type HubBotAction =
   | { type: "get_fleet_status" }
-  | { type: "list_tasks"; bot_id?: string | null }
+  | { type: "list_tasks"; bot_id?: string | null; status?: HubBotTaskStatusFilter | null; limit?: number | null }
   | { type: "list_pending_approvals" }
   | { type: "get_onboarding_guide" }
   | { type: "recommend_bot" }
@@ -406,7 +449,9 @@ export type HubBotAction =
       diff_summary?: string;
       evidence?: string;
       target_memory_id?: number | null;
-    };
+    }
+  | { type: "hide_task_room"; task_id: number }
+  | { type: "hide_done_task_rooms" };
 
 const READ_ACTIONS = new Set([
   "get_fleet_status",
@@ -431,6 +476,8 @@ const MUTATING_ACTIONS = new Set([
   "launch_mission",
   "run_dream_cycle",
   "propose_harness_evolution",
+  "hide_task_room",
+  "hide_done_task_rooms",
 ]);
 
 export interface PendingHubBotAction {
@@ -472,6 +519,14 @@ export function evaluateHubBotAction(
     if (host) {
       const task = host.listTasks().find((entry) => entry.id === action.task_id);
       if (!task) return "deny";
+    }
+  }
+  // Never hide unfinished work: only `done` task rooms may be hidden.
+  if (action.type === "hide_task_room") {
+    if (!Number.isInteger(action.task_id) || action.task_id <= 0) return "deny";
+    if (host) {
+      const task = host.listTasks().find((entry) => entry.id === action.task_id);
+      if (!task || task.status !== "done") return "deny";
     }
   }
   if (action.type === "save_shared_memory" && (!action.title?.trim() || !action.rule?.trim())) return "deny";
@@ -653,10 +708,18 @@ export const HUBBOT_TOOLS: readonly HubBotToolSpec[] = [
   },
   {
     name: "list_tasks",
-    description: "브로커의 업무 목록과 담당 봇을 조회합니다. bot_id를 주면 해당 봇의 업무만 봅니다.",
+    description: "브로커의 업무 목록과 담당 봇을 조회합니다. bot_id를 주면 해당 봇의 업무만 봅니다. status로 완료(done) 업무 이력이나 전체 업무를 볼 수 있습니다.",
     parameters: {
       type: "object",
-      properties: { bot_id: { type: "string", description: "특정 봇 id (선택)" } },
+      properties: {
+        bot_id: { type: "string", description: "특정 봇 id (선택)" },
+        status: {
+          type: "string",
+          enum: ["active", "done", "review", "queued", "in_progress", "blocked", "all"],
+          description: "상태 필터. active(기본)=완료 제외, done=완료된 업무만, all=완료 포함 전체",
+        },
+        limit: { type: "number", description: "표시할 최대 업무 수 (1~50, 기본 12)" },
+      },
       additionalProperties: false,
     },
   },
@@ -841,6 +904,23 @@ export const HUBBOT_TOOLS: readonly HubBotToolSpec[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: "hide_task_room",
+    description: "완료(done)된 업무의 task:#N 주제방을 채팅방 목록에서 숨깁니다. 진행 중·미완료 업무는 숨길 수 없습니다. 실행 전 확인 설정이 켜져 있으면 먼저 미리보기를 반환합니다.",
+    parameters: {
+      type: "object",
+      properties: {
+        task_id: { type: "number", description: "완료된 업무 번호" },
+      },
+      required: ["task_id"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "hide_done_task_rooms",
+    description: "현재 완료(done)된 모든 업무의 task:#N 주제방을 한 번에 숨깁니다. 진행 중인 업무방은 숨기지 않습니다. 실행 전 확인 설정이 켜져 있으면 먼저 미리보기를 반환합니다.",
+    parameters: { type: "object", properties: {}, additionalProperties: false },
+  },
 ];
 
 function actionFromToolCall(name: string, rawArguments: string): HubBotAction | null {
@@ -855,7 +935,12 @@ function actionFromToolCall(name: string, rawArguments: string): HubBotAction | 
   const num = (key: string): number => (typeof args[key] === "number" ? Number(args[key]) : Number(args[key] ?? 0));
   switch (name) {
     case "get_fleet_status": return { type: "get_fleet_status" };
-    case "list_tasks": return { type: "list_tasks", bot_id: str("bot_id") || null };
+    case "list_tasks": return {
+      type: "list_tasks",
+      bot_id: str("bot_id") || null,
+      status: normalizeHubBotTaskStatusFilter(str("status")),
+      limit: clampHubBotTaskListLimit(num("limit")),
+    };
     case "list_pending_approvals": return { type: "list_pending_approvals" };
     case "get_onboarding_guide": return { type: "get_onboarding_guide" };
     case "recommend_bot": return { type: "recommend_bot" };
@@ -897,6 +982,8 @@ function actionFromToolCall(name: string, rawArguments: string): HubBotAction | 
       evidence: str("evidence"),
       target_memory_id: num("target_memory_id") > 0 ? num("target_memory_id") : null,
     };
+    case "hide_task_room": return { type: "hide_task_room", task_id: num("task_id") };
+    case "hide_done_task_rooms": return { type: "hide_done_task_rooms" };
     default: return null;
   }
 }
@@ -1053,6 +1140,8 @@ const HUBBOT_TOOL_PROGRESS_LABELS: Record<string, string> = {
   run_dream_cycle: "기억 통합 실행 중…",
   diagnose_stuck_task: "막힌 작업 원인 분석 중…",
   create_mission: "미션 계획 수립 중…",
+  hide_task_room: "완료 업무방 숨기는 중…",
+  hide_done_task_rooms: "완료 업무방 정리 중…",
 };
 
 function hubBotToolProgressLabel(toolName: string): string {
@@ -1359,27 +1448,62 @@ export class HubBotEngine {
     return lines.join("\n");
   }
 
-  private formatTasks(botId?: string | null): string {
+  private formatTasks(
+    botId?: string | null,
+    status?: HubBotTaskStatusFilter | null,
+    limit?: number | null,
+  ): string {
     const peers = this.externalPeers();
+    const filter = normalizeHubBotTaskStatusFilter(status);
+    const limitValue = clampHubBotTaskListLimit(limit);
+    const matchesStatus = (taskStatus: string): boolean => {
+      if (filter === "all") return true;
+      // `active` keeps the historical behavior: every status except `done`.
+      if (filter === "active") return taskStatus !== "done";
+      return taskStatus === filter;
+    };
     const tasks = this.host.listTasks().filter((task) => {
-      if (task.status === "done") return false;
+      if (!matchesStatus(task.status)) return false;
       if (botId) return task.assignees.includes(botId);
       return true;
     });
+    let hiddenRoomIds: Set<string> | null = null;
+    try {
+      const ids = this.host.getHiddenTaskRoomIds?.();
+      if (Array.isArray(ids)) hiddenRoomIds = new Set(ids.map((id) => String(id).trim()));
+    } catch {
+      hiddenRoomIds = null;
+    }
+    const heading = filter === "active"
+      ? "진행 중 업무"
+      : filter === "done"
+        ? "완료 업무"
+        : filter === "all"
+          ? "전체 업무"
+          : `${filter} 업무`;
     if (!tasks.length) {
+      const emptyText = filter === "done"
+        ? (botId ? `📌 ${botId} 봇에게 완료된 업무가 없습니다.` : "📌 완료된 업무가 없습니다.")
+        : filter === "active"
+          ? (botId ? `📌 ${botId} 봇에게 진행 중인 업무가 없습니다.` : "📌 진행 중인 업무가 없습니다.")
+          : (botId ? `📌 ${botId} 봇에게 ${heading}가 없습니다.` : `📌 ${heading}가 없습니다.`);
       return [
-        botId ? `📌 ${botId} 봇에게 진행 중인 업무가 없습니다.` : "📌 진행 중인 업무가 없습니다.",
+        emptyText,
         "",
         choicesBlock(["유휴 봇에 업무 배분", "봇 현황 보여줘", "승인·미응답 확인", "온보딩 시작"]),
       ].join("\n");
     }
-    const lines = [`📌 **진행 중 업무 ${tasks.length}건**`, ""];
-    for (const task of tasks.slice(0, 12)) {
+    const lines = [`📌 **${heading} ${tasks.length}건**`, ""];
+    for (const task of tasks.slice(0, limitValue)) {
       const names = task.assignees.map((id) => {
         const peer = peers.find((p) => p.id === id);
         return peer ? peerLabel(peer) : id;
       }).join(", ");
-      lines.push(`• #${task.id} [${task.status}] ${clip(task.title, 70)}${names ? ` — ${names}` : ""}`);
+      const hidden = hiddenRoomIds?.has(`task:${task.id}`) ? " (숨김됨)" : "";
+      lines.push(`• #${task.id} [${task.status}]${hidden} ${clip(task.title, 70)}${names ? ` — ${names}` : ""}`);
+    }
+    if (tasks.length > limitValue) {
+      lines.push(`… 외 ${tasks.length - limitValue}건 (limit ${limitValue})`);
     }
     lines.push("", choicesBlock(["유휴 봇에 업무 배분", "봇 현황 보여줘", "승인·미응답 확인", "끊긴 봇 복구"]));
     return lines.join("\n");
@@ -1418,6 +1542,14 @@ export class HubBotEngine {
     } else if (action.type === "launch_mission") {
       lines.push(`• 미션: #${action.mission_id}${action.mission_title ? ` ${clip(action.mission_title, 80)}` : ""}`);
       if (action.step_count) lines.push(`• 단계: ${action.step_count}개를 실제 업무로 생성·발송`);
+    } else if (action.type === "hide_task_room") {
+      const task = this.host.listTasks().find((entry) => entry.id === action.task_id);
+      lines.push(`• 업무: #${action.task_id}${task ? ` ${clip(task.title, 80)}` : ""}`);
+      lines.push(`• 작업: 채팅방목록에서 task:${action.task_id} 숨김 (완료된 업무방)`);
+    } else if (action.type === "hide_done_task_rooms") {
+      const doneCount = this.host.listTasks().filter((task) => task.status === "done").length;
+      lines.push(`• 대상: 완료(done) 업무방 ${doneCount}개`);
+      lines.push("• 작업: 완료된 업무방 전체 숨김 (진행 중 업무방은 유지)");
     }
     lines.push("", "이 작업을 지금 실행할까요?", "", choicesBlock([HUBBOT_CONFIRM_CHOICE, HUBBOT_CANCEL_CHOICE]));
     return lines.join("\n");
@@ -1455,6 +1587,8 @@ export class HubBotEngine {
       case "run_dream_cycle": return action.dry_run ? "Dreaming 미리보기" : "Dreaming 기억 통합";
       case "diagnose_stuck_task": return "막힌 작업 원인 진단";
       case "propose_harness_evolution": return `하네스 개선 제안: "${clip(action.hypothesis, 80)}"`;
+      case "hide_task_room": return `완료 업무방 숨김: task:${action.task_id}`;
+      case "hide_done_task_rooms": return "완료된 업무방 전체 숨김";
       default: return action.type;
     }
   }
@@ -1464,7 +1598,7 @@ export class HubBotEngine {
       case "get_fleet_status":
         return { ok: true, message: this.formatFleetStatus() };
       case "list_tasks":
-        return { ok: true, message: this.formatTasks(action.bot_id) };
+        return { ok: true, message: this.formatTasks(action.bot_id, action.status, action.limit) };
       case "list_pending_approvals":
         return { ok: true, message: this.formatApprovals() };
       case "get_onboarding_guide":
@@ -1533,9 +1667,45 @@ export class HubBotEngine {
           evidence: action.evidence,
           target_memory_id: action.target_memory_id,
         });
+      case "hide_task_room": {
+        if (!this.host.hideTaskRooms) return { ok: false, message: "업무방 숨김 기능을 사용할 수 없습니다." };
+        const task = this.host.listTasks().find((entry) => entry.id === action.task_id);
+        if (!task || task.status !== "done") {
+          return { ok: false, message: this.denialMessage(action) };
+        }
+        const result = this.host.hideTaskRooms({ task_ids: [action.task_id] });
+        return {
+          ok: true,
+          message: result.added_count > 0
+            ? `업무 #${action.task_id} "${clip(task.title, 60)}"의 주제방(task:${action.task_id})을(를) 채팅방 목록에서 숨겼습니다.`
+            : `업무 #${action.task_id} 주제방(task:${action.task_id})은(는) 이미 숨김 상태입니다.`,
+          data: { task_id: action.task_id, room_id: `task:${action.task_id}`, added_count: result.added_count, hidden_room_ids: result.hidden_room_ids },
+        };
+      }
+      case "hide_done_task_rooms": {
+        if (!this.host.hideDoneTaskRooms) return { ok: false, message: "업무방 숨김 기능을 사용할 수 없습니다." };
+        const result = this.host.hideDoneTaskRooms();
+        return {
+          ok: true,
+          message: result.added_count > 0
+            ? `완료된 업무방 ${result.added_count}개를 채팅방 목록에서 숨겼습니다. (진행 중 업무방은 그대로 둡니다.)`
+            : "새로 숨길 완료 업무방이 없습니다. (이미 모두 숨김 상태입니다.)",
+          data: { added_count: result.added_count, hidden_room_ids: result.hidden_room_ids },
+        };
+      }
       default:
         return { ok: false, message: "지원하지 않는 작업입니다." };
     }
+  }
+
+  /** Clear Korean refusal text for a governance-denied action. */
+  private denialMessage(action: HubBotAction): string {
+    if (action.type === "hide_task_room") {
+      const task = this.host.listTasks().find((entry) => entry.id === action.task_id);
+      if (!task) return `⛔ 업무 #${action.task_id}을(를) 찾을 수 없습니다.`;
+      return `⛔ 업무 #${task.id}은(는) 완료(done) 상태가 아니어서 숨길 수 없습니다 (현재: ${task.status}). 완료된 업무방만 숨길 수 있습니다.`;
+    }
+    return "⛔ 이 작업은 실행할 수 없습니다. 대상 봇을 확인해 주세요.";
   }
 
   private async runOrStage(
@@ -1545,7 +1715,7 @@ export class HubBotEngine {
   ): Promise<HubBotTurnResult> {
     const decision = evaluateHubBotAction(action, config.confirm_before_action, false, this.host);
     if (decision === "deny") {
-      return { text: "⛔ 이 작업은 실행할 수 없습니다. 대상 봇을 확인해 주세요." };
+      return { text: this.denialMessage(action) };
     }
     if (decision === "require_confirmation") {
       const summary = this.summaryForAction(action);
@@ -1563,7 +1733,7 @@ export class HubBotEngine {
       this.pending.delete(senderId);
       const decision = evaluateHubBotAction(pending.action, config.confirm_before_action, true, this.host);
       if (decision === "deny") {
-        return { text: "⛔ 대기 중이던 작업을 실행할 수 없습니다. 대상 봇 상태를 확인해 주세요." };
+        return { text: `⛔ 대기 중이던 작업을 실행할 수 없습니다.\n\n${this.denialMessage(pending.action)}` };
       }
       const result = await this.executeAction(pending.action);
       return {
@@ -1921,7 +2091,7 @@ export class HubBotEngine {
               role: "tool",
               tool_call_id: call.id,
               name: call.name,
-              content: JSON.stringify({ ok: false, error: "action denied by governance" }),
+              content: JSON.stringify({ ok: false, error: this.denialMessage(action) }),
             });
             continue;
           }

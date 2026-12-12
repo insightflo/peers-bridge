@@ -1306,11 +1306,23 @@ export async function probeHubBotDecision(input: {
   timeoutMs?: number;
 }): Promise<Record<string, unknown>> {
   const probeText = (input.probeText ?? HUBBOT_DECISION_PROBE_TEXT).slice(0, HUBBOT_DECISION_EXCERPT_MAX_CHARS);
+  // Connection tests for local System-1 runtimes may need a cold ONNX model
+  // load on CPU (4-6s), so they get the maximum timeout by default. Live chat
+  // routing keeps `runHubBotDecision`'s snappy 3_500ms default.
+  const config = (input.config ?? {}) as HubBotDecisionConfigLike;
+  const provider = normalizeDecisionProviderId(
+    pickOverrideString(input.override?.decision_provider, config.decision_provider),
+  );
+  const providerSpec = getDecisionProvider(provider);
+  const localColdLoad = provider === "local-ollaya"
+    || provider === "local-ollama"
+    || providerSpec?.allow_private_http === true;
+  const timeoutMs = input.timeoutMs ?? (localColdLoad ? HUBBOT_DECISION_TIMEOUT_MAX_MS : undefined);
   const result = await runHubBotDecision({
     userText: probeText,
     config: input.config,
     override: input.override,
-    timeoutMs: input.timeoutMs,
+    timeoutMs,
   });
   const threshold = input.override?.decision_confidence_threshold
     ?? (input.config as Record<string, unknown> | null | undefined)?.decision_confidence_threshold
