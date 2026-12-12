@@ -375,12 +375,18 @@ export interface HubBotDecisionGuards {
   explicitPeerTarget: string | null;
   /** Caller asked for a mutation (settings/delete/reset/approval). */
   explicitMutatingAction: boolean;
+  /**
+   * Caller is asking ABOUT bots / fleet / ownership (`봇`, `목록`, `담당`, `누구`).
+   * The peer section must survive context compression.
+   */
+  peerContextHint?: boolean;
   reasons: string[];
 }
 
 export const EMPTY_DECISION_GUARDS: HubBotDecisionGuards = Object.freeze({
   explicitPeerTarget: null,
   explicitMutatingAction: false,
+  peerContextHint: false,
   reasons: [] as string[],
 });
 
@@ -571,6 +577,10 @@ interface PeerNameCandidate {
   names: string[];
 }
 
+/**
+ * Names that may identify a peer in free text: id, alias, broker-resolved
+ * `display_name`, localized `agent_name` and the parent `host_name`.
+ */
 function collectPeerCandidates(hostSnapshot: unknown): PeerNameCandidate[] {
   const rows: unknown[] = Array.isArray(hostSnapshot)
     ? hostSnapshot
@@ -583,12 +593,23 @@ function collectPeerCandidates(hostSnapshot: unknown): PeerNameCandidate[] {
     const peer = row as Record<string, unknown>;
     const id = typeof peer.id === "string" ? peer.id.trim() : "";
     if (!id) continue;
-    const names = [id, peer.alias, peer.name, peer.display_name]
+    const names = [id, peer.alias, peer.name, peer.display_name, peer.agent_name, peer.host_name]
       .filter((value): value is string => typeof value === "string" && value.trim().length >= 2)
       .map((value) => value.trim().toLowerCase());
     if (names.length) out.push({ id, names: Array.from(new Set(names)) });
   }
   return out;
+}
+
+/**
+ * A message that asks ABOUT bots/fleet/ownership must keep the peer context —
+ * otherwise a compressed prompt can no longer name a single bot correctly.
+ */
+const PEER_CONTEXT_RE = /봇|목록|담당|누구|에이전트|호스트|bots?\b|agents?\b|which\s+bot/i;
+
+export function mentionsHubBotPeerContext(userText: unknown): boolean {
+  const text = typeof userText === "string" ? userText : "";
+  return PEER_CONTEXT_RE.test(text);
 }
 
 /**
@@ -619,8 +640,11 @@ export function collectHubBotDecisionGuards(userText: string, hostSnapshot?: unk
   const mutating = MUTATING_ACTION_RE.test(text);
   if (mutating) reasons.push("explicit_mutating_action");
 
+  const peerContextHint = mentionsHubBotPeerContext(text);
+  if (peerContextHint && !explicitPeerTarget) reasons.push("peer_context_hint");
+
   if (!reasons.length) reasons.push("no_guard");
-  return { explicitPeerTarget, explicitMutatingAction: mutating, reasons };
+  return { explicitPeerTarget, explicitMutatingAction: mutating, peerContextHint, reasons };
 }
 
 export interface HubBotTier0Result {
@@ -720,19 +744,30 @@ const INTENT_CONTEXT_PLAN: Readonly<Record<HubBotDecisionIntent, readonly HubBot
 
 /**
  * Keep only the DB facts the classified intent actually needs. This is what
- * makes `compressed_llm` cheaper than a full Stage-1/main-LLM prompt. An
- * explicit peer target always keeps the peer section (hard guard preserved).
+ * makes `compressed_llm` cheaper than a full Stage-1/main-LLM prompt.
+ *
+ * The peer section is ALWAYS preserved when the caller named a peer
+ * (`@헌터`, `비서`, …) or is asking about bots at all (`봇`, `목록`, `담당`,
+ * `누구`, or a known peer/host name in the message) — otherwise the model could
+ * answer a fleet question without ever seeing the fleet.
  */
 export function filterHubBotContextByDecision(
   fullContext: string,
   intent: unknown,
   hardGuards?: HubBotDecisionGuards | null,
+  userText = "",
 ): string {
   const text = fullContext ?? "";
   const sections = parseDecisionContextSections(text);
   if (!sections) return text;
   const wanted = new Set<string>(INTENT_CONTEXT_PLAN[normalizeDecisionIntent(intent)] ?? []);
-  if (hardGuards?.explicitPeerTarget) wanted.add("peers");
+  if (
+    hardGuards?.explicitPeerTarget
+    || hardGuards?.peerContextHint
+    || mentionsHubBotPeerContext(userText)
+  ) {
+    wanted.add("peers");
+  }
   const out: string[] = [];
   for (const name of HUBBOT_DECISION_CONTEXT_SECTIONS) {
     if (!wanted.has(name)) continue;

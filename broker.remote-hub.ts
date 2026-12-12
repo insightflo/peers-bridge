@@ -76,6 +76,10 @@ import {
   buildDefaultOperatingGuidelinesPrompt,
   buildHubBotSnapshot,
   buildHubBotWelcomeMessage,
+  classifyHubBotPeerCategory,
+  hostAssignmentRejectionMessage,
+  peerLabel,
+  resolvePeerLabel,
   type HubBotHost,
   type HubBotPeerView,
 } from "./hubbot_engine";
@@ -2137,34 +2141,97 @@ function hubBotActiveTaskCounts(tasks?: HubBotOpsTaskInfo[]): Map<string, number
  * Converts dashboard peer rows into HubBotPeerViews. Callers that already
  * fetched peers/tasks (e.g. snapshot()) pass them in so the same read is
  * reused instead of re-querying per consumer.
+ *
+ * Every broker-resolved identity field (`display_name`, `agent_name`,
+ * `host_name`, `kind`, `role`) is preserved and the canonical
+ * `peer_category` is attached so HubBot can never confuse a server·host
+ * runtime with an assignable agent bot.
  */
 function buildHubBotPeerViews(
   peers: Array<Record<string, unknown>>,
   tasks?: HubBotOpsTaskInfo[],
 ): HubBotPeerView[] {
   const activeCounts = hubBotActiveTaskCounts(tasks);
-  return peers.map((peer) => ({
-    id: String(peer.id ?? ""),
-    alias: (peer.alias as string | null) ?? null,
-    name: (peer.alias as string | null) ?? null,
-    kind: (peer.kind as string | null) ?? null,
-    role: (peer.role as string | null) ?? null,
-    status: peer.status === "offline" ? "offline" : "online",
-    activity: (peer.activity as string | null) ?? null,
-    activity_detail: (peer.activity_detail as string | null) ?? null,
-    backend_status: (peer.backend_status as string | null) ?? null,
-    backend_error: (peer.backend_error as string | null) ?? null,
-    host_id: (peer.host_id as string | null) ?? null,
-    managed: (peer.managed as number | null) ?? null,
-    active_tasks: activeCounts.get(String(peer.id ?? "")) ?? 0,
-    unanswered_count: Number(peer.unanswered_count ?? 0) || 0,
-    is_host_container: peer.kind === "openbot-host",
-    // Additive freshness hints for the ops watchdog: a `working` peer whose
-    // heartbeat is still fresh must not be reported as stalled/unanswered.
-    // HubBotPeerView stays the public contract; these are optional extras.
-    last_seen: (peer.last_seen as string | null) ?? null,
-    activity_updated_at: (peer.activity_updated_at as string | null) ?? null,
-  } as HubBotPeerView));
+  const hostNameById = new Map<string, string>();
+  for (const peer of peers) {
+    if (String(peer.kind ?? "") !== "openbot-host") continue;
+    const id = String(peer.id ?? "");
+    if (!id) continue;
+    const displayName = String(peer.display_name ?? "").trim();
+    const alias = String(peer.alias ?? "").trim();
+    hostNameById.set(id, displayName || alias || id);
+  }
+  return peers.map((peer) => {
+    const id = String(peer.id ?? "");
+    const alias = (peer.alias as string | null) ?? null;
+    const agentName = (peer.agent_name as string | null) ?? null;
+    const displayName = (peer.display_name as string | null) ?? null;
+    const hostId = (peer.host_id as string | null) ?? null;
+    const hostName = hostId ? (hostNameById.get(hostId) ?? null) : null;
+    const summary = (peer.summary as string | null) ?? null;
+    const view: HubBotPeerView = {
+      id,
+      alias,
+      display_name: displayName,
+      agent_name: agentName,
+      host_id: hostId,
+      host_name: hostName,
+      kind: (peer.kind as string | null) ?? null,
+      role: (peer.role as string | null) ?? null,
+      summary,
+      name: null,
+      status: peer.status === "offline" ? "offline" : "online",
+      activity: (peer.activity as string | null) ?? null,
+      activity_detail: (peer.activity_detail as string | null) ?? null,
+      backend_status: (peer.backend_status as string | null) ?? null,
+      backend_error: (peer.backend_error as string | null) ?? null,
+      managed: (peer.managed as number | null) ?? null,
+      active_tasks: activeCounts.get(id) ?? 0,
+      unanswered_count: Number(peer.unanswered_count ?? 0) || 0,
+      // Additive freshness hints for the ops watchdog: a `working` peer whose
+      // heartbeat is still fresh must not be reported as stalled/unanswered.
+      // HubBotPeerView stays the public contract; these are optional extras.
+      last_seen: (peer.last_seen as string | null) ?? null,
+      activity_updated_at: (peer.activity_updated_at as string | null) ?? null,
+    } as HubBotPeerView;
+    view.peer_category = classifyHubBotPeerCategory(view);
+    view.is_host_container = view.peer_category === "host";
+    // `name` is the friendly fallback: NEVER a raw `*-agent-<uuid>` code when a
+    // human display_name / agent_name exists.
+    view.name = resolvePeerLabel(view) || alias || displayName || agentName || id;
+    return view;
+  });
+}
+
+/** Friendly user-facing label for a peer id (never a raw `*-agent-<uuid>`). */
+function hubBotPeerLabel(id: string | null | undefined): string {
+  const target = (id ?? "").trim();
+  if (!target) return "";
+  const peers = buildHubBotPeerViews(dashboardPeers() as unknown as Array<Record<string, unknown>>);
+  const peer = peers.find((entry) => entry.id === target);
+  return peer ? peerLabel(peer) : target;
+}
+
+/**
+ * Rejects task delegation aimed at a server·host runtime.
+ *
+ * Hosts (`kind: "openbot-host"`) are monitoring/recovery targets only: work is
+ * always assigned to a real agent bot, and the rejection names the child agent
+ * bots that actually run on that host.
+ */
+function hubBotHostPeerRejection(
+  ids: Array<string | null | undefined>,
+): { ok: false; message: string } | null {
+  const targets = ids.map((id) => (id ?? "").trim()).filter(Boolean);
+  if (!targets.length) return null;
+  const peers = buildHubBotPeerViews(dashboardPeers() as unknown as Array<Record<string, unknown>>);
+  for (const target of targets) {
+    const peer = peers.find((entry) => entry.id === target);
+    if (!peer) continue;
+    if (classifyHubBotPeerCategory(peer) !== "host") continue;
+    return { ok: false, message: hostAssignmentRejectionMessage(peer, peers) };
+  }
+  return null;
 }
 
 const hubBotHostObject: HubBotHost = {
@@ -2189,6 +2256,8 @@ const hubBotHostObject: HubBotHost = {
     }));
   },
   async createTask(input) {
+    const hostRejection = hubBotHostPeerRejection(input.assignees ?? []);
+    if (hostRejection) return hostRejection;
     const result = handleCreateTask({
       title: input.title,
       description: hubBotOps.injectIntoText(input.description ?? ""),
@@ -2200,7 +2269,7 @@ const hubBotHostObject: HubBotHost = {
     }, HUBBOT_ID);
     const roomId = result.room?.id ?? result.task.room_id ?? `task:${result.task.id}`;
     const names = input.assignees
-      .map((id) => getPeer(id)?.alias || id)
+      .map((id) => hubBotPeerLabel(id))
       .join(", ");
     return {
       ok: true,
@@ -2211,20 +2280,24 @@ const hubBotHostObject: HubBotHost = {
   async reassignTask(input) {
     const task = getTaskById(input.task_id);
     if (!task) return { ok: false, message: `업무 #${input.task_id}을(를) 찾을 수 없습니다.` };
+    const hostRejection = hubBotHostPeerRejection([input.bot_id]);
+    if (hostRejection) return hostRejection;
     const updated = handlePatchTask(input.task_id, {
       assignees: [input.bot_id],
       description: hubBotOps.injectIntoText(task.description ?? ""),
-      add_update: `허브봇 재배치: ${input.from_bot_id ?? "이전 담당"} → ${input.bot_id}`,
+      add_update: `허브봇 재배치: ${input.from_bot_id ? hubBotPeerLabel(input.from_bot_id) : "이전 담당"} → ${hubBotPeerLabel(input.bot_id)}`,
       by: HUBBOT_ID,
     });
     const room = ensureTaskTopicRoom(getTaskById(updated.id)!);
     return {
       ok: true,
-      message: `업무 #${updated.id} "${updated.title}"을(를) ${getPeer(input.bot_id)?.alias || input.bot_id}에게 재배치했습니다.${room ? `\n• 주제방: ${room.id}` : ""}`,
+      message: `업무 #${updated.id} "${updated.title}"을(를) ${hubBotPeerLabel(input.bot_id)}에게 재배치했습니다.${room ? `\n• 주제방: ${room.id}` : ""}`,
       data: { task_id: updated.id, room_id: room?.id ?? updated.room_id ?? null, bot_id: input.bot_id },
     };
   },
   async sendMessageToBot(input) {
+    const hostRejection = hubBotHostPeerRejection([input.bot_id]);
+    if (hostRejection) return hostRejection;
     const result = handleSendMessage({
       from_id: HUBBOT_ID,
       to_id: input.bot_id,
@@ -2234,7 +2307,7 @@ const hubBotHostObject: HubBotHost = {
     return {
       ok: result.ok,
       message: result.ok
-        ? `${getPeer(input.bot_id)?.alias || input.bot_id}에게 메시지를 보냈습니다.`
+        ? `${hubBotPeerLabel(input.bot_id)}에게 메시지를 보냈습니다.`
         : `메시지 발송 실패: ${result.error ?? "unknown error"}`,
       data: result.message_id ? { message_id: result.message_id } : undefined,
     };
@@ -2638,6 +2711,40 @@ ensureHubBotSkillsSchema(db);
 const hubBotOps = new HubBotOps(db, hubBotOpsHost);
 const hubBotSkills = new HubBotSkillsManager(db, hubBotSettingStore);
 hubBotOps.setSkillsManager(hubBotSkills);
+
+/** `hub_settings` marker of the one-time startup auto-seed (v2 catalog). */
+const HUBBOT_DEFAULT_GUIDELINES_SEEDED_KEY = "hubbot_default_guidelines_seeded_v2";
+
+/**
+ * Idempotently seeds the public default operating guidelines. Only missing
+ * `default:<id>` guidelines are created: existing user memories are never
+ * modified and nothing is ever duplicated.
+ */
+function seedDefaultHubBotGuidelines(): {
+  created: SharedMemoryCard[];
+  skipped: number;
+  memories: SharedMemoryCard[];
+} {
+  return hubBotOps.seedDefaultGuidelines(HUBBOT_DEFAULT_GUIDELINES);
+}
+
+/**
+ * Runs ONCE per hub (guarded by the `hubbot_default_guidelines_seeded_v2`
+ * marker) so a freshly created hub boots with the full public guideline set,
+ * without ever resurrecting a guideline an operator deleted afterwards.
+ *
+ * `POST /api/hubbot/memories/seed-defaults` (기본 지침 불러오기) stays the
+ * explicit on-demand restore path.
+ */
+function ensureDefaultHubBotGuidelinesSeededOnce(): void {
+  try {
+    if ((hubBotSettingStore.getSetting(HUBBOT_DEFAULT_GUIDELINES_SEEDED_KEY) ?? "") === "1") return;
+    seedDefaultHubBotGuidelines();
+    hubBotSettingStore.setSetting(HUBBOT_DEFAULT_GUIDELINES_SEEDED_KEY, "1");
+  } catch {
+    // Auto-seeding must never block broker startup.
+  }
+}
 
 function syncHubBotMissionsForTask(taskId: number, taskStatus: string, latestUpdate: string): void {
   try {
@@ -3366,7 +3473,7 @@ async function handleHubBotOpsRoute(req: Request, url: URL, sub: string, method:
     }
   }
   if (method === "POST" && sub === "/memories/seed-defaults") {
-    const result = hubBotOps.seedDefaultGuidelines(HUBBOT_DEFAULT_GUIDELINES);
+    const result = seedDefaultHubBotGuidelines();
     broadcastSnapshot();
     return Response.json({
       ok: true,
@@ -15166,6 +15273,9 @@ restoreRecentCloudPeers();
 restorePendingWakeTimers();
 syncVoiceEnvFile(getVoiceSttConfig());
 cleanStalePeers();
+// Built-in `peers-bridge` ops bot: ship the public default operating guidelines
+// on first boot (idempotent, public-only, never resurrects deleted rules).
+ensureDefaultHubBotGuidelinesSeededOnce();
 const stalePeersTimer = setInterval(cleanStalePeers, 30_000);
 gcAttachments();
 const gcAttachmentsTimer = setInterval(gcAttachments, ATTACHMENT_GC_MS);

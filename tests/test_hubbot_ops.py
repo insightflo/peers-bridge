@@ -30,6 +30,10 @@ BROKER_PATH = REPO_ROOT / "broker.remote-hub.ts"
 OPS_PATH = REPO_ROOT / "hubbot_ops.ts"
 TOKEN = "test-hubbot-ops-token"
 
+# The broker idempotently auto-seeds the public default operating guidelines once
+# at startup (`hub_settings.hubbot_default_guidelines_seeded_v2`).
+SEEDED_DEFAULT_GUIDELINE_COUNT = 8
+
 MOCK_CLI_STATUS_JSON = json.dumps(
     {
         "codex": {"installed": False, "logged_in": False, "detail": "CLI 미설치"},
@@ -276,6 +280,59 @@ class HubBotOpsTestCase(unittest.TestCase):
             self.sqlite_exec("UPDATE peers SET status = 'online' WHERE id = ?", (peer_id,))
         return peer_id
 
+    # -- OpenBot host + child agent fixtures -------------------------------
+    # A server·host runtime (`kind: "openbot-host"`) with two child agent bots
+    # whose aliases are raw `*-agent-<uuid>` codes and whose real names live in
+    # `host_agents` (exactly how a real deployment looks).
+    HOST_AGENTS = [{"id": "e7d1e4c4", "name": "헌터"}, {"id": "b2c3d4e5", "name": "비서"}]
+
+    def register_host(self, alias: str = "OpenBot-Mac", agents: list[dict[str, Any]] | None = None) -> str:
+        status, payload = self.request(
+            "POST",
+            "/register",
+            {
+                "pid": os.getpid(),
+                "parent_pid": 1,
+                "logical_name": alias,
+                "cwd": f"/host/{alias}",
+                "git_root": None,
+                "tty": None,
+                "summary": "OpenBot host runtime",
+                "kind": "openbot-host",
+                "agents": self.HOST_AGENTS if agents is None else agents,
+            },
+        )
+        self.assertEqual(status, 200, payload)
+        return str(payload["id"])
+
+    def create_host_agent(self, host_id: str, agent_id: str, host_alias: str = "OpenBot-Mac") -> str:
+        status, payload = self.request(
+            "POST",
+            "/api/peers",
+            {
+                "alias": f"{host_alias}-agent-{agent_id}",
+                "kind": "openbot",
+                "host_id": host_id,
+                "agent_id": agent_id,
+                "summary": f"managed openbot agent {agent_id}",
+            },
+        )
+        self.assertEqual(status, 201, payload)
+        return str(payload["id"])
+
+    def host_fleet(self, host_alias: str = "OpenBot-Mac") -> dict[str, str]:
+        """Host runtime + its two child agent bots (헌터 online, 비서 online)."""
+        host_id = self.register_host(host_alias)
+        hunter = self.create_host_agent(host_id, "e7d1e4c4", host_alias)
+        assistant = self.create_host_agent(host_id, "b2c3d4e5", host_alias)
+        return {"host": host_id, "hunter": hunter, "assistant": assistant}
+
+    def peer_label(self, peer_id: str) -> str:
+        for peer in self.request("GET", "/api/peers")[1]["peers"]:
+            if peer["id"] == peer_id:
+                return str(peer.get("display_name") or peer.get("alias") or peer_id)
+        return peer_id
+
     def sqlite_exec(self, sql: str, params: tuple[Any, ...] = ()) -> None:
         conn = sqlite3.connect(self.db_path, timeout=5)
         try:
@@ -297,6 +354,16 @@ class HubBotOpsTestCase(unittest.TestCase):
         status, payload = self.request("GET", "/api/snapshot")
         self.assertEqual(status, 200, payload)
         return payload
+
+    def memories(self, *, active_only: bool = False) -> list[dict[str, Any]]:
+        query = "?active_only=1" if active_only else ""
+        status, payload = self.request("GET", f"/api/hubbot/memories{query}")
+        self.assertEqual(status, 200, payload)
+        return list(payload.get("memories") or [])
+
+    def user_memories(self, *, active_only: bool = False) -> list[dict[str, Any]]:
+        """Operator-created memories only (startup auto-seeded defaults filtered out)."""
+        return [m for m in self.memories(active_only=active_only) if m.get("source_bot") != "hubbot-default"]
 
     def messages(self, room_id: str = "direct:hubbot") -> list[dict[str, Any]]:
         status, payload = self.request("GET", f"/api/messages?room_id={urllib.parse.quote(room_id)}&limit=200")
@@ -361,7 +428,7 @@ class SnapshotAndConfigTests(HubBotOpsTestCase):
         self.assertTrue(hubbot["proactive_watchdog"])
         self.assertEqual(hubbot["stall_threshold_minutes"], 15)
         self.assertEqual(hubbot["needs_you_count"], 0)
-        self.assertEqual(hubbot["active_memories_count"], 0)
+        self.assertEqual(hubbot["active_memories_count"], SEEDED_DEFAULT_GUIDELINE_COUNT)
         self.assertEqual(hubbot["running_missions_count"], 0)
         # Existing contracts stay untouched.
         self.assertEqual(snap["peers"], [])
@@ -384,7 +451,7 @@ class SnapshotAndConfigTests(HubBotOpsTestCase):
 
         snap = self.snapshot()
         hubbot = snap["hubbot"]
-        self.assertEqual(hubbot["active_memories_count"], 1)
+        self.assertEqual(hubbot["active_memories_count"], SEEDED_DEFAULT_GUIDELINE_COUNT + 1)
         self.assertGreaterEqual(hubbot["needs_you_count"], 2)
         self.assertIsNotNone(human)
 
@@ -582,7 +649,8 @@ class SharedMemoryTests(HubBotOpsTestCase):
 
         status, payload = self.request("GET", "/api/hubbot/memories")
         self.assertEqual(status, 200, payload)
-        self.assertEqual(len(payload["memories"]), 1)
+        self.assertEqual(len(self.memories()), SEEDED_DEFAULT_GUIDELINE_COUNT + 1)
+        self.assertEqual(len(self.user_memories()), 1)
 
         status, payload = self.request("GET", "/hubbot/memories")
         self.assertEqual(status, 200, payload)
@@ -593,7 +661,8 @@ class SharedMemoryTests(HubBotOpsTestCase):
         self.assertFalse(payload["memory"]["active"])
         status, payload = self.request("GET", "/api/hubbot/memories?active_only=1")
         self.assertEqual(status, 200, payload)
-        self.assertEqual(payload["memories"], [])
+        self.assertEqual(self.user_memories(active_only=True), [])
+        self.assertEqual(len(payload["memories"]), SEEDED_DEFAULT_GUIDELINE_COUNT)
 
         status, payload = self.request("DELETE", f"/hubbot/memories/{memory['id']}")
         self.assertEqual(status, 200, payload)
@@ -626,8 +695,8 @@ class SharedMemoryTests(HubBotOpsTestCase):
         self.assertIn("공유 규칙을 저장", reply["text"])
         status, payload = self.request("GET", "/api/hubbot/memories")
         self.assertEqual(status, 200, payload)
-        self.assertEqual(len(payload["memories"]), 1)
-        memory = payload["memories"][0]
+        self.assertEqual(len(self.memories()), SEEDED_DEFAULT_GUIDELINE_COUNT + 1)
+        memory = next(m for m in payload["memories"] if m["title"] == "배포 규칙")
         self.assertEqual(memory["title"], "배포 규칙")
         self.assertIn("금요일 18시 이후", memory["rule"])
         listed = self.ask_hubbot(human, "공유 규칙 보여줘")
@@ -718,7 +787,7 @@ class MissionTests(HubBotOpsTestCase):
 
         snap = self.snapshot()
         self.assertEqual(snap["hubbot"]["running_missions_count"], 1)
-        self.assertEqual(snap["hubbot"]["active_memories_count"], 1)
+        self.assertEqual(snap["hubbot"]["active_memories_count"], SEEDED_DEFAULT_GUIDELINE_COUNT + 1)
         task_ids = [step["task_id"] for step in launched["steps"]]
         tasks = {task["id"]: task for task in snap["tasks"]}
         rooms = {room["id"]: room for room in snap["rooms"]}
@@ -780,6 +849,187 @@ class MissionTests(HubBotOpsTestCase):
 
         status, payload = self.request("POST", f"/api/hubbot/missions/{mission['id']}/cancel", {})
         self.assertEqual(status, 200, payload)
+
+
+HOST_VS_AGENT_SCRIPT = """
+import {{
+  autoPlanMission,
+  buildPeerLabelMap,
+  listIdleBots,
+  recommendIdleBot,
+}} from {ops_path};
+import {{
+  classifyHubBotPeerCategory,
+  hostAssignmentRejectionMessage,
+  isAssignableWorkerBot,
+  peerLabel,
+}} from {engine_path};
+
+const host = {{
+  id: "host-mac",
+  alias: "OpenBot-Mac",
+  display_name: "OpenBot-Mac",
+  name: "OpenBot-Mac",
+  kind: "openbot-host",
+  role: "openbot",
+  status: "online",
+  activity: "idle",
+  summary: "OpenBot host runtime",
+  active_tasks: 0,
+  unanswered_count: 0,
+}};
+const hunter = {{
+  id: "peer-hunter",
+  alias: "OpenBot-Mac-agent-e7d1e4c4",
+  agent_name: "헌터",
+  display_name: "헌터",
+  name: "헌터",
+  kind: "openbot",
+  role: "openbot",
+  host_id: "host-mac",
+  host_name: "OpenBot-Mac",
+  status: "online",
+  activity: "idle",
+  summary: "Representative agent 헌터 on OpenBot-Mac",
+  active_tasks: 0,
+  unanswered_count: 0,
+}};
+const assistant = {{ ...hunter, id: "peer-assistant", alias: "OpenBot-Mac-agent-b2c3d4e5", agent_name: "비서", display_name: "비서", name: "비서", summary: "Representative agent 비서 on OpenBot-Mac" }};
+const busy = {{ ...hunter, id: "peer-busy", alias: "BusyBot", agent_name: null, display_name: "BusyBot", name: "BusyBot", host_id: null, host_name: null, summary: "BusyBot test peer", active_tasks: 2 }};
+const peers = [host, hunter, assistant, busy];
+const labels = buildPeerLabelMap(peers);
+const plan = autoPlanMission("결제 화면 개선, 알림 문구 정리, 배포 점검", peers);
+console.log(JSON.stringify({{
+  categories: peers.map((p) => classifyHubBotPeerCategory(p)),
+  assignable: peers.filter(isAssignableWorkerBot).map((p) => p.id),
+  labels: Object.fromEntries(labels),
+  peerLabels: peers.map((p) => peerLabel(p)),
+  idle: listIdleBots(peers).map((p) => p.id),
+  idleWithCounts: listIdleBots(peers, new Map([["peer-hunter", 1]])).map((p) => p.id),
+  recommended: recommendIdleBot(peers)?.id ?? null,
+  recommendedAvoidingBusy: recommendIdleBot([host, busy])?.id ?? null,
+  planAssignees: plan.map((s) => s.assignee_id),
+  planNames: plan.map((s) => s.assignee_name),
+  planTitles: plan.map((s) => s.title),
+  rejection: hostAssignmentRejectionMessage(host, peers),
+}}));
+"""
+
+
+class HostVsAgentBotTests(HubBotOpsTestCase):
+    """Server·host runtimes must never look like assignable agent bots."""
+
+    def _bun(self) -> dict[str, Any]:
+        script = HOST_VS_AGENT_SCRIPT.format(
+            ops_path=json.dumps(str(OPS_PATH)),
+            engine_path=json.dumps(str(REPO_ROOT / "hubbot_engine.ts")),
+        )
+        return _run_bun_script(script)
+
+    def test_pure_helpers_classify_and_plan_only_agent_bots(self) -> None:
+        out = self._bun()
+        self.assertEqual(out["categories"], ["host", "agent_bot", "agent_bot", "agent_bot"])
+        self.assertNotIn("host-mac", out["assignable"])
+        self.assertEqual(out["assignable"], ["peer-hunter", "peer-assistant", "peer-busy"])
+        # Friendly labels only: the raw `*-agent-<uuid>` alias must never surface.
+        self.assertEqual(out["peerLabels"][0], "OpenBot-Mac")
+        self.assertEqual(out["peerLabels"][1], "헌터 (OpenBot-Mac)")
+        self.assertNotIn("agent-e7d1e4c4", json.dumps(out))
+        self.assertNotIn("agent-b2c3d4e5", json.dumps(out))
+        self.assertIn(out["recommended"], {"peer-hunter", "peer-assistant"})
+        # Only a host is left: no recommendation at all (never a host fallback).
+        self.assertIsNone(out["recommendedAvoidingBusy"])
+        self.assertNotIn("host-mac", out["idle"])
+        self.assertNotIn("peer-busy", out["idle"])
+        self.assertNotIn("peer-hunter", out["idleWithCounts"])
+        self.assertNotIn("host-mac", out["planAssignees"])
+        self.assertEqual(len(out["planAssignees"]), 3)
+        self.assertTrue(all("agent-" not in name for name in out["planNames"]), out["planNames"])
+        self.assertTrue(any("헌터" in name for name in out["planNames"]), out["planNames"])
+        self.assertIn("서버·호스트", out["rejection"])
+        self.assertIn("헌터", out["rejection"])
+        self.assertIn("비서", out["rejection"])
+
+    def test_briefing_idle_bots_exclude_host_runtimes(self) -> None:
+        fleet = self.host_fleet()
+        self.create_peer("PlainIdleBot")
+        status, payload = self.request("GET", "/api/hubbot/briefing")
+        self.assertEqual(status, 200, payload)
+        briefing = payload["briefing"]
+        idle_ids = {bot["id"] for bot in briefing["idle_bots"]}
+        self.assertNotIn(fleet["host"], idle_ids)
+        self.assertIn(fleet["hunter"], idle_ids)
+        self.assertIn(fleet["assistant"], idle_ids)
+        idle_names = {bot["name"] for bot in briefing["idle_bots"]}
+        self.assertNotIn("OpenBot-Mac", idle_names)
+        self.assertNotIn("OpenBot-Mac-agent-e7d1e4c4", idle_names)
+        self.assertTrue(any("헌터" in name for name in idle_names), idle_names)
+
+    def test_mission_auto_plan_never_assigns_a_host(self) -> None:
+        fleet = self.host_fleet()
+        status, payload = self.request("POST", "/api/hubbot/missions", {"goal": "결제 화면 개선, 알림 문구 정리"})
+        self.assertEqual(status, 201, payload)
+        mission = payload["mission"]
+        assignees = [step["assignee_id"] for step in mission["steps"]]
+        self.assertNotIn(fleet["host"], assignees)
+        self.assertEqual(set(assignees), {fleet["hunter"], fleet["assistant"]})
+        self.assertEqual(len(assignees), 2)
+        names = [step["assignee_name"] for step in mission["steps"]]
+        self.assertTrue(all("agent-" not in name for name in names), names)
+        self.assertTrue(any("헌터" in name for name in names), names)
+
+    def test_mission_rejects_explicit_host_assignee_with_child_bots(self) -> None:
+        fleet = self.host_fleet()
+        status, payload = self.request(
+            "POST",
+            "/api/hubbot/missions",
+            {"goal": "결제 화면 개선", "steps": [{"title": "결제 화면 개선", "assignee_id": fleet["host"]}]},
+        )
+        self.assertEqual(status, 400, payload)
+        message = str(payload.get("message") or payload.get("error") or "")
+        self.assertIn("OpenBot-Mac", message)
+        self.assertIn("서버·호스트", message)
+        self.assertIn("헌터", message)
+        self.assertIn("비서", message)
+        self.assertIn("배정", message)
+        self.assertNotIn("OpenBot-Mac-agent-e7d1e4c4", message)
+        # Nothing was persisted.
+        status, listed = self.request("GET", "/api/hubbot/missions")
+        self.assertEqual(status, 200, listed)
+        self.assertEqual(listed["missions"], [])
+
+    def test_mission_launch_rejects_a_host_assignee(self) -> None:
+        fleet = self.host_fleet()
+        status, payload = self.request("POST", "/api/hubbot/missions", {"goal": "결제 화면 개선"})
+        self.assertEqual(status, 201, payload)
+        mission = payload["mission"]
+        # Simulate a mission draft that was persisted with a host assignee.
+        self.sqlite_exec(
+            "UPDATE hubbot_missions SET steps_json = ? WHERE id = ?",
+            (
+                json.dumps([
+                    {
+                        "index": 1,
+                        "title": "결제 화면 개선",
+                        "instruction": "화면 개선",
+                        "assignee_id": fleet["host"],
+                        "assignee_name": "OpenBot-Mac",
+                        "task_id": None,
+                        "room_id": "",
+                        "status": "pending",
+                        "latest_update": "",
+                    }
+                ]),
+                mission["id"],
+            ),
+        )
+        status, payload = self.request("POST", f"/api/hubbot/missions/{mission['id']}/launch", {})
+        self.assertEqual(status, 400, payload)
+        self.assertIn("헌터", str(payload.get("message") or ""))
+        status, tasks = self.request("GET", "/api/tasks")
+        self.assertEqual(status, 200, tasks)
+        self.assertEqual(tasks["tasks"], [])
+
 
 class WorkingBotWatchdogTests(HubBotOpsTestCase):
     """Gate: an actively working bot must never be flagged as 미응답 / 멈춤."""

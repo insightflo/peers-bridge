@@ -61,42 +61,56 @@ export const HUBBOT_DEFAULT_GUIDELINES: readonly HubBotDefaultGuideline[] = [
     category: "intake",
     title: "현황 우선 파악",
     rule: "요청을 받으면 먼저 연결된 봇·진행 중 업무·승인 대기 현황을 확인하고 핵심 상태를 1~2문장으로 요약한 뒤 실행한다.",
-    tags: ["intake", "status", "summary"],
+    tags: ["intake", "status", "summary", "default:status-first"],
   },
   {
     id: "balanced-delegation",
     category: "delegation",
     title: "부하 분산·적합 봇 위임",
     rule: "작업이 몰린 봇보다 유휴 상태이면서 역할에 맞는 봇에 우선 배정하고, 위임 시 목표·범위·완료 검증 기준을 함께 명시한다.",
-    tags: ["delegation", "load-balancing", "verification"],
+    tags: ["delegation", "load-balancing", "verification", "default:balanced-delegation"],
   },
   {
     id: "long-task-isolation",
     category: "rooms",
     title: "긴 작업·병렬 작업 업무방 분리",
     rule: "단답·간단 조회는 현재 대화방에서 바로 답하고, 다단계·장시간 작업은 별도 업무방이나 미션으로 분리해 진행 상황과 결과를 추적한다.",
-    tags: ["rooms", "missions", "long-running"],
+    tags: ["rooms", "missions", "long-running", "default:long-task-isolation"],
   },
   {
     id: "approval-gate",
     category: "safety",
     title: "위험 작업 승인 게이트",
     rule: "삭제·배포·외부 전송·설정 덮어쓰기 등 되돌리기 어려운 변경은 실행 전에 반드시 사용자 승인을 요청하며 영향 범위와 대안을 간결히 제시한다.",
-    tags: ["safety", "approval", "irreversible"],
+    tags: ["safety", "approval", "irreversible", "default:approval-gate"],
   },
   {
     id: "stall-recovery",
     category: "reliability",
     title: "장애·정체 원인 진단 및 복구 안내",
     rule: "봇 응답 지연·정체·오프라인이 감지되면 맹목적 재시도 대신 원인을 먼저 진단하고 복구 방법 또는 대체 봇 전환안을 제시한다.",
-    tags: ["reliability", "diagnosis", "recovery"],
+    tags: ["reliability", "diagnosis", "recovery", "default:stall-recovery"],
   },
   {
     id: "concise-ops-memory",
     category: "reporting",
     title: "간결 보고 및 검증된 교훈 축적",
     rule: "보고는 핵심 결론·변경 사항·남은 액션 순으로 간결히 작성하고, 반복되는 운영 이슈는 검증된 근거와 함께 공유 운영 규칙으로 기록한다.",
-    tags: ["reporting", "memory", "evidence"],
+    tags: ["reporting", "memory", "evidence", "default:concise-ops-memory"],
+  },
+  {
+    id: "host_vs_agent_separation",
+    category: "topology",
+    title: "서버 환경(호스트)과 실제 에이전트 봇 구분",
+    rule: "openbot-host 등 서버·실행 환경 호스트는 상태 모니터링·복구 대상일 뿐 업무 배정·유휴 추천 대상에서 제외하고, 실제 에이전트 봇에만 업무를 배정한다.",
+    tags: ["topology", "host", "assignment", "default:host_vs_agent_separation"],
+  },
+  {
+    id: "display_name_only",
+    category: "reporting",
+    title: "내부 코드·UUID 금지, 표시 이름 우선 호칭",
+    rule: "봇을 안내할 때 내부 ID나 *-agent-<uuid> 코드 대신 등록된 표시 이름(display_name)으로 말하고, 필요 시 소속 호스트만 괄호로 보조 표기한다.",
+    tags: ["reporting", "naming", "display-name", "default:display_name_only"],
   },
 ];
 
@@ -110,6 +124,33 @@ export function buildDefaultOperatingGuidelinesPrompt(): string {
   return lines.join("\n");
 }
 
+/**
+ * Deployment-safe core `peers-bridge` operating knowledge. This block is ALWAYS
+ * embedded in the built-in system prompt so HubBot stays correct even on a hub
+ * whose shared memories were never seeded (or were fully deleted).
+ *
+ * It intentionally names no host, machine or person: every deployment gets the
+ * exact same text.
+ */
+export const HUBBOT_CORE_OPS_PRINCIPLES: readonly string[] = [
+  "호스트/서버 환경(openbot-host 등)은 실행 환경일 뿐 업무 배정 대상이 아니다. 업무·유휴 추천은 실제 에이전트 봇에게만 한다.",
+  "봇을 부를 때는 등록된 표시 이름(display_name)만 쓰고, id나 *-agent-<uuid> 같은 내부 코드는 사용자에게 말하지 않는다.",
+  "업무 흐름은 queued → in_progress → review(담당 봇 완료 보고) → 사람의 '완료 확인' 후 done 이다.",
+  "대화방은 direct:hubbot(운영 상담), direct:<봇>, task:<번호>(업무방), peer:<봇A>:<봇B>(봇 간)로 분리한다.",
+  "삭제·배포·외부 전송·설정 변경 등 되돌리기 어려운 작업은 실행 전에 반드시 승인을 받는다.",
+  "API 키·토큰·비밀번호 등 비밀값은 출력·요약·인용하지 않는다.",
+  "음성 통화 중에는 마크다운 없이 1~3문장의 짧은 구어체로 답한다.",
+];
+
+/** Always-embedded public `peers-bridge` ops knowledge block for the LLM prompt. */
+export function buildHubBotCoreOpsPrompt(): string {
+  const lines = ["[peers-bridge 운영 핵심 지식 — 항상 적용]"];
+  HUBBOT_CORE_OPS_PRINCIPLES.forEach((rule, index) => {
+    lines.push(`${index + 1}. ${rule}`);
+  });
+  return lines.join("\n");
+}
+
 export type HubBotActivity = "idle" | "working";
 export type HubBotGovernanceDecision = "allow" | "require_confirmation" | "deny";
 
@@ -117,6 +158,10 @@ export interface HubBotPeerView {
   id: string;
   alias: string | null;
   name?: string | null;
+  /** Broker-resolved friendly name (e.g. "헌터", "섭스", "맥대표"). */
+  display_name?: string | null;
+  /** Localized agent name reported by the host for child agent bots. */
+  agent_name?: string | null;
   kind?: string | null;
   role?: string | null;
   status: "online" | "offline";
@@ -125,10 +170,128 @@ export interface HubBotPeerView {
   backend_status?: string | null;
   backend_error?: string | null;
   host_id?: string | null;
+  /** Friendly name of `host_id` (e.g. "OpenBot-Mac"), never a raw UUID. */
+  host_name?: string | null;
+  summary?: string | null;
+  /** Canonical classification: server host vs assignable agent bot vs human. */
+  peer_category?: HubBotPeerCategory;
   managed?: boolean | number | null;
   active_tasks: number;
   unanswered_count: number;
   is_host_container?: boolean;
+}
+
+/** Backwards-compatible alias for the public peer contract. */
+export type HubBotPeerInfo = HubBotPeerView;
+
+export type HubBotPeerCategory = "host" | "agent_bot" | "human";
+
+/** Raw internal identifiers that must never be shown to a human. */
+const RAW_PEER_CODE_RE = /(?:^|[-_])agent[-_][0-9a-z]{4,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/i;
+
+export function isRawPeerCode(value: unknown): boolean {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!text) return false;
+  return RAW_PEER_CODE_RE.test(text);
+}
+
+/** `Representative agent 비서 on OpenBot-Mac` → `비서`. */
+export function cleanPeerSummaryLabel(summary: unknown): string {
+  const text = typeof summary === "string" ? summary.replace(/\s+/g, " ").trim() : "";
+  if (!text) return "";
+  return text
+    .replace(/^representative\s+agent\s+/i, "")
+    .replace(/\s+on\s+\S.*$/i, "")
+    .trim();
+}
+
+/**
+ * Single source of truth for the user-facing peer label.
+ *
+ * Precedence: `display_name` → `agent_name` → non-UUID `alias` → cleaned
+ * `summary` → `alias` → `id`. Raw `*-agent-<uuid>` codes are only ever used as
+ * the last resort before `id`.
+ */
+export function resolvePeerLabel(peer: HubBotPeerView | null | undefined): string {
+  if (!peer) return "";
+  const displayName = (peer.display_name ?? "").trim();
+  if (displayName && !isRawPeerCode(displayName)) return displayName;
+  const agentName = (peer.agent_name ?? "").trim();
+  if (agentName && !isRawPeerCode(agentName)) return agentName;
+  const alias = (peer.alias ?? "").trim();
+  if (alias && !isRawPeerCode(alias)) return alias;
+  const summaryLabel = cleanPeerSummaryLabel(peer.summary);
+  if (summaryLabel && !isRawPeerCode(summaryLabel)) return summaryLabel;
+  if (alias) return alias;
+  const name = (peer.name ?? "").trim();
+  if (name) return name;
+  if (displayName) return displayName;
+  return (peer.id ?? "").trim();
+}
+
+/**
+ * User-facing label. A child agent bot is disambiguated with its HOST NAME
+ * (`헌터 (OpenBot-Mac)`), never with an internal id/UUID.
+ */
+export function peerLabel(peer: HubBotPeerView): string {
+  const base = resolvePeerLabel(peer);
+  if (!base) return (peer?.id ?? "").trim();
+  const hostName = (peer?.host_name ?? "").trim();
+  if (hostName && !base.includes(hostName)) return `${base} (${hostName})`;
+  return base;
+}
+
+/** Canonical peer classification used by every HubBot surface. */
+export function classifyHubBotPeerCategory(peer: HubBotPeerView | null | undefined): HubBotPeerCategory {
+  if (!peer) return "agent_bot";
+  if ((peer.role ?? "").toLowerCase() === "human") return "human";
+  const kind = (peer.kind ?? "").toLowerCase();
+  if (kind === "openbot-host" || kind === "host") return "host";
+  const hostId = (peer.host_id ?? "").trim();
+  if (!hostId && /\bhost\b|호스트/i.test(peer.summary ?? "")) return "host";
+  return "agent_bot";
+}
+
+/**
+ * Strictly assignable worker bots: real agent bots only — never a server host
+ * environment, never a human operator and never HubBot itself.
+ */
+export function isAssignableWorkerBot(peer: HubBotPeerView | null | undefined): boolean {
+  if (!peer) return false;
+  const id = (peer.id ?? "").trim();
+  if (!id || id === HUBBOT_ID) return false;
+  const kind = (peer.kind ?? "").toLowerCase();
+  if (kind === "hubbot") return false;
+  return classifyHubBotPeerCategory(peer) === "agent_bot";
+}
+
+/** Child agent bots running on a host runtime. */
+export function hostChildAgentBots(host: HubBotPeerView, peers: HubBotPeerView[]): HubBotPeerView[] {
+  const hostId = (host?.id ?? "").trim();
+  if (!hostId) return [];
+  return peers.filter(
+    (peer) => (peer.host_id ?? "").trim() === hostId && peer.id !== hostId && isAssignableWorkerBot(peer),
+  );
+}
+
+/**
+ * Helpful Korean rejection for a direct task assignment aimed at a server host.
+ * Always names the real child agent bots that CAN take the work.
+ */
+export function hostAssignmentRejectionMessage(host: HubBotPeerView, peers: HubBotPeerView[]): string {
+  const hostName = resolvePeerLabel(host) || host.id;
+  const childNames = hostChildAgentBots(host, peers).map((peer) => resolvePeerLabel(peer)).filter(Boolean);
+  const lines = [
+    `🖥️ **${hostName}**은(는) 서버·호스트 실행 환경이라 업무를 직접 배정할 수 없어요.`,
+    "업무는 이 호스트에서 실행 중인 실제 에이전트 봇에게 배정해 주세요.",
+  ];
+  if (childNames.length) {
+    lines.push(`• 배정 가능한 에이전트 봇: ${childNames.map((name) => `**${name}**`).join(", ")}`);
+  } else {
+    lines.push("• 지금 이 호스트에서 확인된 에이전트 봇이 없습니다. 봇을 먼저 실행·연결해 주세요.");
+  }
+  lines.push("", "호스트 환경은 상태 모니터링과 복구(재연결·재시작)에만 사용합니다.");
+  return lines.join("\n");
 }
 
 export interface HubBotTaskInfo {
@@ -336,14 +499,124 @@ export function isHubBotCancelText(text: string): boolean {
   return value === HUBBOT_CANCEL_CHOICE.toLowerCase() || /^(?:❌\s*)?(?:취소|중단|그만|아니|no|cancel|stop)$/i.test(value);
 }
 
-function peerLabel(peer: HubBotPeerView): string {
-  const alias = (peer.alias ?? "").trim();
-  const name = (peer.name ?? "").trim();
-  return alias || name || peer.id;
-}
-
 function isHuman(peer: HubBotPeerView): boolean {
   return (peer.role ?? "").toLowerCase() === "human";
+}
+
+export interface HubBotPeerPromptSections {
+  agentBots: string;
+  hosts: string;
+}
+
+/**
+ * Split the fleet into the TWO blocks the LLM must never confuse:
+ *  1. real agent bots (assignable / conversational)
+ *  2. server·host runtimes (monitoring·recovery only, never assignable)
+ */
+export function buildHubBotPeerPromptSections(
+  peers: readonly HubBotPeerView[],
+  opts: { includeIds?: boolean; maxEntries?: number } = {},
+): HubBotPeerPromptSections {
+  const includeIds = opts.includeIds === true;
+  const maxEntries = Math.max(1, opts.maxEntries ?? 24);
+  const agentBots = peers.filter((peer) => isAssignableWorkerBot(peer)).slice(0, maxEntries);
+  const hosts = peers.filter((peer) => classifyHubBotPeerCategory(peer) === "host").slice(0, maxEntries);
+  const statusOf = (peer: HubBotPeerView): string => (peer.status === "offline" ? "offline" : "online");
+
+  const agentLines = agentBots.length
+    ? agentBots.map((peer) => {
+      const parts = [
+        `• ${resolvePeerLabel(peer)}`,
+        `상태 ${statusOf(peer)}`,
+        `활동 ${(peer.activity ?? "idle") || "idle"}`,
+        `업무 ${peer.active_tasks ?? 0}개`,
+        `미응답 ${peer.unanswered_count ?? 0}`,
+      ];
+      const hostName = (peer.host_name ?? "").trim();
+      if (hostName) parts.push(`host: ${hostName}`);
+      if (includeIds && peer.id) parts.push(`id: ${peer.id}`);
+      return parts.join(" · ");
+    })
+    : ["• 없음"];
+
+  const hostLines = hosts.length
+    ? hosts.map((host) => {
+      const children = hostChildAgentBots(host, peers);
+      const parts = [
+        `• ${resolvePeerLabel(host)}`,
+        `상태 ${statusOf(host)}`,
+        `하위 에이전트 ${children.length}대`,
+        children.length ? `(${children.map((child) => resolvePeerLabel(child)).join(", ")})` : "",
+        "업무 배정 불가",
+      ].filter(Boolean);
+      if (includeIds && host.id) parts.push(`id: ${host.id}`);
+      return parts.join(" · ");
+    })
+    : ["• 없음"];
+
+  return {
+    agentBots: [
+      "[실제 에이전트 봇 목록 (업무 배정·대화 가능)]",
+      ...agentLines,
+      agentBots.length
+        ? "규칙: 사용자에게 답할 때는 반드시 display_name(표시 이름)으로만 부르고, id나 *-agent-<uuid> 내부 코드를 절대 말하지 마세요."
+        : "",
+    ].filter(Boolean).join("\n"),
+    hosts: [
+      "[서버·호스트 환경 목록 (모니터링·복구 전용 — 업무 배정 절대 금지)]",
+      ...hostLines,
+      hosts.length
+        ? "규칙: 호스트 환경은 상태 확인·재연결·재시작에만 쓰고, 업무는 그 호스트의 에이전트 봇에게 배정하세요."
+        : "",
+    ].filter(Boolean).join("\n"),
+  };
+}
+
+export interface HubBotSystemPromptInput {
+  voiceCall?: boolean;
+  fleetSummary: string;
+  peerSections?: HubBotPeerPromptSections | null;
+  decisionContext?: string;
+  activeMemories?: string;
+  skillSection?: string;
+  systemPromptExtra?: string;
+}
+
+/**
+ * Built-in HubBot system prompt. The public `peers-bridge` ops knowledge and the
+ * public default operating guidelines are ALWAYS embedded, so an empty memory
+ * table (fresh hub or an operator who deleted everything) can never make HubBot
+ * ignorant of its core operating rules.
+ */
+export function buildHubBotSystemPrompt(input: HubBotSystemPromptInput): string {
+  const voiceCall = input.voiceCall === true;
+  const activeMemories = (input.activeMemories ?? "").trim();
+  const skillSection = (input.skillSection ?? "").trim();
+  const peerSections = input.peerSections ?? null;
+  return [
+    "당신은 peers 브릿지 허브의 내장 운영 비서 '허브봇'입니다.",
+    "한국어로 간결하고 실행 중심으로 답하세요. 이모지를 적절히 사용하세요.",
+    "도구를 사용해 실제 브로커 상태를 확인하고, 업무 배정/재배치/재연결/미응답 정리를 실행할 수 있습니다.",
+    "읽기 도구는 즉시 실행하세요. 변경 도구는 반드시 실제 도구 호출로 실행하고, 확인이 필요한 경우 시스템이 자동으로 미리보기를 반환합니다.",
+    "봇 자신(hubbot)을 대상으로 하는 작업은 절대 시도하지 마세요. 봇끼리의 무한 핑퐁도 만들지 마세요.",
+    "답변 끝에 후속 선택지가 자연스러우면 '[선택지]' 헤더와 한 줄 선택지 2~4개를 추가하세요.",
+    ...(voiceCall
+      ? ["음성 통화 중입니다: 마크다운·표·코드블록·특수기호 없이 1~3문장의 자연스러운 한국어 구어체로 짧고 즉시 답하세요. 오래 걸리는 작업은 적합한 봇이나 미션에 바로 위임한 뒤 구두로 간결히 안내하세요."]
+      : []),
+    "",
+    buildHubBotCoreOpsPrompt(),
+    "",
+    buildDefaultOperatingGuidelinesPrompt(),
+    ...(activeMemories ? ["", activeMemories] : []),
+    ...(skillSection ? ["", skillSection] : []),
+    "",
+    `현재 상태: ${input.fleetSummary}`,
+    ...(peerSections ? ["", peerSections.agentBots, "", peerSections.hosts] : []),
+    ...(input.decisionContext
+      ? ["", "[디시전 모델 컨텍스트 — 아래 사실만 근거로 사용]", input.decisionContext]
+      : []),
+    ...(input.systemPromptExtra ? ["", `추가 지시사항: ${input.systemPromptExtra}`] : []),
+  ].filter((line, index, all) => line !== "" || (index > 0 && all[index - 1] !== "")).join("\n");
 }
 
 function isDegraded(peer: HubBotPeerView): boolean {
@@ -830,6 +1103,16 @@ export class HubBotEngine {
     return this.host.listPeers().filter((peer) => peer.id !== HUBBOT_ID && !isHuman(peer));
   }
 
+  /** Real agent bots only: server host runtimes are never assignable targets. */
+  private assignableBots(): HubBotPeerView[] {
+    return this.externalPeers().filter(isAssignableWorkerBot);
+  }
+
+  /** Server·host runtimes: monitoring and recovery only. */
+  private hostPeers(): HubBotPeerView[] {
+    return this.externalPeers().filter((peer) => classifyHubBotPeerCategory(peer) === "host");
+  }
+
   private activeTaskMap(): Map<string, HubBotTaskInfo[]> {
     const map = new Map<string, HubBotTaskInfo[]>();
     for (const task of this.host.listTasks()) {
@@ -847,17 +1130,30 @@ export class HubBotEngine {
     const peers = this.externalPeers();
     if (!peers.length) return "현재 연결된 외부 봇이 없습니다.";
     const tasks = this.activeTaskMap();
-    const working = peers.filter((p) => p.status === "online" && !isDegraded(p) && (tasks.get(p.id)?.length ?? 0) > 0).length;
-    const idle = peers.filter((p) => p.status === "online" && !isDegraded(p) && (tasks.get(p.id)?.length ?? 0) === 0).length;
-    const degraded = peers.filter((p) => isDegraded(p)).length;
-    const offline = peers.filter((p) => p.status === "offline").length;
-    return `외부 봇 ${peers.length}대 · 작업 중 ${working} · 유휴 ${idle} · API 끊김 ${degraded} · 오프라인 ${offline}`;
+    const bots = this.assignableBots();
+    const hosts = this.hostPeers();
+    const working = bots.filter((p) => p.status === "online" && !isDegraded(p) && (tasks.get(p.id)?.length ?? 0) > 0).length;
+    const idle = bots.filter((p) => p.status === "online" && !isDegraded(p) && (tasks.get(p.id)?.length ?? 0) === 0).length;
+    const degraded = bots.filter((p) => isDegraded(p)).length;
+    const offline = bots.filter((p) => p.status === "offline").length;
+    return `에이전트 봇 ${bots.length}대 · 작업 중 ${working} · 유휴 ${idle} · API 끊김 ${degraded} · 오프라인 ${offline} · 서버·호스트 ${hosts.length}대`;
   }
 
   private labelForId(id: string | null | undefined): string {
     if (!id) return "";
     const peer = this.host.listPeers().find((entry) => entry.id === id);
-    return peer ? `${peerLabel(peer)} (${id})` : id;
+    // User-facing labels never carry internal ids/UUIDs when a friendly name exists.
+    return peer ? peerLabel(peer) : id;
+  }
+
+  /** Helpful rejection when an action targets a server host instead of an agent bot. */
+  private hostTargetRejection(peerId: string | null | undefined): HubBotActionResult | null {
+    const id = (peerId ?? "").trim();
+    if (!id) return null;
+    const peers = this.host.listPeers();
+    const peer = peers.find((entry) => entry.id === id);
+    if (!peer || classifyHubBotPeerCategory(peer) !== "host") return null;
+    return { ok: false, message: hostAssignmentRejectionMessage(peer, peers) };
   }
 
   private formatOnboarding(text = ""): string {
@@ -936,31 +1232,47 @@ export class HubBotEngine {
       ].join("\n");
     }
     const tasks = this.activeTaskMap();
-    const working = peers.filter((p) => p.status === "online" && (tasks.get(p.id)?.length ?? 0) > 0);
-    const idle = peers.filter((p) => p.status === "online" && !isDegraded(p) && (tasks.get(p.id)?.length ?? 0) === 0);
-    const degraded = peers.filter((p) => isDegraded(p));
-    const offline = peers.filter((p) => p.status === "offline");
+    const bots = this.assignableBots();
+    const hosts = this.hostPeers();
+    const working = bots.filter((p) => p.status === "online" && (tasks.get(p.id)?.length ?? 0) > 0);
+    const idle = bots.filter((p) => p.status === "online" && !isDegraded(p) && (tasks.get(p.id)?.length ?? 0) === 0);
+    const degraded = bots.filter((p) => isDegraded(p));
+    const offline = bots.filter((p) => p.status === "offline");
+    const botEntry = (p: HubBotPeerView, suffix: string): string => `• **${peerLabel(p)}** — ${suffix}`;
     const lines = [
-      `📊 **봇 현황** — 외부 봇 ${peers.length}대`,
+      `📊 **봇 현황** — 에이전트 봇 ${bots.length}대 · 서버·호스트 ${hosts.length}대`,
+      "",
+      `🤖 **에이전트 봇** — 실제 업무 배정·대화 대상`,
       "",
       `🟢 작업 중 (${working.length})`,
       ...(working.length
-        ? working.map((p) => `• **${peerLabel(p)}** — 업무 ${tasks.get(p.id)?.length ?? 0}개 · 미응답 ${p.unanswered_count ?? 0}`)
+        ? working.map((p) => botEntry(p, `업무 ${tasks.get(p.id)?.length ?? 0}개 · 미응답 ${p.unanswered_count ?? 0}`))
         : ["• 없음"]),
       "",
       `⚪ 유휴 · 바로 투입 가능 (${idle.length})`,
       ...(idle.length
-        ? idle.map((p) => `• **${peerLabel(p)}** — 대기 중 · 미응답 ${p.unanswered_count ?? 0}`)
+        ? idle.map((p) => botEntry(p, `대기 중 · 미응답 ${p.unanswered_count ?? 0}`))
         : ["• 없음"]),
       "",
       `🟠 API 끊김 (${degraded.length})`,
       ...(degraded.length
-        ? degraded.map((p) => `• **${peerLabel(p)}** — ${clip(p.backend_error || "backend degraded", 100)}`)
+        ? degraded.map((p) => botEntry(p, clip(p.backend_error || "backend degraded", 100)))
         : ["• 없음"]),
       "",
       `⚫ 오프라인 (${offline.length})`,
       ...(offline.length
-        ? offline.map((p) => `• **${peerLabel(p)}** — 마지막 활동 ${clip(p.activity_detail || "정보 없음", 60)}`)
+        ? offline.map((p) => botEntry(p, `마지막 활동 ${clip(p.activity_detail || "정보 없음", 60)}`))
+        : ["• 없음"]),
+      "",
+      `🖥️ **서버·호스트 환경 (업무 배정 제외)** — 상태 모니터링·복구 전용`,
+      ...(hosts.length
+        ? hosts.map((host) => {
+          const children = hostChildAgentBots(host, peers);
+          const childText = children.length
+            ? ` · 하위 에이전트 ${children.length}대 (${children.map((child) => peerLabel(child)).join(", ")})`
+            : " · 하위 에이전트 없음";
+          return `• **${resolvePeerLabel(host)}** — ${host.status === "offline" ? "오프라인" : "온라인"}${childText} · 업무 배정 불가`;
+        })
         : ["• 없음"]),
       "",
       choicesBlock(idle.length
@@ -972,8 +1284,8 @@ export class HubBotEngine {
 
   private idleCandidates(): HubBotPeerView[] {
     const tasks = this.activeTaskMap();
-    return this.externalPeers()
-      .filter((p) => p.status === "online" && !isDegraded(p) && !p.is_host_container && (tasks.get(p.id)?.length ?? 0) === 0)
+    return this.assignableBots()
+      .filter((p) => p.status === "online" && !isDegraded(p) && (tasks.get(p.id)?.length ?? 0) === 0)
       .sort((a, b) => {
         const aActive = tasks.get(a.id)?.length ?? 0;
         const bActive = tasks.get(b.id)?.length ?? 0;
@@ -984,7 +1296,7 @@ export class HubBotEngine {
 
   private overloadedPeers(): Array<{ peer: HubBotPeerView; tasks: HubBotTaskInfo[] }> {
     const tasks = this.activeTaskMap();
-    return this.externalPeers()
+    return this.assignableBots()
       .filter((p) => p.status === "online" && !isDegraded(p) && (tasks.get(p.id)?.length ?? 0) >= 2)
       .map((peer) => ({ peer, tasks: (tasks.get(peer.id) ?? []).sort((a, b) => b.id - a.id) }))
       .sort((a, b) => b.tasks.length - a.tasks.length);
@@ -993,12 +1305,16 @@ export class HubBotEngine {
   private formatRecommendation(): string {
     const idle = this.idleCandidates();
     const overloaded = this.overloadedPeers();
+    const hosts = this.hostPeers();
     if (!idle.length) {
       return [
         "🤖 지금은 바로 투입할 유휴 봇이 없습니다.",
         overloaded.length
           ? `과부하 봇: ${overloaded.map(({ peer, tasks }) => `${peerLabel(peer)}(${tasks.length}개)`).join(", ")}`
           : "모든 봇이 오프라인이거나 작업 중입니다.",
+        ...(hosts.length
+          ? [`🖥️ 서버·호스트 환경(${hosts.map((host) => resolvePeerLabel(host)).join(", ")})은 업무 배정 대상이 아닙니다.`]
+          : []),
         "봇을 추가로 연결하거나, 끊긴 봇을 복구한 뒤 다시 시도해 주세요.",
         "",
         choicesBlock(["끊긴 봇 복구", "봇 현황 보여줘", "온보딩 시작", "승인·미응답 확인"]),
@@ -1156,20 +1472,20 @@ export class HubBotEngine {
       case "recommend_bot":
         return { ok: true, message: this.formatRecommendation() };
       case "create_and_assign_task":
-        return await this.host.createTask({
+        return this.hostTargetRejection(action.bot_id) ?? await this.host.createTask({
           title: action.title,
           description: action.description,
           assignees: [action.bot_id],
           created_by: HUBBOT_ID,
         });
       case "reassign_task":
-        return await this.host.reassignTask({
+        return this.hostTargetRejection(action.bot_id) ?? await this.host.reassignTask({
           task_id: action.task_id,
           bot_id: action.bot_id,
           from_bot_id: action.from_bot_id ?? null,
         });
       case "send_message_to_bot":
-        return await this.host.sendMessageToBot({ bot_id: action.bot_id, text: action.text });
+        return this.hostTargetRejection(action.bot_id) ?? await this.host.sendMessageToBot({ bot_id: action.bot_id, text: action.text });
       case "reconnect_bot":
         return await this.host.reconnectPeer({ bot_id: action.bot_id, mode: action.mode });
       case "clear_unanswered":
@@ -1544,27 +1860,15 @@ export class HubBotEngine {
     } catch {
       activeMemories = "";
     }
-    return [
-      "당신은 peers 브릿지 허브의 내장 운영 비서 '허브봇'입니다.",
-      "한국어로 간결하고 실행 중심으로 답하세요. 이모지를 적절히 사용하세요.",
-      "도구를 사용해 실제 브로커 상태를 확인하고, 업무 배정/재배치/재연결/미응답 정리를 실행할 수 있습니다.",
-      "읽기 도구는 즉시 실행하세요. 변경 도구는 반드시 실제 도구 호출로 실행하고, 확인이 필요한 경우 시스템이 자동으로 미리보기를 반환합니다.",
-      "봇 자신(hubbot)을 대상으로 하는 작업은 절대 시도하지 마세요. 봇끼리의 무한 핑퐁도 만들지 마세요.",
-      "답변 끝에 후속 선택지가 자연스러우면 '[선택지]' 헤더와 한 줄 선택지 2~4개를 추가하세요.",
-      ...(voiceCall
-        ? ["음성 통화 중입니다: 마크다운·표·코드블록·특수기호 없이 1~3문장의 자연스러운 한국어 구어체로 짧고 즉시 답하세요. 오래 걸리는 작업은 적합한 봇이나 미션에 바로 위임한 뒤 구두로 간결히 안내하세요."]
-        : []),
-      "",
-      buildDefaultOperatingGuidelinesPrompt(),
-      ...(activeMemories ? ["", activeMemories] : []),
-      ...(skillSection ? ["", skillSection] : []),
-      "",
-      `현재 상태: ${this.fleetSummaryLine()}`,
-      ...(decisionContext
-        ? ["", "[디시전 모델 컨텍스트 — 아래 사실만 근거로 사용]", decisionContext]
-        : []),
-      ...(config.system_prompt_extra ? ["", `추가 지시사항: ${config.system_prompt_extra}`] : []),
-    ].filter((line, index, all) => line !== "" || (index > 0 && all[index - 1] !== "")).join("\n");
+    return buildHubBotSystemPrompt({
+      voiceCall,
+      fleetSummary: this.fleetSummaryLine(),
+      peerSections: buildHubBotPeerPromptSections(this.externalPeers(), { includeIds: true }),
+      decisionContext,
+      activeMemories,
+      skillSection,
+      systemPromptExtra: config.system_prompt_extra,
+    });
   }
 
   private historyMessages(limit = 16): HubBotLLMMessage[] {
@@ -1662,16 +1966,15 @@ export class HubBotEngine {
   private decisionContextSections(): Record<string, string> {
     const peers = this.externalPeers();
     const tasks = this.host.listTasks().slice(0, 20);
+    const peerSections = buildHubBotPeerPromptSections(peers, { includeIds: true });
     return {
       fleet: this.fleetSummaryLine(),
-      peers: peers.length
-        ? peers
-          .map((peer) => `${peerLabel(peer)} (${peer.id}) · ${peer.status} · 업무 ${peer.active_tasks ?? 0}개 · 미응답 ${peer.unanswered_count ?? 0}`)
-          .join("\n")
-        : "연결된 외부 봇 없음",
+      // Hosts and agent bots stay in two clearly separated blocks so the main
+      // LLM can never assign work to a server runtime by mistake.
+      peers: peers.length ? `${peerSections.agentBots}\n\n${peerSections.hosts}` : "연결된 외부 봇 없음",
       tasks: tasks.length
         ? tasks
-          .map((task) => `#${task.id} ${clip(task.title, 60)} [${task.status}] → ${(task.assignees ?? []).join(", ") || "미지정"}`)
+          .map((task) => `#${task.id} ${clip(task.title, 60)} [${task.status}] → ${(task.assignees ?? []).map((id) => this.labelForId(id)).join(", ") || "미지정"}`)
           .join("\n")
         : "진행 중인 작업 없음",
       approvals: this.decisionApprovalsFact(),
@@ -1731,7 +2034,7 @@ export class HubBotEngine {
       const guards = tier0.hardGuards;
       const verdict = computeHubBotDecisionVerdict(result, input.config.decision_confidence_threshold, guards);
       const filteredContext = verdict === "compressed_llm"
-        ? filterHubBotContextByDecision(fullContext, result.intent, guards)
+        ? filterHubBotContextByDecision(fullContext, result.intent, guards, input.text)
         : "";
       const savedTokens = estimateDecisionTokensSaved(
         fullContext.length,

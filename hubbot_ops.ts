@@ -14,6 +14,10 @@ import {
   HUBBOT_ID,
   HUBBOT_NAME,
   HUBBOT_ROOM_ID,
+  classifyHubBotPeerCategory,
+  hostAssignmentRejectionMessage,
+  isAssignableWorkerBot,
+  peerLabel,
   type HubBotPeerView,
   type HubBotTaskInfo,
   type HubBotDefaultGuideline,
@@ -311,9 +315,75 @@ function normalizeStoredStep(raw: unknown, idx: number): HubBotMissionStep {
 
 function peerLabelOf(peer: HubBotPeerView | undefined): string {
   if (!peer) return "";
-  const alias = (peer.alias ?? "").trim();
-  const name = (peer.name ?? "").trim();
-  return alias || name || peer.id;
+  return peerLabel(peer) || peer.id;
+}
+
+/**
+ * Idle bots that can actually take work. Server host runtimes
+ * (`kind: "openbot-host"`) are monitoring targets only and MUST never appear.
+ */
+export function listIdleBots(
+  peers: readonly HubBotPeerView[],
+  activeTaskCounts?: Map<string, number>,
+): HubBotPeerView[] {
+  return peers
+    .filter(isAssignableWorkerBot)
+    .filter((peer) => peer.status === "online" && !isDegradedPeer(peer))
+    .filter((peer) => (activeTaskCounts ? (activeTaskCounts.get(peer.id) ?? 0) : (peer.active_tasks ?? 0)) === 0)
+    .sort((a, b) => peerLabelOf(a).localeCompare(peerLabelOf(b)));
+}
+
+/**
+ * Single recommendation target for "유휴 봇에 업무 배분". Never returns a
+ * server host environment and never returns a human or HubBot itself.
+ */
+export function recommendIdleBot(
+  peers: readonly HubBotPeerView[],
+  activeTaskCounts?: Map<string, number>,
+): HubBotPeerView | null {
+  return listIdleBots(peers, activeTaskCounts)[0] ?? null;
+}
+
+/** One planned mission step (before it becomes a real task). */
+export interface HubBotMissionPlanStep {
+  title: string;
+  assignee_id: string;
+  assignee_name: string;
+}
+
+/**
+ * Deterministic mission planning: split the goal into clauses and distribute
+ * them round-robin across ASSIGNABLE agent bots only. Hosts are never planned.
+ */
+export function autoPlanMission(
+  goal: string,
+  available: readonly HubBotPeerView[],
+  maxSteps = MAX_MISSION_STEPS,
+): HubBotMissionPlanStep[] {
+  const clauses = splitMissionGoalClauses(goal).slice(0, Math.max(1, maxSteps));
+  const bots = available.filter(isAssignableWorkerBot);
+  return clauses.map((clause, idx) => {
+    const bot = bots.length ? bots[idx % bots.length] : undefined;
+    return {
+      title: clip(clause, MISSION_STEP_TITLE_MAX),
+      assignee_id: bot?.id ?? "",
+      assignee_name: bot ? peerLabelOf(bot) : "",
+    };
+  });
+}
+
+/** Throws a helpful Korean error when a mutation targets a server host. */
+export function assertAssignableTarget(assigneeId: string | null | undefined, peers: readonly HubBotPeerView[]): void {
+  const id = (assigneeId ?? "").trim();
+  if (!id) return;
+  const peer = peers.find((entry) => entry.id === id);
+  if (!peer) return;
+  if (classifyHubBotPeerCategory(peer) !== "host") return;
+  throw new HubBotOpsError(
+    hostAssignmentRejectionMessage(peer, [...peers]),
+    400,
+    "host_not_assignable",
+  );
 }
 
 /**
@@ -514,8 +584,8 @@ export class HubBotOps {
 
   private static availableBotsFrom(peers: HubBotPeerView[]): HubBotPeerView[] {
     return peers
-      .filter(isExternalBot)
-      .filter((peer) => peer.status === "online" && !isDegradedPeer(peer) && !peer.is_host_container)
+      .filter(isAssignableWorkerBot)
+      .filter((peer) => peer.status === "online" && !isDegradedPeer(peer))
       .sort((a, b) => {
         if ((a.active_tasks ?? 0) !== (b.active_tasks ?? 0)) return (a.active_tasks ?? 0) - (b.active_tasks ?? 0);
         return peerLabelOf(a).localeCompare(peerLabelOf(b));
@@ -605,7 +675,8 @@ export class HubBotOps {
       .sort((a, b) => b.oldest_minutes - a.oldest_minutes || a.peer_id.localeCompare(b.peer_id));
 
     const idleBots: HubBotBriefingIdleBot[] = external
-      .filter((peer) => peer.status === "online" && !isDegradedPeer(peer) && !peer.is_host_container && (peer.active_tasks ?? 0) === 0)
+      .filter(isAssignableWorkerBot)
+      .filter((peer) => peer.status === "online" && !isDegradedPeer(peer) && (peer.active_tasks ?? 0) === 0)
       .map((peer) => ({ id: peer.id, name: peerLabelOf(peer) || peer.id, active_tasks: 0 }))
       .sort((a, b) => a.name.localeCompare(b.name));
 
@@ -773,28 +844,38 @@ export class HubBotOps {
   }
 
   /**
-   * Idempotently seeds the built-in public operating guidelines as shared
-   * canon memories. Existing titles (case-insensitive, trimmed) are skipped.
+   * Idempotently seeds the built-in public operating guidelines as shared canon
+   * memories.
+   *
+   * Deduplication is two-sided so an upgrade can never duplicate a rule that a
+   * previous release already seeded (those rows carry no `default:<id>` tag):
+   *  - the `default:<id>` marker tag is already present, OR
+   *  - an existing memory already has the same (case-insensitive) title.
+   * User-created memories are never modified, overwritten or deleted.
    */
   seedDefaultGuidelines(
     guidelines: readonly HubBotDefaultGuideline[],
   ): { created: SharedMemoryCard[]; skipped: number; memories: SharedMemoryCard[] } {
+    const existing = this.listMemories(false);
     const existingTitles = new Set(
-      this.listMemories(false).map((memory) => memory.title.trim().toLowerCase()).filter(Boolean),
+      existing.map((memory) => memory.title.trim().toLowerCase()).filter(Boolean),
     );
+    const existingTags = new Set(existing.flatMap((memory) => memory.tags));
     const created: SharedMemoryCard[] = [];
     let skipped = 0;
     for (const guideline of guidelines) {
       const key = guideline.title.trim().toLowerCase();
-      if (!key || existingTitles.has(key)) {
+      const marker = `default:${guideline.id}`;
+      if (!key || existingTitles.has(key) || existingTags.has(marker)) {
         skipped += 1;
         continue;
       }
+      const tags = Array.from(new Set([...guideline.tags, marker])).slice(0, 12);
       const memory = this.createMemory({
         title: guideline.title,
         rule: guideline.rule,
         scope: "global",
-        tags: [...guideline.tags],
+        tags,
         source_bot: "hubbot-default",
         active: true,
         kind: "canon",
@@ -802,6 +883,7 @@ export class HubBotOps {
         verified: true,
       });
       existingTitles.add(key);
+      for (const tag of tags) existingTags.add(tag);
       created.push(memory);
     }
     return { created, skipped, memories: this.listMemories(false) };
@@ -948,16 +1030,17 @@ export class HubBotOps {
     assigneeHint?: string,
     labels?: Map<string, string>,
   ): HubBotMissionStep[] {
-    const clauses = splitMissionGoalClauses(goal);
     const labelOf = (id: string): string => labels ? (labels.get(id) || id) : this.labelFor(id);
-    return clauses.map((clause, idx) => {
-      const bot = available.length ? available[idx % available.length] : undefined;
-      const assigneeId = assigneeHint && clauses.length === 1 ? assigneeHint : (bot?.id ?? "");
-      const assigneeName = assigneeId ? (peerLabelOf(available.find((peer) => peer.id === assigneeId)) || labelOf(assigneeId)) : "";
+    const plan = autoPlanMission(goal, available);
+    return plan.map((step, idx) => {
+      const assigneeId = assigneeHint && plan.length === 1 ? assigneeHint : step.assignee_id;
+      const assigneeName = assigneeId
+        ? (peerLabelOf(available.find((peer) => peer.id === assigneeId)) || labelOf(assigneeId))
+        : "";
       return {
         index: idx + 1,
-        title: clip(clause, MISSION_STEP_TITLE_MAX),
-        instruction: `미션 목표: ${goal}\n이번 단계: ${clause}`,
+        title: step.title,
+        instruction: `미션 목표: ${goal}\n이번 단계: ${step.title}`,
         assignee_id: assigneeId,
         assignee_name: assigneeName,
         task_id: null,
@@ -989,9 +1072,12 @@ export class HubBotOps {
         throw new HubBotOpsError(`step instruction must be at most ${MISSION_STEP_INSTRUCTION_MAX} characters`);
       }
       const hinted = asString(obj.assignee_id, 120);
-      const bot = hinted
-        ? available.find((peer) => peer.id === hinted)
-        : available[steps.length % Math.max(1, available.length)];
+      // Assignee hints may be an id or a display name; hosts are rejected by createMission.
+      const hintedPeer = hinted
+        ? available.find((peer) => peer.id === hinted) ?? available.find((peer) => peerLabelOf(peer) === hinted)
+        : undefined;
+      const bot = hintedPeer
+        ?? (hinted ? undefined : available[steps.length % Math.max(1, available.length)]);
       steps.push({
         index: steps.length + 1,
         title,
@@ -1024,6 +1110,8 @@ export class HubBotOps {
     const steps = autoPlan
       ? this.buildPlanSteps(goal, available, undefined, labels)
       : this.normalizeProvidedSteps(stepList, available, labels);
+    // A mission step must never land on a server host runtime.
+    for (const step of steps) assertAssignableTarget(step.assignee_id, allPeers);
     const now = Date.now();
     this.db.run(
       `INSERT INTO hubbot_missions (title, goal, status, steps_json, summary, created_at, updated_at)
@@ -1052,6 +1140,7 @@ export class HubBotOps {
         assigneeId = bot.id;
       }
       const assigneeName = step.assignee_name || labels.get(assigneeId) || assigneeId;
+      assertAssignableTarget(assigneeId, allPeers);
       const created = this.host.createMissionTask({
         title: step.title,
         description: step.instruction,
