@@ -54,6 +54,10 @@ TTS_SAMPLE_RATE = 24000
 TTS_CHANNELS = 1
 TTS_FRAME_SAMPLES = 480  # 20 ms at 24 kHz
 TTS_FRAME_BYTES = TTS_FRAME_SAMPLES * 2  # int16 mono
+# Cross-thread backpressure budget for streaming TTS: 96 frames x 20 ms = 1.92 s of
+# buffered audio. Enforced with a real semaphore (never stale ``qsize()`` polling) so
+# the async frame queue can stay unbounded and can never raise ``QueueFull``.
+TTS_BACKPRESSURE_FRAMES = 96
 CALL_UTTERANCE_DEBOUNCE_SEC = float(os.environ.get("PEERS_CALL_DEBOUNCE_SEC", "1.35") or "1.35")
 CALL_FAST_TERMINAL_DEBOUNCE_SEC = float(os.environ.get("PEERS_CALL_FAST_DEBOUNCE_SEC", "0.85") or "0.85")
 CALL_INCOMPLETE_DEBOUNCE_SEC = float(os.environ.get("PEERS_CALL_INCOMPLETE_DEBOUNCE_SEC", "2.0") or "2.0")
@@ -687,14 +691,40 @@ async def _stream_hub_tts_to_audio_source(
         headers["Authorization"] = broker_auth
 
     loop = asyncio.get_running_loop()
-    frame_queue: asyncio.Queue[tuple[bytes, int] | Exception | None] = asyncio.Queue(maxsize=48)
+    # Unbounded on purpose: ``loop.call_soon_threadsafe(frame_queue.put_nowait, item)``
+    # must NEVER raise ``asyncio.QueueFull`` for an audio frame, an exception, or the
+    # ``None`` EOF sentinel. TTS synthesis bursts hundreds of frames before the event
+    # loop drains the scheduled callbacks, so a bounded queue silently dropped every
+    # frame past the limit and truncated playback after ~1 s.
+    frame_queue: asyncio.Queue[tuple[bytes, int] | Exception | None] = asyncio.Queue()
     stop_flag = threading.Event()
+    # True backpressure lives here: the producer thread must own a permit before it may
+    # queue an audio frame, and the consumer releases the permit the moment the frame
+    # leaves the queue. One permit == one 20 ms frame still in flight.
+    backpressure = threading.Semaphore(TTS_BACKPRESSURE_FRAMES)
 
     def _enqueue(item: tuple[bytes, int] | Exception | None) -> None:
         if stop_flag.is_set() and item is not None and not isinstance(item, Exception):
             return
         try:
             loop.call_soon_threadsafe(frame_queue.put_nowait, item)
+        except RuntimeError:
+            # Event loop already closed -> nothing can consume; drop quietly.
+            pass
+
+    def _acquire_permit() -> bool:
+        """Block (interruptibly) until one audio frame may be queued."""
+        while not stop_flag.is_set():
+            if backpressure.acquire(timeout=0.05):
+                return True
+        return False
+
+    def _release_permit() -> None:
+        # Releasing an unowned permit only raises the counter, which is harmless here:
+        # the semaphore is per-utterance and the producer stops acquiring the moment
+        # ``stop_flag`` is set.
+        try:
+            backpressure.release()
         except Exception:
             pass
 
@@ -724,10 +754,8 @@ async def _stream_hub_tts_to_audio_source(
                 while len(buf) >= bytes_per_chunk and not stop_flag.is_set():
                     frame_bytes = bytes(buf[:bytes_per_chunk])
                     del buf[:bytes_per_chunk]
-                    # Apply light backpressure if queue is full.
-                    while frame_queue.qsize() >= 40 and not stop_flag.is_set():
-                        time.sleep(0.01)
-                    if stop_flag.is_set():
+                    # Race-free cross-thread backpressure: own a permit first.
+                    if not _acquire_permit():
                         break
                     _enqueue((frame_bytes, sr))
             if not stop_flag.is_set() and len(buf) >= 2:
@@ -735,7 +763,8 @@ async def _stream_hub_tts_to_audio_source(
                 tail = bytes(buf[:usable])
                 if len(tail) < bytes_per_chunk:
                     tail = tail + b"\x00" * (bytes_per_chunk - len(tail))
-                _enqueue((tail, sr))
+                if _acquire_permit():
+                    _enqueue((tail, sr))
         except Exception as exc:
             if not stop_flag.is_set():
                 _enqueue(exc)
@@ -758,29 +787,38 @@ async def _stream_hub_tts_to_audio_source(
         while True:
             if cancel_event.is_set():
                 stop_flag.set()
+                # Wake a producer blocked in ``acquire()`` so it closes the HTTP body.
+                _release_permit()
                 return False
             try:
                 item = await asyncio.wait_for(frame_queue.get(), timeout=0.05)
             except asyncio.TimeoutError:
                 continue
             if item is None:
+                # EOF sentinel is never gated by backpressure -> always delivered.
                 return not cancel_event.is_set()
             if isinstance(item, Exception):
                 raise item
             frame_bytes, sr = item
-            if cancel_event.is_set():
-                stop_flag.set()
-                return False
-            samples_per_chunk = len(frame_bytes) // 2
-            frame = rtc.AudioFrame(
-                data=frame_bytes,
-                sample_rate=sr,
-                num_channels=TTS_CHANNELS,
-                samples_per_channel=samples_per_chunk,
-            )
-            await audio_source.capture_frame(frame)
+            # This frame owns exactly one permit; release it on every exit path
+            # (normal capture, barge-in, or capture failure) so the producer unblocks.
+            try:
+                if cancel_event.is_set():
+                    stop_flag.set()
+                    return False
+                samples_per_chunk = len(frame_bytes) // 2
+                frame = rtc.AudioFrame(
+                    data=frame_bytes,
+                    sample_rate=sr,
+                    num_channels=TTS_CHANNELS,
+                    samples_per_channel=samples_per_chunk,
+                )
+                await audio_source.capture_frame(frame)
+            finally:
+                _release_permit()
     finally:
         stop_flag.set()
+        _release_permit()
 
 
 def _stream_hub_replies_thread(
@@ -827,7 +865,13 @@ def _stream_hub_replies_thread(
                                 )
                                 if mid > last_seen_id and m_from == peer_id and room_matches:
                                     last_seen_id = mid
-                                    loop.call_soon_threadsafe(reply_queue.put_nowait, msg)
+                                    # ``reply_queue`` is unbounded, so this can never raise
+                                    # ``QueueFull``; guard anyway so a closed loop/idle bot
+                                    # never kills the SSE reader thread.
+                                    try:
+                                        loop.call_soon_threadsafe(reply_queue.put_nowait, msg)
+                                    except (RuntimeError, asyncio.QueueFull):
+                                        logger.debug("Dropped hub reply for closed loop/queue")
                         event_name = ""
                         data_lines = []
                     elif line.startswith("event:"):
