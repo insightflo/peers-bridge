@@ -4287,6 +4287,31 @@ function listChatRooms(): ChatRoomPublic[] {
   return rows.map(toChatRoomPublic);
 }
 
+type ChatRoomKindFilter = "grp" | "task" | "all";
+
+function normalizeChatRoomKindFilter(raw: unknown): ChatRoomKindFilter {
+  if (raw === undefined || raw === null) return "all";
+  if (typeof raw !== "string") throw new RequestValidationError("kind must be grp, task, or all");
+  const kind = raw.trim().toLowerCase();
+  if (!kind || kind === "all") return "all";
+  if (kind === "grp" || kind === "task") return kind;
+  throw new RequestValidationError("kind must be grp, task, or all");
+}
+
+/**
+ * Shared room filtering for the HTTP (`?kind=`/`?q=`) and bot RPC/MCP surfaces.
+ * With no arguments the projection is identical to `listChatRooms()`.
+ */
+function filterChatRooms(rooms: ChatRoomPublic[], kind?: unknown, q?: unknown): ChatRoomPublic[] {
+  const kindFilter = normalizeChatRoomKindFilter(kind);
+  const needle = typeof q === "string" ? q.trim().toLowerCase() : "";
+  return rooms.filter((room) => {
+    if (kindFilter !== "all" && !room.id.startsWith(`${kindFilter}:`)) return false;
+    if (!needle) return true;
+    return room.id.toLowerCase().includes(needle) || room.name.toLowerCase().includes(needle);
+  });
+}
+
 function parseTaskRoomId(roomId: string | null | undefined): number | null {
   if (!roomId || typeof roomId !== "string") return null;
   const m = /^task:([1-9]\d{0,15})$/.exec(roomId.trim());
@@ -4553,6 +4578,44 @@ function deleteChatRoom(rawId: string): { ok: true; id: string } {
   }
   broadcastSnapshot();
   return { ok: true, id };
+}
+
+/**
+ * Auto-register a valid `grp:<slug>` room the first time a bot posts into it via
+ * `/send-message`, so the room shows up in the app and dashboard immediately
+ * instead of waiting for a broker restart (legacy recovery only runs at boot).
+ *
+ * A soft-deleted tombstone (`deleted = 1`) is NEVER resurrected by a stray message.
+ */
+function ensureGroupRoomOnMessage(roomId: string, participantIds: string[], sentAt: string): void {
+  if (!/^grp:[A-Za-z0-9._-]{1,64}$/.test(roomId)) return;
+  const existing = db.query("SELECT id, deleted FROM chat_rooms WHERE id = ?").get(roomId) as
+    { id: string; deleted: number } | null;
+  if (existing) {
+    // Respect user deletes: a tombstone row stays deleted no matter what arrives.
+    if (Number(existing.deleted) === 1) return;
+    db.run("UPDATE chat_rooms SET updated_at = ? WHERE id = ? AND updated_at < ?", [sentAt, roomId, sentAt]);
+    return;
+  }
+  const humanIds = new Set(
+    (db.query("SELECT id FROM peers WHERE LOWER(role) = 'human'").all() as { id: string }[]).map((row) => row.id),
+  );
+  for (const reserved of ["dashboard", "all", "hubbot"]) humanIds.add(reserved);
+  const members: string[] = [];
+  const seen = new Set<string>();
+  for (const rawId of participantIds) {
+    const peerId = typeof rawId === "string" ? rawId.trim() : "";
+    if (!peerId || humanIds.has(peerId) || seen.has(peerId)) continue;
+    seen.add(peerId);
+    members.push(peerId);
+  }
+  // Never create a memberless group room: nobody could ever read it.
+  if (!members.length) return;
+  db.run(
+    "INSERT OR IGNORE INTO chat_rooms (id, name, members_json, bot_relay, deleted, created_at, updated_at) VALUES (?, ?, ?, 0, 0, ?, ?)",
+    [roomId, roomId.slice("grp:".length).slice(0, 64), JSON.stringify(members), sentAt, sentAt],
+  );
+  broadcastSnapshot();
 }
 
 // Recover historical group rooms from messages.room_id ('grp:*') once if not yet present in chat_rooms.
@@ -9594,6 +9657,12 @@ function handleSendMessage(
   assertPeerRoomParticipant(roomId, body.from_id, sender);
   const id = insertMessageRow(body.from_id, target.id, body.text, sender?.alias ?? null,
     sender ? "peer" : "system", attachments, roomId, replyToId);
+  // A bot posting into a not-yet-registered `grp:*` room registers it on the fly so
+  // the new group is immediately visible in the app and web dashboard.
+  if (roomId && roomId.startsWith("grp:")) {
+    const sentRow = db.query("SELECT sent_at FROM messages WHERE id = ?").get(id) as { sent_at: string } | null;
+    ensureGroupRoomOnMessage(roomId, [body.from_id, target.id], sentRow?.sent_at ?? new Date().toISOString());
+  }
   // The human is usually still looking at the source room (and may auto-hide
   // completed task rooms): mirror a settled summary of the task-room answer back.
   const mirrorTaskId = parseTaskRoomId(roomId);
@@ -12709,6 +12778,33 @@ const MCP_TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: "list_rooms",
+    description: "List chat rooms on the hub (group rooms 'grp:*' and task rooms 'task:*'), optionally filtered by kind or a case-insensitive room id/name substring.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["all", "grp", "task"], description: "Filter rooms by kind (default: all)." },
+        q: { type: "string", description: "Case-insensitive substring filter on room id or name." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "create_room",
+    description: "Create (or upsert) a chat room so this bot and other peers can collaborate in a shared group room. Members accept peer IDs, aliases, or display_names.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Room display name (max 64 chars)." },
+        members: { type: "array", items: { type: "string" }, description: "Peer IDs, aliases, or display_names of the room members (at least one)." },
+        id: { type: "string", description: "Optional explicit room ID such as 'grp:release-train' (generated when omitted)." },
+        bot_relay: { type: "boolean", description: "Set true so member bots relay each other's messages inside this room." },
+      },
+      required: ["name", "members"],
+      additionalProperties: false,
+    },
+  },
 ];
 
 function resolveMcpBoundPeerId(req: Request, url: URL): string {
@@ -12900,6 +12996,37 @@ function executeMcpTool(name: string, args: Record<string, unknown>, boundPeerId
       if (typeof args.title === "string") patchBody.title = args.title;
       if (typeof args.priority === "string") patchBody.priority = args.priority;
       return { ok: true, task: handlePatchTask(tid, patchBody) };
+    }
+    case "list_rooms": {
+      return {
+        rooms: filterChatRooms(
+          listChatRooms(),
+          typeof args.kind === "string" ? args.kind : undefined,
+          typeof args.q === "string" ? args.q : undefined,
+        ),
+      };
+    }
+    case "create_room": {
+      if (!Array.isArray(args.members)) {
+        throw new RequestValidationError("`members` must be an array of peer IDs, aliases, or display_names.");
+      }
+      const resolvedMembers: string[] = [];
+      for (const rawMember of args.members) {
+        const key = typeof rawMember === "string" ? rawMember.trim() : "";
+        if (!key) continue;
+        let peer: { id: string } | null = null;
+        try {
+          peer = resolveRecipient(key) ?? resolvePeer(key);
+        } catch {
+          peer = resolvePeer(key);
+        }
+        resolvedMembers.push(peer ? peer.id : key);
+      }
+      const roomBody: Record<string, unknown> = { members: resolvedMembers };
+      if (typeof args.name === "string") roomBody.name = args.name;
+      if (typeof args.id === "string" && args.id.trim()) roomBody.id = args.id.trim();
+      if (args.bot_relay === true) roomBody.bot_relay = true;
+      return createOrUpsertChatRoom(roomBody);
     }
     default:
       throw new RequestValidationError(`Unknown MCP tool: ${name}`);
@@ -14674,6 +14801,8 @@ async function route(req: Request, url: URL): Promise<Response> {
     (method === "POST" && path === "/tasks/split-from-room") ||
     ((method === "GET" || method === "PUT") && path === "/rooms/hidden") ||
     (method === "POST" && path === "/rooms/hide-completed") ||
+    ((method === "GET" || method === "POST") && path === "/rooms") ||
+    ((method === "PATCH" || method === "DELETE") && /^\/rooms\/[^/]+$/.test(path)) ||
     (method === "POST" && path === "/ack-messages") ||
     (method === "POST" && path === "/messages/clear-unanswered") ||
     ((method === "GET" || method === "PUT" || method === "DELETE") && path === "/hubbot/config") ||
@@ -14715,7 +14844,7 @@ async function route(req: Request, url: URL): Promise<Response> {
       path = "/api/tasks/split-from-room";
     } else if (path === "/ack-messages") {
       path = "/api/ack-messages";
-    } else if (path === "/rooms/hidden" || path === "/rooms/hide-completed") {
+    } else if (path === "/rooms" || path.startsWith("/rooms/")) {
       path = `/api${path}`;
     } else if (path === "/messages/clear-unanswered") {
       path = "/api/messages/clear-unanswered";
@@ -15001,8 +15130,12 @@ async function route(req: Request, url: URL): Promise<Response> {
           const count = (db.query("SELECT COUNT(*) AS n FROM push_subscriptions").get() as { n: number }).n;
           return Response.json({ publicKey: vapid.publicKeyB64Url, count });
         }
-        case "/api/rooms":
-          return Response.json({ rooms: listChatRooms() });
+        case "/api/rooms": {
+          const kindParam = url.searchParams.get("kind");
+          const qParam = url.searchParams.get("q");
+          if (kindParam === null && qParam === null) return Response.json({ rooms: listChatRooms() });
+          return Response.json({ rooms: filterChatRooms(listChatRooms(), kindParam, qParam) });
+        }
         case "/api/tasks": {
           const requested = Number(url.searchParams.get("limit") ?? "200");
           const statusFilter = (url.searchParams.get("status") ?? "").trim().toLowerCase();
@@ -15606,6 +15739,18 @@ async function route(req: Request, url: URL): Promise<Response> {
             throw new RequestValidationError("id must be a positive integer");
           }
           return Response.json({ ok: true, task: handlePatchTask(Number(body.id), body) });
+        case "/list-rooms": {
+          const kind = typeof body.kind === "string" ? body.kind : undefined;
+          const q = typeof body.q === "string" ? body.q : undefined;
+          return Response.json({ rooms: filterChatRooms(listChatRooms(), kind, q) });
+        }
+        case "/create-room":
+          return Response.json(createOrUpsertChatRoom(body), { status: 201 });
+        case "/update-room": {
+          const rawRoomId = typeof body.id === "string" ? body.id.trim() : "";
+          if (!rawRoomId) throw new RequestValidationError("id is required");
+          return Response.json(patchChatRoom(rawRoomId, body));
+        }
         case "/unregister":
           handleUnregister(body);
           return Response.json({ ok: true });
