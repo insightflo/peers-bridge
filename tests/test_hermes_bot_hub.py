@@ -111,7 +111,7 @@ def test_broker_runtime_hermes_bundle_and_child_role_inheritance():
             "CLAUDE_PEERS_HOST": "127.0.0.1",
             "CLAUDE_PEERS_DB": str(Path(sandbox) / "peers.db"),
             "CLAUDE_PEERS_HUB_TOKEN": token,
-            "CLAUDE_PEERS_VERSION": "0.8.20",
+            "CLAUDE_PEERS_VERSION": "0.8.21",
         })
         proc = subprocess.Popen(
             ["bun", str(BROKER)],
@@ -310,7 +310,7 @@ def load_bridge_module():
 def test_legacy_bridge_register_and_heartbeat_send_hermes_client_metadata():
     module = load_bridge_module()
     assert module.CLIENT_ADAPTER == "claude_peers_bridge"
-    assert module.PLUGIN_VERSION == "0.8.20"
+    assert module.PLUGIN_VERSION == "0.8.21"
     client = object.__new__(module.ClaudePeersBridge)
     client._lock = threading.RLock()
     client._revoked = False
@@ -334,7 +334,7 @@ def test_legacy_bridge_register_and_heartbeat_send_hermes_client_metadata():
     register_payload = calls[0][1]
     assert register_payload["role"] == "hermes"
     assert register_payload["client_adapter"] == "claude_peers_bridge"
-    assert register_payload["client_version"] == "0.8.20"
+    assert register_payload["client_version"] == "0.8.21"
 
     calls.clear()
     client._state.peer_id = "peer-test"
@@ -344,7 +344,7 @@ def test_legacy_bridge_register_and_heartbeat_send_hermes_client_metadata():
     assert heartbeat_payload["id"] == "peer-test"
     assert heartbeat_payload["role"] == "hermes"
     assert heartbeat_payload["client_adapter"] == "claude_peers_bridge"
-    assert heartbeat_payload["client_version"] == "0.8.20"
+    assert heartbeat_payload["client_version"] == "0.8.21"
 
 
 def test_hermes_docs_and_readmes_document_recommended_bot_mode():

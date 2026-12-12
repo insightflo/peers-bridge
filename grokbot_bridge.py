@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 USER_AGENT = "peers-bridge-grokbot/1.0"
-BRIDGE_VERSION = "0.8.20"
+BRIDGE_VERSION = "0.8.21"
 BRIDGE_ADAPTER = "grokbot_bridge.py"
 DEFAULT_BROKER_URL = "http://127.0.0.1:7899"
 DEFAULT_CDP_URL = "http://127.0.0.1:9223"
