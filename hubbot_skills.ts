@@ -1,5 +1,5 @@
 /**
- * HubBot built-in 5-skill operating pack.
+ * HubBot built-in 8-skill operating pack (5 engineering/memory + 3 COO).
  *
  * Clean-room TypeScript implementation of the operating disciplines promoted by
  * the HubBot skills story. Design concepts are attributed to their upstream
@@ -10,6 +10,7 @@
  *   - MISTOLOGY (오답 온톨로지·검증 기억)  — Apache-2.0 chldbwnstm/mistology
  *   - RRSI (정규화 자기진화 하네스)        — Apache-2.0 google-research/rrsi
  *   - Dreaming (유휴 기억 통합·패턴 정제)  — clean-room offline consolidation
+ *   - Room Intel / Fleet Guard / Deadline & Decision Loop — clean-room COO pack
  *
  * Licensed under AGPL-3.0 (see LICENSE); the design-derived portions remain
  * available under their upstream licenses as described in THIRD_PARTY_LICENSES.md.
@@ -27,13 +28,27 @@ import type { SharedMemoryCard } from "./hubbot_ops";
 export const HUBBOT_ENABLED_SKILLS_KEY = "hubbot_enabled_skills";
 
 export interface HubBotBuiltinSkill {
-  id: "pstack" | "neverstuck" | "mistology" | "dreaming" | "rrsi";
+  id:
+    | "pstack"
+    | "neverstuck"
+    | "mistology"
+    | "dreaming"
+    | "rrsi"
+    | "room_intel"
+    | "fleet_guard"
+    | "deadline_loop";
   name: string;
-  category: string;
+  category:
+    | "execution"
+    | "reliability"
+    | "memory"
+    | "governance"
+    | "coordination"
+    | "operations";
   license: string;
   source_url: string;
   summary: string;
-  /** Ultra-compact prompt fragment (kept short so the whole section stays <1200 chars). */
+  /** Ultra-compact prompt fragment (kept short so the whole section stays under the prompt budget). */
   prompt: string;
 }
 
@@ -82,6 +97,33 @@ export const HUBBOT_BUILTIN_SKILLS: readonly HubBotBuiltinSkill[] = [
     source_url: "https://github.com/google-research/rrsi",
     summary: "하네스 자기개선 로그: 라운드당 제안 2개 상한, SHA-256 시도집합 중복 차단, 비평가 안전/누출 심사, prune 추적.",
     prompt: "rrsi: 자기개선 제안은 라운드당 최대 2개, SHA-256 시도집합 중복 금지, 비평가 안전/누출 심사 통과 필수, prune 추적.",
+  },
+  {
+    id: "room_intel",
+    name: "Room Intel (방·대화 선조회·근거 파악)",
+    category: "coordination",
+    license: "Apache-2.0",
+    source_url: "https://github.com/insightflo/peers-bridge",
+    summary: "업무 목록만 보지 않고 관련 그룹방·업무방·봇 1:1방의 최근 대화를 먼저 조회·검색해 실제 진행 상황과 산출물을 근거 기반으로 파악합니다.",
+    prompt: "진행 여부·산출물·막힘을 보고하기 전 list_rooms·read_room_messages·search_messages로 관련 방·봇 대화를 먼저 확인하고, 업무 목록에 없더라도 방에 진행 흔적이 있으면 사실대로 구분해 보고한다.",
+  },
+  {
+    id: "fleet_guard",
+    name: "Fleet Guard (인프라·버전·폭주 자가 관리)",
+    category: "operations",
+    license: "Apache-2.0",
+    source_url: "https://github.com/insightflo/peers-bridge",
+    summary: "허브 대비 구버전 호스트·오프라인·API 끊김·작업 정체 봇을 진단하고 원격 업데이트·중단·재연결로 선제 관리합니다.",
+    prompt: "봇·서버 이상이나 버전 차이를 점검할 때 fleet_health_audit로 구버전·오프라인·정체 봇을 먼저 파악하고, 원격 업데이트(update_peer)·폭주 중단(interrupt_peer)·재연결(reconnect_bot)로 복구를 제안한다(파괴적 변경은 승인 필수).",
+  },
+  {
+    id: "deadline_loop",
+    name: "Deadline & Decision Loop (루틴·마감·결정 폐루프)",
+    category: "governance",
+    license: "Apache-2.0",
+    source_url: "https://github.com/insightflo/peers-bridge",
+    summary: "정기 감시 요청은 예약 루틴으로 등록하고, 마감 임박 업무와 봇의 결정 요청을 승인 카드로 수거해 결정 즉시 해당 봇에 회신합니다.",
+    prompt: "정기 감시·반복 보고는 create_routine으로 예약하고, 마감(due_at) 임박 업무와 봇 보고의 결정 필요 항목은 선택지형 승인 카드로 올려 사람 결정 즉시 해당 봇·그룹방에 전달해 작업을 재개시킨다.",
   },
 ] as const;
 
@@ -173,7 +215,8 @@ export function ensureHubBotSkillsSchema(db: Database): void {
 // ---------------------------------------------------------------------------
 
 const PREFLIGHT_MAX_CHARS = 1200;
-const PROMPT_SECTION_MAX_CHARS = 1200;
+/** Budget for the `[활성 운영 스킬]` block: all 8 built-in skills fit with headroom. */
+export const PROMPT_SECTION_MAX_CHARS = 2400;
 const EDIT_BUDGET_PER_ROUND = 2;
 const STALE_RULE_MS = 30 * 24 * 60 * 60 * 1000;
 
