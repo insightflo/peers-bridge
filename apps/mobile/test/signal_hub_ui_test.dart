@@ -988,7 +988,17 @@ void main() {
 
       expect(deletedPaths.length, 1);
       expect(deletedPaths.first, contains('force=1'));
-      expect(find.text('cli-host 핵심 리드'), findsNothing);
+      expect(find.byKey(const ValueKey('peer-edit-bot-cli-host')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('peer-delete-bot-cli-host')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(
+          const ValueKey('peers-host-agent-register-host-herdr-cli-host'),
+        ),
+        findsOneWidget,
+      );
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();
