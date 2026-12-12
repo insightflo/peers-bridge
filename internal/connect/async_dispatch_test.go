@@ -44,6 +44,7 @@ type asyncMockBroker struct {
 	sentMessages  []map[string]any
 	splitRequests []hub.SplitTaskFromRoomRequest
 	taskUpdates   []map[string]any
+	activities    []recordedActivity
 	splitFailCode int
 	splitTaskID   int64
 }
@@ -88,6 +89,15 @@ func newAsyncMockBroker(t *testing.T) *asyncMockBroker {
 			b.mu.Unlock()
 			fmt.Fprint(w, `{"ok":true}`)
 		case "/activity":
+			var m map[string]any
+			_ = json.Unmarshal(bodyBytes, &m)
+			b.mu.Lock()
+			b.activities = append(b.activities, recordedActivity{
+				peerID: fmt.Sprint(m["id"]),
+				state:  fmt.Sprint(m["activity"]),
+				detail: fmt.Sprint(m["activity_detail"]),
+			})
+			b.mu.Unlock()
 			fmt.Fprint(w, `{"ok":true}`)
 		default:
 			fmt.Fprint(w, `{"ok":true}`)
@@ -135,6 +145,27 @@ func (b *asyncMockBroker) updateSnapshot() []map[string]any {
 	out := make([]map[string]any, len(b.taskUpdates))
 	copy(out, b.taskUpdates)
 	return out
+}
+
+// activitySnapshot returns the peer activity updates received via POST /activity
+// (i.e. what hub.Client.SetActivity/safeSetActivity reported to the broker).
+func (b *asyncMockBroker) activitySnapshot() []recordedActivity {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]recordedActivity, len(b.activities))
+	copy(out, b.activities)
+	return out
+}
+
+// lastActivity returns the most recent POST /activity update for peerID.
+func (b *asyncMockBroker) lastActivity(peerID string) (recordedActivity, bool) {
+	calls := b.activitySnapshot()
+	for i := len(calls) - 1; i >= 0; i-- {
+		if calls[i].peerID == peerID {
+			return calls[i], true
+		}
+	}
+	return recordedActivity{}, false
 }
 
 func TestAsyncDispatcherFastTurnNoAck(t *testing.T) {
@@ -1058,6 +1089,185 @@ func TestHerdrAgentBgWatchPassiveAfterCompletedReplyRelaysFollowupWake(t *testin
 	}
 	if last := fmt.Sprint(sent[len(sent)-1]["text"]); !strings.Contains(last, "백그라운드 결과 도착") {
 		t.Fatalf("expected follow-up reply to be delivered, got %q", last)
+	}
+}
+
+// TestHerdrAgentSafeSetActivityIdleAllowedDuringPassiveBgWatch is the regression
+// guard for the production-stuck "working" bug. Production
+// `peers connect --herdr` always runs with ActivityStreamer attached, and a
+// completed reply leaves the bgWatch armed in PASSIVE mode
+// (holdingActivity == false, HasBackgroundWatch() == true). In that state an
+// idle activity update MUST reach the hub instead of being silently dropped.
+func TestHerdrAgentSafeSetActivityIdleAllowedDuringPassiveBgWatch(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	hc := broker.newHubClient(t, "herdr-1")
+	clk := &fakeClock{now: time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)}
+	sender := &fakeActivitySender{}
+	act := NewActivityStreamer(ActivityStreamerConfig{
+		Sender:   sender,
+		Interval: 25 * time.Second,
+		Clock:    clk.Now,
+	})
+
+	tx := &fakeHerdrBgTranscript{
+		state: HerdrTranscriptState{
+			Found:          true,
+			FinalReply:     "정상 최종 응답",
+			FinalEventID:   "evt-normal",
+			Provider:       "agy",
+			NextCursorPath: "/tmp/fake-herdr.pb",
+			NextCursor:     map[string]string{"path": "/tmp/fake-herdr.pb", "cli": "agy"},
+		},
+	}
+
+	ag := &HerdrAgent{
+		Hub:               hc,
+		Runner:            &fakeHerdrActivityRunner{screen: "ready>"},
+		Terminal:          "t1",
+		Alias:             "HerdrBot",
+		CLI:               "agy",
+		ReplyWait:         2 * time.Second,
+		ReplyPollInterval: 5 * time.Millisecond,
+		Transcripts:       tx,
+		ScreenActivityFn:  func(string) bool { return false },
+		Activity:          act,
+	}
+
+	if err := ag.HandleMessages(context.Background(), []hub.Message{{
+		ID:       851,
+		FromID:   "human-ceo",
+		FromRole: "human",
+		FromKind: "human",
+		RoomID:   "direct:herdr-1",
+		Text:     "정상 작업 진행해줘",
+	}}); err != nil {
+		t.Fatalf("HerdrAgent.HandleMessages failed: %v", err)
+	}
+
+	armed, holding := herdrBgWatchHoldState(ag)
+	if !armed {
+		t.Fatal("expected bgWatch to stay armed after a completed reply")
+	}
+	if holding {
+		t.Fatal("expected the post-reply bgWatch to be passive (holdingActivity == false)")
+	}
+	if !ag.HasBackgroundWatch() {
+		t.Fatal("HasBackgroundWatch() must stay true for a passive watch so background wakes are still polled")
+	}
+
+	// Arming the passive watch also clears any residual "working" on the hub.
+	last, ok := broker.lastActivity("herdr-1")
+	if !ok || last.state != "idle" {
+		t.Fatalf("expected the passive arm to report idle, got %+v (all: %+v)", last, broker.activitySnapshot())
+	}
+
+	// Put the peer back on "working" so the idle transition is observable.
+	ag.safeSetActivity(context.Background(), "working", "", true)
+	if last, ok := broker.lastActivity("herdr-1"); !ok || last.state != "working" {
+		t.Fatalf("expected hub working before the idle probe, got %+v", last)
+	}
+
+	// THE REGRESSION: a passive watch must NOT swallow idle activity updates.
+	ag.safeSetActivity(context.Background(), "idle", "", false)
+	last, ok = broker.lastActivity("herdr-1")
+	if !ok || last.state != "idle" {
+		t.Fatalf("passive bgWatch suppressed an idle activity update (peer stuck on %q); all: %+v", last.state, broker.activitySnapshot())
+	}
+
+	// The idle report must not disarm the passive watch.
+	if !ag.HasBackgroundWatch() {
+		t.Fatal("passive bgWatch must stay armed across an idle activity update")
+	}
+	if _, holding := herdrBgWatchHoldState(ag); holding {
+		t.Fatal("passive bgWatch must not start holding activity after an idle update")
+	}
+}
+
+// TestHerdrAgentSafeSetActivityIdleSuppressedWhileActiveBgWatchHolds guards the
+// other side of the contract: while a watch actively holds "working" (timeout /
+// still-working fallback with no reply yet), idle activity updates are still
+// suppressed so the peer never looks idle before the first reply or expiry.
+func TestHerdrAgentSafeSetActivityIdleSuppressedWhileActiveBgWatchHolds(t *testing.T) {
+	broker := newAsyncMockBroker(t)
+	hc := broker.newHubClient(t, "herdr-1")
+	sender := &fakeActivitySender{}
+	act := NewActivityStreamer(ActivityStreamerConfig{
+		Sender:   sender,
+		Interval: 25 * time.Second,
+	})
+
+	// No transcript reply yet: the turn times out while still working.
+	tx := &fakeHerdrBgTranscript{
+		state: HerdrTranscriptState{
+			Found:          false,
+			Provider:       "agy",
+			NextCursorPath: "/tmp/fake-herdr.pb",
+		},
+	}
+
+	ag := &HerdrAgent{
+		Hub:               hc,
+		Runner:            &fakeHerdrActivityRunner{screen: "은 작업 중..."},
+		Terminal:          "t1",
+		Alias:             "HerdrBot",
+		CLI:               "agy",
+		ReplyWait:         25 * time.Millisecond,
+		ReplyPollInterval: 5 * time.Millisecond,
+		Transcripts:       tx,
+		ScreenActivityFn:  func(string) bool { return true },
+		Activity:          act,
+	}
+
+	if err := ag.HandleMessages(context.Background(), []hub.Message{{
+		ID:       852,
+		FromID:   "human-ceo",
+		FromRole: "human",
+		FromKind: "human",
+		RoomID:   "direct:herdr-1",
+		Text:     "백그라운드 워커 돌려줘",
+	}}); err != nil {
+		t.Fatalf("HerdrAgent.HandleMessages failed: %v", err)
+	}
+
+	armed, holding := herdrBgWatchHoldState(ag)
+	if !armed || !holding {
+		t.Fatalf("expected an actively holding bgWatch after the timeout fallback, armed=%v holding=%v", armed, holding)
+	}
+
+	ag.safeSetActivity(context.Background(), "working", "", true)
+	if last, ok := broker.lastActivity("herdr-1"); !ok || last.state != "working" {
+		t.Fatalf("expected hub working before the idle probe, got %+v", last)
+	}
+
+	// Must still be suppressed: the reply is pending.
+	ag.safeSetActivity(context.Background(), "idle", "", false)
+	if last, ok := broker.lastActivity("herdr-1"); !ok || last.state != "working" {
+		t.Fatalf("active bgWatch must keep suppressing idle until the first reply or expiry, got %q", last.state)
+	}
+	if _, holding := herdrBgWatchHoldState(ag); !holding {
+		t.Fatal("active bgWatch must keep holding activity while the reply is pending")
+	}
+
+	// Once the watch expires, idle updates flow through again.
+	ag.mu.Lock()
+	if ag.bgWatch == nil {
+		ag.mu.Unlock()
+		t.Fatal("expected an armed bgWatch before expiry")
+	}
+	ag.bgWatch.expiresAt = time.Now().Add(-time.Second)
+	ag.bgWatch.maxExpiresAt = time.Now().Add(-time.Second)
+	ag.mu.Unlock()
+
+	if relayed := ag.PollBackgroundFollowup(context.Background()); relayed {
+		t.Fatal("an expired watch must not relay anything")
+	}
+	if ag.HasBackgroundWatch() {
+		t.Fatal("expected the expired watch to be disarmed")
+	}
+
+	ag.safeSetActivity(context.Background(), "idle", "", false)
+	if last, ok := broker.lastActivity("herdr-1"); !ok || last.state != "idle" {
+		t.Fatalf("after expiry an idle update must reach the hub, got %q (all: %+v)", last.state, broker.activitySnapshot())
 	}
 }
 
