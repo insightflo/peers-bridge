@@ -36,6 +36,7 @@ from tests.test_hubbot_broker import (  # noqa: E402
 )
 
 EXPECTED_DECISION_PROVIDER_IDS = {
+    "jev-typesafe",
     "jev-openrouter",
     "google-decision",
     "google-flash-lite",
@@ -45,6 +46,16 @@ EXPECTED_DECISION_PROVIDER_IDS = {
     "ocx-proxy",
     "local-ollama",
     "custom-openai",
+}
+
+INTENT_LABELS = {
+    "find_status",
+    "bot_status",
+    "dispatch_task",
+    "recover_bots",
+    "triage_clean",
+    "free_chat",
+    "unsure",
 }
 
 PROBE_TEXT = "해커톤 진행 상황 어때?"
@@ -205,6 +216,11 @@ class DecisionCatalogTests(HubBotDecisionTestCase):
                     ):
                         self.assertIn(key, item, f"{item['id']} missing {key}")
                 by_id = {item["id"]: item for item in providers}
+                self.assertTrue(by_id["jev-typesafe"]["zero_output_tokens"])
+                self.assertEqual(by_id["jev-typesafe"]["api_style"], "decisions_openrouter")
+                self.assertEqual(by_id["jev-typesafe"]["default_base_url"], "https://api.typesafe.ai/v1/systemone")
+                self.assertEqual(by_id["jev-typesafe"]["default_model"], "jev-1.14")
+                self.assertTrue(by_id["jev-typesafe"]["requires_api_key"])
                 self.assertTrue(by_id["jev-openrouter"]["zero_output_tokens"])
                 self.assertTrue(by_id["google-decision"]["zero_output_tokens"])
                 self.assertFalse(by_id["openai-nano"]["zero_output_tokens"])
@@ -311,6 +327,9 @@ class DecisionConfigTests(HubBotDecisionTestCase):
 
     def test_provider_normalization_and_unknown_provider_rejected(self) -> None:
         self.assertEqual(self.put_decision(decision_provider="jev")["decision_provider"], "jev-openrouter")
+        for alias in ("typesafe", "typesafe-jev", "systemone", "jev-direct"):
+            with self.subTest(alias=alias):
+                self.assertEqual(self.put_decision(decision_provider=alias)["decision_provider"], "jev-typesafe")
         self.assertEqual(self.put_decision(decision_provider="local")["decision_provider"], "local-ollama")
         self.assertEqual(self.put_decision(decision_provider="ocx")["decision_provider"], "ocx-proxy")
         for bad in ("totally-made-up", "gpt-5-router; rm -rf /"):
@@ -601,7 +620,43 @@ class ActiveModeDecisionTests(HubBotDecisionTestCase):
         self.assertEqual(body["questions"]["intent"]["type"], "choice")
         self.assertEqual(body["questions"]["can_answer_locally"]["type"], "noul")
         self.assertTrue(body["questions"]["intent"]["instructions"])
-        self.assertTrue(body["questions"]["can_answer_locally"]["criteria"])
+        intent_criteria = body["questions"]["intent"]["criteria"]
+        self.assertIsInstance(intent_criteria, dict)
+        self.assertEqual(set(intent_criteria), INTENT_LABELS)
+        self.assertTrue(all(isinstance(value, str) and value for value in intent_criteria.values()))
+        noul_criteria = body["questions"]["can_answer_locally"]["criteria"]
+        self.assertIsInstance(noul_criteria, dict)
+        self.assertEqual(set(noul_criteria), {"true", "false"})
+
+    def test_typesafe_direct_jev_adapter_is_header_only(self) -> None:
+        decider = self.start_mock(responses=[_jev_answers(noul=0.91)] * 4)
+        self.put_decision(
+            decision_mode="on",
+            decision_provider="jev-typesafe",
+            decision_base_url=decider.base_url,
+            decision_api_key=DECISION_SECRET,
+        )
+        status, payload = self.request("POST", "/hubbot/decision/test", {})
+        self.assertEqual(status, 200, payload)
+        self.assertTrue(payload["ok"], payload)
+        self.assertEqual(payload["api_style"], "decisions_openrouter")
+        self.assertEqual(payload["intent"], "find_status")
+        self.assertAlmostEqual(payload["local_prob"], 0.91, places=3)
+        self.assertEqual(payload["verdict"], "fast_path")
+
+        request = decider.requests[0]
+        self.assertNotIn("?", request["path"])
+        self.assertEqual(request["headers"].get("authorization"), f"Bearer {DECISION_SECRET}")
+        body = request["body"]
+        # Provider default model when the request does not override it.
+        self.assertEqual(body["model"], "jev-1.14")
+        self.assertIn(PROBE_TEXT, body["state"])
+        intent_criteria = body["questions"]["intent"]["criteria"]
+        self.assertIsInstance(intent_criteria, dict)
+        self.assertEqual(set(intent_criteria), INTENT_LABELS)
+        noul_criteria = body["questions"]["can_answer_locally"]["criteria"]
+        self.assertIsInstance(noul_criteria, dict)
+        self.assertEqual(set(noul_criteria), {"true", "false"})
 
     def test_google_decision_adapter_uses_answers_and_results(self) -> None:
         decider = self.start_mock(responses=[_jev_answers(noul=0.88), _google_results(noul=0.86)])
@@ -630,6 +685,15 @@ class ActiveModeDecisionTests(HubBotDecisionTestCase):
         self.assertEqual(body["model"], "gemini-decision-1")
         self.assertIn(PROBE_TEXT, body["input"])
         self.assertEqual(body["questions"]["intent"]["type"], "choice")
+        intent_criteria = body["questions"]["intent"]["criteria"]
+        self.assertIsInstance(intent_criteria, dict)
+        self.assertEqual(set(intent_criteria), INTENT_LABELS)
+        self.assertTrue(all(isinstance(value, str) and value for value in intent_criteria.values()))
+        noul_criteria = body["questions"]["can_answer_locally"]["criteria"]
+        self.assertIsInstance(noul_criteria, dict)
+        self.assertEqual(set(noul_criteria), {"true_description", "false_description"})
+        self.assertNotIn("true", noul_criteria)
+        self.assertNotIn("false", noul_criteria)
 
     def test_anthropic_and_local_ollama_openai_json_adapters(self) -> None:
         anthropic = self.start_mock(
@@ -949,6 +1013,10 @@ out.filteredChatNoPeers = filterHubBotContextByDecision(
   "오늘 기분 어때?",
 );
 out.alias = normalizeDecisionProviderId("JEV");
+out.aliasTypesafe = normalizeDecisionProviderId("typesafe");
+out.aliasTypesafeJev = normalizeDecisionProviderId("typesafe-jev");
+out.aliasSystemone = normalizeDecisionProviderId("systemone");
+out.aliasJevDirect = normalizeDecisionProviderId("jev-direct");
 out.timeoutClamp = [clampDecisionTimeout(1), clampDecisionTimeout(999999), clampDecisionTimeout(1200)];
 console.log(JSON.stringify(out));
 """
@@ -1063,6 +1131,10 @@ class DecisionModuleContractTests(unittest.TestCase):
         self.assertEqual(self.out["modeNeedsKey"], "off")
         self.assertEqual(self.out["modeThrows"], "off")
         self.assertEqual(self.out["alias"], "jev-openrouter")
+        self.assertEqual(self.out["aliasTypesafe"], "jev-typesafe")
+        self.assertEqual(self.out["aliasTypesafeJev"], "jev-typesafe")
+        self.assertEqual(self.out["aliasSystemone"], "jev-typesafe")
+        self.assertEqual(self.out["aliasJevDirect"], "jev-typesafe")
         self.assertEqual(self.out["timeoutClamp"], [500, 15000, 1200])
 
 
