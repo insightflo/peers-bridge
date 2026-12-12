@@ -79,6 +79,7 @@ import {
   buildHubBotWelcomeMessage,
   classifyHubBotPeerCategory,
   hostAssignmentRejectionMessage,
+  isAssignableWorkerBot,
   peerLabel,
   resolvePeerLabel,
   type HubBotHost,
@@ -2322,6 +2323,125 @@ const hubBotHostObject: HubBotHost = {
         ? `${hubBotPeerLabel(input.bot_id)}에게 메시지를 보냈습니다.`
         : `메시지 발송 실패: ${result.error ?? "unknown error"}`,
       data: result.message_id ? { message_id: result.message_id } : undefined,
+    };
+  },
+  /**
+   * Single-confirmation bulk send for `broadcast_message`.
+   *
+   * Server·host runtimes (`openbot-host`), humans and HubBot itself are never
+   * recipients; explicit ids are filtered/deduped, `room_all` posts ONE message
+   * into the shared `all` room and `all_bots`/`online_bots` resolve real agent
+   * bots only. Delivery reuses `handleSendMessage` + shared memory injection.
+   */
+  async broadcastMessageToBots(input) {
+    const text = hubBotOps.injectIntoText(input.text ?? "");
+    if (!text.trim()) {
+      return { ok: false, sent_count: 0, targets: [], message: "보낼 메시지 내용이 비어 있어 일괄 발송할 수 없습니다." };
+    }
+    const target = input.target === "all_bots" || input.target === "room_all" ? input.target : "online_bots";
+    const explicit = (Array.isArray(input.bot_ids) ? input.bot_ids : [])
+      .map((id) => String(id ?? "").trim())
+      .filter(Boolean);
+    const peers = buildHubBotPeerViews(dashboardPeers() as unknown as Array<Record<string, unknown>>);
+    let recipientIds: string[] = [];
+    if (explicit.length) {
+      const seen = new Set<string>();
+      for (const id of explicit) {
+        if (seen.has(id)) continue;
+        const peer = peers.find((entry) => entry.id === id);
+        if (!peer || !isAssignableWorkerBot(peer)) continue;
+        seen.add(id);
+        recipientIds.push(id);
+      }
+      if (!recipientIds.length) {
+        return {
+          ok: false,
+          sent_count: 0,
+          targets: [],
+          message: "일괄 발송할 유효한 에이전트 봇이 없습니다. 지정한 봇이 서버·호스트·사람·허브봇이거나 존재하지 않습니다.",
+        };
+      }
+    } else if (target === "room_all") {
+      const result = handleSendMessage({
+        from_id: HUBBOT_ID,
+        to_id: "dashboard",
+        text,
+        room_id: "all",
+      });
+      if (!result.ok) {
+        return { ok: false, sent_count: 0, targets: [], message: `전체 방 발송 실패: ${result.error ?? "unknown error"}` };
+      }
+      return {
+        ok: true,
+        sent_count: 1,
+        targets: ["all"],
+        message: "전체 방(all)에 메시지 1건을 게시했습니다.",
+        data: { room_id: "all", message_id: result.message_id ?? null },
+      };
+    } else {
+      const bots = peers.filter((peer) => isAssignableWorkerBot(peer));
+      const pool = target === "all_bots" ? bots : bots.filter((peer) => peer.status === "online");
+      const seen = new Set<string>();
+      for (const peer of pool) {
+        const id = (peer.id ?? "").trim();
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        recipientIds.push(id);
+      }
+      if (!recipientIds.length) {
+        return {
+          ok: false,
+          sent_count: 0,
+          targets: [],
+          message: target === "all_bots"
+            ? "일괄 발송할 에이전트 봇이 없습니다. 봇을 먼저 연결해 주세요."
+            : "지금 온라인 상태인 에이전트 봇이 없습니다. target=all_bots로 다시 시도하거나 봇을 온라인으로 만들어 주세요.",
+        };
+      }
+    }
+    const hostRejection = hubBotHostPeerRejection(recipientIds);
+    if (hostRejection) return { ok: false, sent_count: 0, targets: [], message: hostRejection.message };
+    const sent: string[] = [];
+    const sentNames: string[] = [];
+    const failures: string[] = [];
+    for (const botId of recipientIds) {
+      const result = handleSendMessage({
+        from_id: HUBBOT_ID,
+        to_id: botId,
+        text,
+        room_id: `direct:${botId}`,
+      });
+      if (result.ok) {
+        sent.push(botId);
+        sentNames.push(hubBotPeerLabel(botId));
+      } else {
+        failures.push(`${hubBotPeerLabel(botId)}: ${result.error ?? "unknown error"}`);
+      }
+    }
+    if (!sent.length) {
+      return {
+        ok: false,
+        sent_count: 0,
+        targets: [],
+        message: `일괄 발송에 실패했습니다.${failures.length ? ` (${failures.join(", ")})` : ""}`,
+      };
+    }
+    const modeLabel = explicit.length
+      ? "지정 봇"
+      : target === "all_bots" ? "전체 에이전트 봇" : "온라인 에이전트 봇";
+    const nameList = sentNames.length > 8
+      ? `${sentNames.slice(0, 8).join(", ")} 외 ${sentNames.length - 8}대`
+      : sentNames.join(", ");
+    return {
+      ok: true,
+      sent_count: sent.length,
+      targets: sent,
+      message: [
+        `${modeLabel} ${sent.length}대에게 일괄 발송했습니다.`,
+        `• 수신: ${nameList}`,
+        ...(failures.length ? [`• 실패 ${failures.length}대: ${failures.join(", ")}`] : []),
+      ].join("\n"),
+      data: { sent_count: sent.length, targets: sent, failures },
     };
   },
   async reconnectPeer(input) {

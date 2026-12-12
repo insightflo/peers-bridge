@@ -8,6 +8,7 @@ the legacy cold-hub snapshot invariants.
 
 from __future__ import annotations
 
+import json
 import subprocess
 import unittest
 from typing import Any
@@ -39,6 +40,21 @@ GUIDELINE_IDS = {
     "display_name_only",
 }
 SEED_MARKER_KEY = "hubbot_default_guidelines_seeded_v2"
+
+SYSTEM_PROMPT_ENGINE_SCRIPT = """
+import {
+  HUBBOT_TOOLS,
+  buildDefaultOperatingGuidelinesPrompt,
+  buildHubBotSystemPrompt,
+} from __ENGINE_PATH__;
+
+console.log(JSON.stringify({
+  prompt: buildHubBotSystemPrompt({ fleetSummary: "에이전트 봇 0대 · 서버·호스트 0대" }),
+  defaults: buildDefaultOperatingGuidelinesPrompt(),
+  tools: HUBBOT_TOOLS.map((tool: any) => tool.name),
+  broadcastTool: HUBBOT_TOOLS.find((tool: any) => tool.name === "broadcast_message") ?? null,
+}));
+"""
 
 
 class DefaultGuidelinesTestCase(HubBotOpsTestCase):
@@ -190,6 +206,39 @@ class DefaultGuidelinesTestCase(HubBotOpsTestCase):
         # 27-field snapshot contract stays byte-shaped: no new hubbot keys.
         self.assertEqual(len(snap["hubbot"].keys()), 27)
         self.assertEqual(snap["hubbot"]["active_memories_count"], SEEDED_DEFAULT_GUIDELINE_COUNT)
+
+    def test_system_prompt_teaches_broadcast_and_structured_cards(self) -> None:
+        script = SYSTEM_PROMPT_ENGINE_SCRIPT.replace(
+            "__ENGINE_PATH__",
+            json.dumps(str(hub_broker_ops.REPO_ROOT / "hubbot_engine.ts")),
+        )
+        out = hub_broker_ops._run_bun_script(script)
+        prompt = out["prompt"]
+
+        # Multi-bot sends must go through ONE broadcast_message call.
+        self.assertIn("broadcast_message", prompt)
+        self.assertIn("send_message_to_bot을 반복하지 말고", prompt)
+        # Structured operational summaries use the shared `hubbot-card` block.
+        self.assertIn("hubbot-card", prompt)
+        self.assertIn("```hubbot-card", prompt)
+        self.assertIn("title·subtitle·items·callout·actions", prompt)
+
+        # Tool registry exposes the new bulk-send tool with its target modes.
+        self.assertIn("broadcast_message", out["tools"])
+        tool = out["broadcastTool"]
+        self.assertIsNotNone(tool)
+        self.assertEqual(
+            tool["parameters"]["properties"]["target"]["enum"],
+            ["online_bots", "all_bots", "room_all"],
+        )
+        self.assertIn("호스트", tool["description"])
+
+        # The compact default-guidelines block keeps its bounded public contract.
+        defaults = out["defaults"]
+        self.assertTrue(defaults.strip())
+        self.assertLessEqual(len(defaults), 900)
+        self.assert_public(prompt)
+        self.assert_public(defaults)
 
     def test_seed_defaults_is_idempotent(self) -> None:
         # Startup already seeded everything: a manual call is a pure no-op.

@@ -133,6 +133,28 @@ def _openai_tool_call(call_id: str, name: str, arguments: dict[str, Any]) -> dic
     }
 
 
+def _openai_tool_calls(calls: list[tuple[str, str, dict[str, Any]]]) -> dict[str, Any]:
+    """One assistant turn emitting MULTIPLE parallel tool calls."""
+    return {
+        "choices": [
+            {
+                "message": {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [
+                        {
+                            "id": call_id,
+                            "type": "function",
+                            "function": {"name": name, "arguments": json.dumps(arguments)},
+                        }
+                        for call_id, name, arguments in calls
+                    ],
+                }
+            }
+        ]
+    }
+
+
 def _openai_text(text: str) -> dict[str, Any]:
     return {"choices": [{"message": {"role": "assistant", "content": text}}]}
 
@@ -1562,6 +1584,321 @@ class DoneTaskHistoryAndHideToolsTests(HubBotOpsTestCase):
         self.assertEqual(sorted(self._hidden_room_ids()), sorted(hidden))
         second_tool = self._tool_result(mock, 3)
         self.assertIn("새로 숨길 완료 업무방이 없습니다", second_tool)
+
+
+BROADCAST_AND_CARD_ENGINE_SCRIPT = """
+import {
+  HUBBOT_TOOLS,
+  actionFromToolCallForTest,
+  coalesceHubBotToolActions,
+  evaluateHubBotAction,
+  formatHubBotCardBlock,
+  parseHubBotCardBlock,
+  resolveHubBotBroadcast,
+} from __ENGINE_PATH__;
+
+const peers = [
+  { id: "hubbot", kind: "hubbot", role: "assistant", status: "online", active_tasks: 0, unanswered_count: 0 },
+  { id: "human-1", kind: "peer", role: "human", status: "online", active_tasks: 0, unanswered_count: 0 },
+  { id: "host-1", kind: "openbot-host", status: "online", active_tasks: 0, unanswered_count: 0 },
+  { id: "bot-online-a", kind: "openbot", host_id: "host-1", status: "online", active_tasks: 0, unanswered_count: 0, display_name: "헌터" },
+  { id: "bot-online-b", kind: "peer", status: "online", active_tasks: 0, unanswered_count: 0, display_name: "부이" },
+  { id: "bot-offline-c", kind: "peer", status: "offline", active_tasks: 0, unanswered_count: 0, display_name: "피클" },
+];
+const host = { listPeers: () => peers, listTasks: () => [], listPendingApprovals: () => [] };
+
+const repeated = [
+  { type: "send_message_to_bot", bot_id: "bot-online-a", text: "  상태 보고 부탁해요  " },
+  { type: "send_message_to_bot", bot_id: "bot-online-b", text: "상태 보고 부탁해요" },
+  { type: "send_message_to_bot", bot_id: "bot-online-a", text: "상태 보고 부탁해요" },
+];
+
+const mixed = coalesceHubBotToolActions([
+  { type: "get_fleet_status" },
+  { type: "send_message_to_bot", bot_id: "bot-online-a", text: "점검 시작" },
+  { type: "send_message_to_bot", bot_id: "bot-online-b", text: "다른 내용" },
+  { type: "send_message_to_bot", bot_id: "bot-online-b", text: "점검 시작" },
+]);
+
+const card = {
+  title: "업무 분배",
+  subtitle: "3대에 배정",
+  items: [
+    { title: "배포 점검", meta: "부이", badge: "진행", tone: "review" },
+    { title: "" },
+  ],
+  callout: { tone: "warn", title: "확인 필요", body: "승인 2건 대기" },
+  actions: [{ label: "현황 보기", prompt: "봇 현황 보여줘", action: "send", primary: true }],
+};
+const block = formatHubBotCardBlock(card as any);
+const roundTrip = parseHubBotCardBlock("요약입니다.\\n\\n" + block + "\\n\\n[선택지]\\n확인");
+const broken = parseHubBotCardBlock("```hubbot-card\\n{not json}\\n```\\n남은 텍스트");
+const noCard = parseHubBotCardBlock("그냥 텍스트입니다.");
+
+console.log(JSON.stringify({
+  coalesced: coalesceHubBotToolActions(repeated as any),
+  mixed,
+  resolveDefault: resolveHubBotBroadcast({}, peers as any),
+  resolveAll: resolveHubBotBroadcast({ target: "all_bots" }, peers as any),
+  resolveRoomAll: resolveHubBotBroadcast({ target: "room_all" }, peers as any),
+  resolveExplicit: resolveHubBotBroadcast(
+    { bot_ids: ["bot-online-a", "host-1", "hubbot", "human-1", "bot-online-a", "ghost"] },
+    peers as any,
+  ),
+  gate: {
+    stage: evaluateHubBotAction({ type: "broadcast_message", text: "안녕" }, true, false, host as any),
+    exec: evaluateHubBotAction({ type: "broadcast_message", text: "안녕" }, true, true, host as any),
+    noGate: evaluateHubBotAction({ type: "broadcast_message", text: "안녕" }, false, false, host as any),
+    emptyText: evaluateHubBotAction({ type: "broadcast_message", text: "  " }, true, false, host as any),
+    hostOnlyDenied: evaluateHubBotAction(
+      { type: "broadcast_message", text: "안녕", bot_ids: ["host-1"] },
+      false,
+      false,
+      host as any,
+    ),
+  },
+  parsed: actionFromToolCallForTest(
+    "broadcast_message",
+    JSON.stringify({ text: " 안녕 ", target: "all_bots", bot_ids: [" bot-online-a ", "bot-online-b", 7] }),
+  ),
+  parsedDefault: actionFromToolCallForTest("broadcast_message", JSON.stringify({ text: "안녕" })),
+  toolNames: HUBBOT_TOOLS.map((tool: any) => tool.name),
+  cardBlock: block,
+  roundTrip,
+  broken,
+  noCard,
+}));
+"""
+
+
+class BroadcastAndCardTests(HubBotOpsTestCase):
+    """`broadcast_message` bulk send, multi-send coalescing and card output."""
+
+    def _use_mock_llm(self, mock: MockLLMServer, *, confirm_before_action: bool) -> None:
+        status, payload = self.put_config(
+            {
+                "provider": "openai",
+                "api_key": "sk-test-hubbot-broadcast-123456",
+                "base_url": mock.base_url,
+                "model": "gpt-test",
+                "confirm_before_action": confirm_before_action,
+            }
+        )
+        self.assertEqual(status, 200, payload)
+
+    def _mock(self, responses: list[dict[str, Any]]) -> MockLLMServer:
+        mock = MockLLMServer(responses=responses)
+        self.mock_servers.append(mock)
+        return mock
+
+    def _tool_result(self, mock: MockLLMServer, index: int) -> str:
+        body = mock.requests[index]
+        messages = body.get("messages") or []
+        tool_messages = [msg for msg in messages if msg.get("role") == "tool"]
+        self.assertTrue(tool_messages, body)
+        return str(tool_messages[-1].get("content") or "")
+
+    def _room_texts(self, room_id: str) -> list[str]:
+        return [str(message.get("text") or "") for message in self.messages(room_id)]
+
+    def test_engine_coalescing_cards_and_safety_gate(self) -> None:
+        script = BROADCAST_AND_CARD_ENGINE_SCRIPT.replace(
+            "__ENGINE_PATH__",
+            json.dumps(str(REPO_ROOT / "hubbot_engine.ts")),
+        )
+        out = _run_bun_script(script)
+
+        # (1) 3 repeated sends with the same text collapse into ONE broadcast.
+        coalesced = out["coalesced"]
+        self.assertEqual(len(coalesced), 1, coalesced)
+        self.assertEqual(coalesced[0]["type"], "broadcast_message")
+        self.assertEqual(coalesced[0]["text"], "상태 보고 부탁해요")
+        self.assertEqual(coalesced[0]["bot_ids"], ["bot-online-a", "bot-online-b"])
+
+        # Distinct texts stay separate single-recipient sends.
+        mixed = out["mixed"]
+        self.assertEqual(mixed[0], {"type": "get_fleet_status"})
+        self.assertEqual([a["type"] for a in mixed[1:]], ["broadcast_message", "send_message_to_bot"])
+        self.assertEqual(mixed[1]["bot_ids"], ["bot-online-a", "bot-online-b"])
+        self.assertEqual(mixed[2]["bot_id"], "bot-online-b")
+        self.assertEqual(mixed[2]["text"], "다른 내용")
+
+        # (2) Target resolution never includes hosts/humans/HubBot itself.
+        self.assertEqual(out["resolveDefault"]["bot_ids"], ["bot-online-a", "bot-online-b"])
+        self.assertFalse(out["resolveDefault"]["room_all"])
+        self.assertEqual(out["resolveAll"]["bot_ids"], ["bot-online-a", "bot-online-b", "bot-offline-c"])
+        self.assertTrue(out["resolveRoomAll"]["room_all"])
+        self.assertEqual(out["resolveRoomAll"]["bot_ids"], [])
+        self.assertEqual(out["resolveExplicit"]["bot_ids"], ["bot-online-a"])
+
+        # (3) Governance gate: mutating + confirmation, empty/host-only denied.
+        gate = out["gate"]
+        self.assertEqual(gate["stage"], "require_confirmation")
+        self.assertEqual(gate["exec"], "allow")
+        self.assertEqual(gate["noGate"], "allow")
+        self.assertEqual(gate["emptyText"], "deny")
+        self.assertEqual(gate["hostOnlyDenied"], "deny")
+
+        # (4) Tool registration + argument parsing (invalid ids dropped).
+        self.assertIn("broadcast_message", out["toolNames"])
+        self.assertEqual(
+            out["parsed"],
+            {"type": "broadcast_message", "text": "안녕", "target": "all_bots", "bot_ids": ["bot-online-a", "bot-online-b"]},
+        )
+        self.assertEqual(
+            out["parsedDefault"],
+            {"type": "broadcast_message", "text": "안녕", "target": "online_bots"},
+        )
+
+        # (5) Card block round-trip + malformed-JSON safe fallback.
+        self.assertIn("```hubbot-card", out["cardBlock"])
+        round_trip = out["roundTrip"]
+        self.assertEqual(round_trip["card"]["title"], "업무 분배")
+        self.assertEqual(round_trip["card"]["subtitle"], "3대에 배정")
+        self.assertEqual(len(round_trip["card"]["items"]), 1)
+        self.assertEqual(round_trip["card"]["items"][0]["tone"], "review")
+        self.assertEqual(round_trip["card"]["callout"]["tone"], "warn")
+        self.assertEqual(round_trip["card"]["actions"][0]["label"], "현황 보기")
+        self.assertIn("요약입니다", round_trip["remainingText"])
+        self.assertIn("[선택지]", round_trip["remainingText"])
+        self.assertNotIn("hubbot-card", round_trip["remainingText"])
+        self.assertIsNone(out["broken"]["card"])
+        self.assertEqual(out["broken"]["remainingText"], "남은 텍스트")
+        self.assertIsNone(out["noCard"]["card"])
+        self.assertEqual(out["noCard"]["remainingText"], "그냥 텍스트입니다.")
+
+    def test_broadcast_stages_one_preview_for_all_online_agent_bots_then_delivers(self) -> None:
+        human = self.create_peer("Owner", "human")
+        first = self.create_peer("PingBot")
+        second = self.create_peer("BuiBot")
+        third = self.create_peer("PickleBot")
+        offline = self.create_peer("SleepBot")
+        self.sqlite_exec("UPDATE peers SET status = 'offline' WHERE id = ?", (offline,))
+        fleet = self.host_fleet()
+        for peer_id in (fleet["host"], fleet["hunter"], fleet["assistant"]):
+            self.sqlite_exec("UPDATE peers SET status = 'online' WHERE id = ?", (peer_id,))
+
+        mock = self._mock(
+            responses=[
+                _openai_tool_call("c1", "broadcast_message", {"text": "전체 점검 시작합니다"}),
+            ]
+        )
+        self._use_mock_llm(mock, confirm_before_action=True)
+
+        preview = self.ask_hubbot(human, "전체한테 다 보내라고", timeout=15.0)
+        self.assertIn("실행 전 확인", preview["text"])
+        # 3 standalone bots + the host's 2 child agent bots; the host runtime,
+        # the offline bot and HubBot itself are excluded.
+        self.assertIn("총 5대", preview["text"])
+        self.assertIn("전체 점검 시작합니다", preview["text"])
+        for bot_id in (first, second, third):
+            self.assertIn(self.peer_label(bot_id), preview["text"])
+        self.assertIn("헌터", preview["text"])
+        self.assertIn("비서", preview["text"])
+        self.assertNotIn("OpenBot-Mac-agent-", preview["text"])
+        # Host runtime and offline bots are never staged.
+        self.assertNotIn(self.peer_label(offline), preview["text"])
+        recipients_line = next(line for line in preview["text"].splitlines() if line.startswith("• 수신:"))
+        recipients = [part.strip() for part in recipients_line.split(":", 1)[1].split(",")]
+        self.assertNotIn(self.peer_label(fleet["host"]), recipients)
+        for bot_id in (first, second, third, offline, fleet["host"], fleet["hunter"], fleet["assistant"]):
+            self.assertEqual(self._room_texts(f"direct:{bot_id}"), [])
+
+        confirmed = self.ask_hubbot(human, "✅ 확인 · 바로 실행", timeout=15.0)
+        self.assertIn("일괄 발송했습니다", confirmed["text"])
+        for bot_id in (first, second, third, fleet["hunter"], fleet["assistant"]):
+            self.assertIn("전체 점검 시작합니다", "\n".join(self._room_texts(f"direct:{bot_id}")))
+        self.assertEqual(self._room_texts(f"direct:{offline}"), [])
+        self.assertEqual(self._room_texts(f"direct:{fleet['host']}"), [])
+
+    def test_coalesced_parallel_sends_never_drop_bots_2_and_3(self) -> None:
+        human = self.create_peer("Owner", "human")
+        bots = [self.create_peer("FleetBotA"), self.create_peer("FleetBotB"), self.create_peer("FleetBotC")]
+        mock = self._mock(
+            responses=[
+                _openai_tool_calls(
+                    [
+                        ("c1", "send_message_to_bot", {"bot_id": bots[0], "text": "같은 공지입니다"}),
+                        ("c2", "send_message_to_bot", {"bot_id": bots[1], "text": "같은 공지입니다"}),
+                        ("c3", "send_message_to_bot", {"bot_id": bots[2], "text": "같은 공지입니다"}),
+                    ]
+                ),
+            ]
+        )
+        self._use_mock_llm(mock, confirm_before_action=True)
+
+        preview = self.ask_hubbot(human, "세 봇 모두에게 같은 공지 보내줘", timeout=15.0)
+        self.assertIn("실행 전 확인", preview["text"])
+        self.assertIn("일괄 메시지 발송", preview["text"])
+        self.assertIn("총 3대", preview["text"])
+        for bot_id in bots:
+            self.assertIn(self.peer_label(bot_id), preview["text"])
+        for bot_id in bots:
+            self.assertEqual(self._room_texts(f"direct:{bot_id}"), [])
+
+        self.ask_hubbot(human, "✅ 확인 · 바로 실행", timeout=15.0)
+        for bot_id in bots:
+            self.assertIn("같은 공지입니다", "\n".join(self._room_texts(f"direct:{bot_id}")))
+
+    def test_broadcast_supports_explicit_bot_ids_and_rejects_host_only(self) -> None:
+        human = self.create_peer("Owner", "human")
+        target = self.create_peer("ExplicitBot")
+        other = self.create_peer("BystanderBot")
+        fleet = self.host_fleet()
+        self.sqlite_exec("UPDATE peers SET status = 'online' WHERE id = ?", (target,))
+
+        mock = self._mock(
+            responses=[
+                _openai_tool_call(
+                    "c1",
+                    "broadcast_message",
+                    {
+                        "text": "지정 봇만 받습니다",
+                        "target": "all_bots",
+                        "bot_ids": [target, target, fleet["host"], "hubbot", human],
+                    },
+                ),
+                _openai_text("전달했습니다."),
+                _openai_tool_call(
+                    "c2",
+                    "broadcast_message",
+                    {"text": "호스트에게만", "bot_ids": [fleet["host"]]},
+                ),
+                _openai_text("대상이 없습니다."),
+            ]
+        )
+        self._use_mock_llm(mock, confirm_before_action=False)
+
+        self.ask_hubbot(human, "지정한 봇에게만 알려줘", timeout=15.0)
+        self.assertIn("지정 봇 1대에게 일괄 발송했습니다", self._tool_result(mock, 1))
+        self.assertIn("지정 봇만 받습니다", "\n".join(self._room_texts(f"direct:{target}")))
+        self.assertEqual(self._room_texts(f"direct:{other}"), [])
+        self.assertEqual(self._room_texts(f"direct:{fleet['hunter']}"), [])
+
+        # Host-only explicit target list is a clear denial, never a silent no-op.
+        self.ask_hubbot(human, "호스트에게만 보내줘", timeout=15.0)
+        denied = self._tool_result(mock, 3)
+        self.assertIn("일괄 발송할 유효한 에이전트 봇이 없습니다", denied)
+        self.assertEqual(self._room_texts(f"direct:{fleet['host']}"), [])
+        self.assertEqual(self._room_texts("all"), [])
+
+    def test_broadcast_room_all_posts_once_into_shared_room(self) -> None:
+        human = self.create_peer("Owner", "human")
+        bot = self.create_peer("RoomBot")
+        mock = self._mock(
+            responses=[
+                _openai_tool_call("c1", "broadcast_message", {"target": "room_all", "text": "전체 방 공지"}),
+                _openai_text("게시했습니다."),
+            ]
+        )
+        self._use_mock_llm(mock, confirm_before_action=False)
+
+        self.ask_hubbot(human, "전체 방에 공지 올려줘", timeout=15.0)
+        self.assertIn("전체 방(all)에 메시지 1건을 게시했습니다", self._tool_result(mock, 1))
+        all_room = self._room_texts("all")
+        self.assertEqual(len(all_room), 1, all_room)
+        self.assertIn("전체 방 공지", all_room[0])
+        self.assertEqual(self._room_texts(f"direct:{bot}"), [])
 
 
 if __name__ == "__main__":
