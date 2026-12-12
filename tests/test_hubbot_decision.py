@@ -338,6 +338,7 @@ class DecisionCatalogTests(HubBotDecisionTestCase):
                 stats = payload["decision_stats"]
                 for key in (
                     "total_calls",
+                    "on_calls",
                     "fast_path_hits",
                     "compressed_llm_hits",
                     "shadow_calls",
@@ -704,6 +705,10 @@ class ActiveModeDecisionTests(HubBotDecisionTestCase):
         self.assertGreaterEqual(stats["fast_path_hits"], 1)
         self.assertGreater(stats["estimated_tokens_saved"], 0)
         self.assertGreaterEqual(stats["total_calls"], 1)
+        # `on`-mode turns are always accounted for explicitly.
+        self.assertGreaterEqual(stats["on_calls"], 1)
+        recent = self.decision_stats()["recent"]
+        self.assertTrue(any(row.get("mode") == "on" for row in recent), recent)
 
     def test_jev_decisions_openrouter_adapter_is_header_only(self) -> None:
         decider = self.start_mock(responses=[_jev_answers()] * 4)

@@ -1922,6 +1922,11 @@ class LLMTimeoutDefaultsTests(unittest.TestCase):
         )
         self.assertNotIn("opts.timeoutMs ?? 45_000", self.auth_source)
 
+    def test_voice_calls_use_a_brisk_30_second_budget(self) -> None:
+        self.assertIn("export const HUBBOT_VOICE_LLM_TIMEOUT_MS = 30_000;", self.auth_source)
+        self.assertIn("HUBBOT_VOICE_LLM_TIMEOUT_MS", self.engine_source)
+        self.assertIn("voiceCall ? HUBBOT_VOICE_LLM_TIMEOUT_MS", self.engine_source)
+
     def test_connection_probe_keeps_its_own_20_second_budget(self) -> None:
         self.assertIn("{ timeoutMs: 20_000, ...opts }", self.auth_source)
         probe_index = self.auth_source.index("export async function testHubBotConnection")
@@ -2473,6 +2478,275 @@ class WatchdogStage1TimerTests(HubBotOpsTestCase):
         self.assertEqual(scan["fresh_alerts"], [])
         self.assertEqual(scan["new_alerts_count"], 0)
         self.assertEqual(len(self.messages()), 1)
+
+
+class _SupersedeLLMServer:
+    """OpenAI-compatible server whose first turn is deliberately slow.
+
+    The slow response is what a superseded HubBot turn would previously post
+    late; the fast response is the turn the operator actually waits for.
+    """
+
+    def __init__(self) -> None:
+        self.requests: list[dict[str, Any]] = []
+        self.lock = threading.Lock()
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, _fmt: str, *args: Any) -> None:
+                return
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length") or "0")
+                raw = self.rfile.read(length) if length else b"{}"
+                try:
+                    body = json.loads(raw.decode("utf-8"))
+                except json.JSONDecodeError:
+                    body = {}
+                with outer.lock:
+                    outer.requests.append(body)
+                messages = body.get("messages") if isinstance(body, dict) else None
+                last_user = ""
+                if isinstance(messages, list):
+                    for message in messages:
+                        if isinstance(message, dict) and message.get("role") == "user":
+                            last_user = str(message.get("content") or "")
+                if "첫 번째 질문" in last_user:
+                    time.sleep(3.0)
+                    text = "첫 번째 느린 답변입니다."
+                else:
+                    time.sleep(0.05)
+                    text = "두 번째 빠른 답변입니다."
+                encoded = json.dumps(_openai_text(text)).encode("utf-8")
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(encoded)))
+                    self.end_headers()
+                    self.wfile.write(encoded)
+                except (BrokenPipeError, ConnectionResetError):
+                    return
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+        host, port = self.httpd.server_address[:2]
+        self.base_url = f"http://127.0.0.1:{port}/v1"
+
+    def close(self) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.thread.join(timeout=2)
+
+
+class ConcurrentTurnAndVoiceTests(HubBotOpsTestCase):
+    """Per-room single-flight turns + natural spoken voice replies."""
+
+    def _use_llm(self, base_url: str) -> None:
+        status, payload = self.put_config(
+            {
+                "provider": "openai",
+                "api_key": "sk-test-hubbot-turns-123456",
+                "base_url": base_url,
+                "model": "gpt-test",
+            }
+        )
+        self.assertEqual(status, 200, payload)
+
+    def test_slow_turn_is_aborted_and_posts_nothing(self) -> None:
+        server = _SupersedeLLMServer()
+        self.mock_servers.append(server)  # type: ignore[arg-type]
+        self._use_llm(server.base_url)
+        human = self.create_peer("ceo", role="human")
+
+        first_id = self.send_to_hubbot(human, "첫 번째 질문")
+        time.sleep(0.4)
+        second_id = self.send_to_hubbot(human, "두 번째 질문")
+
+        reply = self.wait_hub_reply(second_id, timeout=10.0)
+        self.assertIn("두 번째 빠른 답변", reply["text"])
+        # Give the abandoned LLM call time to land if the abort never happened.
+        time.sleep(3.5)
+
+        replies = [m for m in self.messages() if m.get("from_id") == "hubbot"]
+        self.assertEqual([m.get("reply_to_id") for m in replies], [second_id])
+        self.assertFalse(any(m.get("reply_to_id") == first_id for m in replies))
+        joined = "\n".join(str(m.get("text") or "") for m in replies)
+        self.assertNotIn("첫 번째 느린 답변", joined)
+        self.assertNotIn("제한 시간을 초과", joined)
+        self.assertNotIn("1단계 기본 모드", joined)
+
+    def test_voice_prompt_is_spoken_and_explicit_false_overrides_ttl(self) -> None:
+        card_only = (
+            "**상태** 좋아요.\n"
+            "```\n```hubbot-card\n"
+            "{\"title\":\"상태\",\"callout\":{\"tone\":\"warn\",\"title\":\"주의\",\"body\":\"결제봇 확인 필요\"}}\n"
+            "```\n```\n[선택지]\n- 현황 보기"
+        )
+        mock = self.mock_servers
+        server = MockLLMServer(responses=[_openai_text(card_only), _openai_text("텍스트 모드 답변입니다.")])
+        mock.append(server)
+        self._use_llm(server.base_url)
+        human = self.create_peer("ceo", role="human")
+
+        # A voice call starts the 30-min server-side TTL.
+        status, payload = self.request("POST", "/api/voice/call/token", {"peer_id": "hubbot"})
+        self.assertEqual(status, 200, payload)
+
+        status, payload = self.request(
+            "POST",
+            "/api/messages",
+            {"from_id": human, "to_id": "hubbot", "room_id": "direct:hubbot", "text": "음성 질문", "voice_call": True},
+        )
+        self.assertEqual(status, 201, payload)
+        voice_reply = self.wait_hub_reply(int(payload["id"]))
+        self.assertIn("상태 좋아요", voice_reply["text"])
+        for forbidden in ("hubbot-card", "[선택지]", "**", "```"):
+            self.assertNotIn(forbidden, voice_reply["text"])
+
+        voice_system = server.requests[0]["messages"][0]["content"]
+        self.assertIn("지금은 음성 통화 중입니다", voice_system)
+        self.assertNotIn("구조화된 운영 요약은", voice_system)
+        self.assertNotIn("답변 끝에 후속 선택지가", voice_system)
+        self.assertNotIn("블록은 오직 하나의 펜스", voice_system)
+
+        # Explicit voice_call=false must beat the lingering voice-call TTL.
+        status, payload = self.request(
+            "POST",
+            "/api/messages",
+            {"from_id": human, "to_id": "hubbot", "room_id": "direct:hubbot", "text": "텍스트 질문", "voice_call": False},
+        )
+        self.assertEqual(status, 201, payload)
+        self.wait_hub_reply(int(payload["id"]))
+        text_system = server.requests[1]["messages"][0]["content"]
+        self.assertNotIn("지금은 음성 통화 중입니다", text_system)
+        self.assertIn("구조화된 운영 요약은", text_system)
+
+
+class BotToHubBotReportTests(HubBotOpsTestCase):
+    """Bounded bot→HubBot replies and zero-loop CEO relay."""
+
+    def _outreach(self, bot_id: str, text: str = "Task #6 상태 알려줘") -> int:
+        now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        self.sqlite_exec(
+            "INSERT INTO messages (from_id, to_id, text, sent_at, delivered, from_alias, from_kind, attachments, room_id, reply_to_id) "
+            "VALUES ('hubbot', ?, ?, ?, 1, '허브봇', 'peer', NULL, ?, NULL)",
+            (bot_id, text, now, f"direct:{bot_id}"),
+        )
+        row = self.sqlite_one(
+            "SELECT id FROM messages WHERE from_id = 'hubbot' AND to_id = ? ORDER BY id DESC LIMIT 1",
+            (bot_id,),
+        )
+        self.assertIsNotNone(row)
+        return int(row[0])
+
+    def test_unsolicited_bot_message_is_still_rejected(self) -> None:
+        bot = self.create_peer("Hunter")
+        status, payload = self.request(
+            "POST",
+            "/api/messages",
+            {"from_id": bot, "to_id": "hubbot", "room_id": "direct:hubbot", "text": "그냥 끼어들기"},
+        )
+        self.assertEqual(status, 400, payload)
+        self.assertIn("hubbot_human_only", str(payload.get("error")))
+
+    def test_bounded_reply_relays_to_ceo_without_answering_back(self) -> None:
+        bot = self.create_peer("Hunter")
+        self.create_peer("ceo", role="human")
+        outreach_id = self._outreach(bot)
+
+        status, payload = self.request(
+            "POST",
+            "/api/messages",
+            {
+                "from_id": bot,
+                "to_id": "hubbot",
+                "room_id": "direct:hubbot",
+                "text": "Task #6은 80% 진행 중입니다.",
+                "reply_to_id": outreach_id,
+            },
+        )
+        self.assertEqual(status, 201, payload)
+        self.assertEqual(payload.get("accepted_as"), "bot_report")
+
+        # The bot reply itself is stored out of the CEO stream.
+        stored = self.sqlite_one(
+            "SELECT to_id, room_id FROM messages WHERE id = ?",
+            (int(payload["id"]),),
+        )
+        self.assertIsNotNone(stored)
+        self.assertEqual(stored[0], "hubbot")
+        self.assertEqual(stored[1], f"direct:{bot}")
+
+        # Outreach is marked answered and the CEO gets a concise relay.
+        replied = self.sqlite_one("SELECT replied_at FROM messages WHERE id = ?", (outreach_id,))
+        self.assertIsNotNone(replied[0])
+        ceo_messages = self.messages("direct:hubbot")
+        relay = [m for m in ceo_messages if m.get("from_id") == "hubbot" and "보고 도착" in str(m.get("text"))]
+        self.assertEqual(len(relay), 1, ceo_messages)
+        self.assertIn("Hunter", relay[0]["text"])
+        self.assertIn("80% 진행 중", relay[0]["text"])
+
+        # A second reply is still within the cap, a third without new outreach is not.
+        for attempt in ("추가 보고 1", "추가 보고 2"):
+            status, payload2 = self.request(
+                "POST",
+                "/api/messages",
+                {"from_id": bot, "to_id": "hubbot", "room_id": "direct:hubbot", "text": attempt},
+            )
+            if attempt == "추가 보고 1":
+                self.assertEqual(status, 201, payload2)
+            else:
+                self.assertEqual(status, 400, payload2)
+                self.assertIn("hubbot_human_only", str(payload2.get("error")))
+
+        # Zero loop: HubBot never posted anything back to Hunter.
+        to_bot = self.sqlite_one(
+            "SELECT COUNT(*) FROM messages WHERE from_id = 'hubbot' AND to_id = ?",
+            (bot,),
+        )
+        self.assertEqual(int(to_bot[0]), 1)  # only the original outreach
+
+
+class CardNormalizationTests(HubBotOpsTestCase):
+    def test_nested_fence_string_items_and_string_callout(self) -> None:
+        script = """
+import { extractHubBotCard, normalizeHubBotCardSpec, sanitizeHubBotVoiceReply } from __ENGINE_PATH__;
+
+const nested = "```\\n```hubbot-card\\n" +
+  JSON.stringify({ title: "상태", items: ["✅ 배포 완료", "⚠️ 결제봇 지연"], callout: "확인 필요" }) +
+  "\\n```\\n```";
+const parsed = extractHubBotCard(nested);
+const standard = extractHubBotCard('요약\\n```hubbot-card\\n{"title":"T"}\\n```\\n[선택지]\\n확인');
+console.log(JSON.stringify({
+  card: parsed.card,
+  remaining: parsed.remainingText,
+  standard,
+  stringCallout: normalizeHubBotCardSpec({ title: "T", callout: "본문" }),
+  voice: sanitizeHubBotVoiceReply('**좋아요**\\n```hubbot-card\\n{"title":"상태","callout":{"tone":"warn","title":"주의","body":"확인 필요"}}\\n```\\n[선택지]\\n- 보기'),
+  voiceCardOnly: sanitizeHubBotVoiceReply('```hubbot-card\\n{"title":"상태","callout":{"tone":"warn","title":"주의","body":"확인 필요"}}\\n```'),
+}));
+""".replace(
+            "__ENGINE_PATH__", json.dumps(str(REPO_ROOT / "hubbot_engine.ts"))
+        )
+        out = _run_bun_script(script)
+        card = out["card"]
+        self.assertIsNotNone(card)
+        self.assertEqual(card["title"], "상태")
+        self.assertEqual(len(card["items"]), 2)
+        self.assertEqual(card["items"][0]["tone"], "success")
+        self.assertEqual(card["items"][1]["tone"], "warn")
+        self.assertEqual(card["callout"]["tone"], "warning")
+        self.assertEqual(card["callout"]["title"], "요약")
+        self.assertEqual(card["callout"]["body"], "확인 필요")
+        self.assertEqual(out["remaining"], "")
+        self.assertEqual(out["standard"]["card"]["title"], "T")
+        self.assertNotIn("hubbot-card", out["standard"]["remainingText"])
+        self.assertIn("선택지", out["standard"]["remainingText"])
+        self.assertEqual(out["stringCallout"]["callout"]["tone"], "warning")
+        self.assertEqual(out["voice"], "좋아요")
+        self.assertIn("상태", out["voiceCardOnly"])
+        self.assertIn("확인 필요", out["voiceCardOnly"])
 
 
 if __name__ == "__main__":

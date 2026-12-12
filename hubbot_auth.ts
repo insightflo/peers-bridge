@@ -1057,7 +1057,7 @@ function sanitizePastedCode(code: string): string {
     .slice(0, 512);
 }
 
-async function collectProcess(proc: ReturnType<typeof Bun.spawn>, timeoutMs: number): Promise<{
+async function collectProcess(proc: ReturnType<typeof Bun.spawn>, timeoutMs: number, signal?: AbortSignal): Promise<{
   code: number | null;
   stdout: string;
   stderr: string;
@@ -1074,6 +1074,13 @@ async function collectProcess(proc: ReturnType<typeof Bun.spawn>, timeoutMs: num
     timedOut = true;
     try { proc.kill("SIGKILL"); } catch { /* ignore */ }
   }, timeoutMs);
+  const onAbort = () => {
+    try { proc.kill("SIGKILL"); } catch { /* ignore */ }
+  };
+  if (signal) {
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  }
   let code: number | null = null;
   try {
     code = await proc.exited;
@@ -1081,6 +1088,7 @@ async function collectProcess(proc: ReturnType<typeof Bun.spawn>, timeoutMs: num
     code = null;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
   }
   const [stdout, stderr] = await Promise.all([stdoutPromise, stderrPromise]);
   return { code, stdout, stderr, timedOut };
@@ -1475,11 +1483,20 @@ export interface HubBotLLMResult {
 export interface HubBotLLMOptions {
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  /**
+   * Per-turn cancellation. A superseded HubBot turn aborts this signal so the
+   * in-flight provider request is cancelled immediately instead of lingering
+   * for the full timeout and posting a stale reply later.
+   */
+  signal?: AbortSignal;
 }
 
 // Long generations (e.g. SVG/story requests) routinely exceed 45s while the
 // provider connection itself is healthy, so the default budget is 120s.
 export const HUBBOT_LLM_TIMEOUT_DEFAULT_MS = 120_000;
+// Voice calls are conversational: a brisk 30s budget keeps spoken turns snappy
+// and guarantees a stalled generation never freezes the call for two minutes.
+export const HUBBOT_VOICE_LLM_TIMEOUT_MS = 30_000;
 
 function configSecrets(config: HubBotConfig): string[] {
   return [config.api_key, config.oauth_token, config.oauth_refresh_token].filter(Boolean);
@@ -1490,12 +1507,25 @@ async function fetchWithTimeout(
   init: RequestInit,
   timeoutMs: number,
   fetchImpl: typeof fetch,
+  signal?: AbortSignal,
 ): Promise<Response> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(() => controller.abort("timeout"), timeoutMs);
+  const onExternalAbort = () => {
+    try { controller.abort(signal?.reason ?? "superseded"); } catch { /* already aborted */ }
+  };
+  if (signal) {
+    if (signal.aborted) onExternalAbort();
+    else signal.addEventListener("abort", onExternalAbort, { once: true });
+  }
   try {
     return await fetchImpl(url, { ...init, signal: controller.signal });
   } catch (error) {
+    // A superseded turn is not a timeout: surface it distinctly so the engine
+    // can exit silently instead of posting a stale fallback notice.
+    if (signal?.aborted) {
+      throw new Error("LLM request aborted: superseded");
+    }
     const name = error instanceof Error ? error.name : "";
     const message = error instanceof Error ? error.message : String(error);
     if (controller.signal.aborted || name === "AbortError" || /aborted/i.test(message)) {
@@ -1504,6 +1534,7 @@ async function fetchWithTimeout(
     throw error;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", onExternalAbort);
   }
 }
 
@@ -1610,7 +1641,7 @@ export async function callHubBotLLM(
   if (!spec || config.provider === "none") return fail("HubBot AI가 설정되지 않았습니다.");
   try {
     if (spec.api_style === "cli") {
-      return await callCliRunner(config, spec, messages, started, timeoutMs);
+      return await callCliRunner(config, spec, messages, started, timeoutMs, opts.signal);
     }
     if (spec.api_style === "anthropic") {
       const validation = validateHubBotUrl(config.base_url || spec.default_base_url, { provider: spec.id });
@@ -1635,6 +1666,7 @@ export async function callHubBotLLM(
         },
         timeoutMs,
         fetchImpl,
+        opts.signal,
       );
       if (!response.ok) {
         const text = await response.text().catch(() => "");
@@ -1671,6 +1703,7 @@ export async function callHubBotLLM(
       { method: "POST", headers, body: JSON.stringify(body) },
       timeoutMs,
       fetchImpl,
+      opts.signal,
     );
     if (!response.ok) {
       const text = await response.text().catch(() => "");
@@ -1696,9 +1729,13 @@ async function callCliRunner(
   messages: HubBotLLMMessage[],
   started: number,
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<HubBotLLMResult> {
   if (!spec.cli) {
     return { ok: false, content: "", tool_calls: [], latency_ms: Date.now() - started, error: "CLI provider missing" };
+  }
+  if (signal?.aborted) {
+    return { ok: false, content: "", tool_calls: [], latency_ms: Date.now() - started, error: "LLM request aborted: superseded" };
   }
   const prompt = messages.map((message) => {
     const role = message.role === "tool" ? `tool:${message.name ?? ""}` : message.role;
@@ -1726,7 +1763,7 @@ async function callCliRunner(
     (proc.stdin as { write?: (data: string) => void } | undefined)?.write?.(`${prompt}\n`);
     (proc.stdin as { end?: () => void } | undefined)?.end?.();
   } catch { /* ignore */ }
-  const result = await collectProcess(proc, timeoutMs);
+  const result = await collectProcess(proc, timeoutMs, signal);
   if (result.code !== 0) {
     return {
       ok: false, content: "", tool_calls: [], latency_ms: Date.now() - started,
