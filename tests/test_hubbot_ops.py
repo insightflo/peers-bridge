@@ -1279,5 +1279,290 @@ class WatchdogHeaderCountTests(HubBotOpsTestCase):
         self.assertEqual(len(bullets), 1, text)
 
 
+DONE_TASK_HISTORY_ENGINE_SCRIPT = """
+import {{
+  HubBotEngine,
+  actionFromToolCallForTest,
+  clampHubBotTaskListLimit,
+  evaluateHubBotAction,
+  normalizeHubBotTaskStatusFilter,
+}} from {engine_path};
+
+const tasks = [
+  {{ id: 1, title: "배포 점검", status: "in_progress", assignees: ["peer-a"] }},
+  {{ id: 2, title: "문서 정리", status: "done", assignees: ["peer-a"] }},
+  {{ id: 3, title: "리뷰 대기", status: "review", assignees: [] }},
+  {{ id: 4, title: "이전 완료", status: "done", assignees: ["peer-b"] }},
+];
+const host = {{
+  listPeers: () => [],
+  listTasks: () => tasks,
+  getHiddenTaskRoomIds: () => ["task:2"],
+}};
+const engine = new HubBotEngine(host as any);
+const format = (botId: string | null, status: any, limit: any) =>
+  (engine as any).formatTasks(botId, status, limit) as string;
+console.log(JSON.stringify({{
+  active: format(null, "active", 12),
+  done: format(null, "done", 12),
+  all: format(null, "all", 12),
+  review: format(null, "review", 12),
+  limitOne: format(null, "done", 1),
+  botFiltered: format("peer-a", "done", 12),
+  unknownStatus: format(null, "nonsense", 12),
+  parsedDone: actionFromToolCallForTest("list_tasks", JSON.stringify({{ status: "done", limit: 3 }})),
+  parsedDefault: actionFromToolCallForTest("list_tasks", "{{}}"),
+  parsedHide: actionFromToolCallForTest("hide_task_room", JSON.stringify({{ task_id: 2 }})),
+  parsedHideDone: actionFromToolCallForTest("hide_done_task_rooms", "{{}}"),
+  clamped: [clampHubBotTaskListLimit(0), clampHubBotTaskListLimit(999), clampHubBotTaskListLimit(undefined)],
+  normalized: [normalizeHubBotTaskStatusFilter("DONE"), normalizeHubBotTaskStatusFilter("bogus")],
+  gate: {{
+    bulkStage: evaluateHubBotAction({{ type: "hide_done_task_rooms" }}, true, false, host as any),
+    bulkExec: evaluateHubBotAction({{ type: "hide_done_task_rooms" }}, true, true, host as any),
+    bulkNoGate: evaluateHubBotAction({{ type: "hide_done_task_rooms" }}, false, false, host as any),
+    doneExec: evaluateHubBotAction({{ type: "hide_task_room", task_id: 2 }}, true, true, host as any),
+    activeDenied: evaluateHubBotAction({{ type: "hide_task_room", task_id: 1 }}, true, true, host as any),
+    missingDenied: evaluateHubBotAction({{ type: "hide_task_room", task_id: 999 }}, false, false, host as any),
+  }},
+}}));
+"""
+
+
+class DoneTaskHistoryAndHideToolsTests(HubBotOpsTestCase):
+    """HubBot must see done-task history and be able to hide finished task rooms."""
+
+    def _use_mock_llm(self, mock: MockLLMServer, *, confirm_before_action: bool) -> None:
+        status, payload = self.put_config(
+            {
+                "provider": "openai",
+                "api_key": "sk-test-hubbot-done-tasks-123456",
+                "base_url": mock.base_url,
+                "model": "gpt-test",
+                "confirm_before_action": confirm_before_action,
+            }
+        )
+        self.assertEqual(status, 200, payload)
+
+    def _mock(self, responses: list[dict[str, Any]]) -> MockLLMServer:
+        mock = MockLLMServer(responses=responses)
+        self.mock_servers.append(mock)
+        return mock
+
+    def _hidden_room_ids(self) -> list[str]:
+        status, payload = self.request("GET", "/api/rooms/hidden")
+        self.assertEqual(status, 200, payload)
+        return list(payload.get("hidden_room_ids") or [])
+
+    def _tool_result(self, mock: MockLLMServer, index: int) -> str:
+        body = mock.requests[index]
+        messages = body.get("messages") or []
+        tool_messages = [msg for msg in messages if msg.get("role") == "tool"]
+        self.assertTrue(tool_messages, body)
+        return str(tool_messages[-1].get("content") or "")
+
+    def test_engine_status_filter_limit_and_hidden_annotation(self) -> None:
+        script = DONE_TASK_HISTORY_ENGINE_SCRIPT.format(
+            engine_path=json.dumps(str(REPO_ROOT / "hubbot_engine.ts")),
+        )
+        out = _run_bun_script(script)
+
+        active = out["active"]
+        self.assertIn("진행 중 업무 2건", active)
+        self.assertIn("#1 [in_progress]", active)
+        self.assertIn("#3 [review]", active)
+        self.assertNotIn("#2", active)
+        self.assertNotIn("#4", active)
+
+        done = out["done"]
+        self.assertIn("완료 업무 2건", done)
+        self.assertIn("#2 [done] (숨김됨) 문서 정리", done)
+        self.assertIn("#4 [done] 이전 완료", done)
+        self.assertNotIn("#1", done)
+        self.assertNotIn("#3", done)
+
+        all_tasks = out["all"]
+        for task_id in ("#1", "#2", "#3", "#4"):
+            self.assertIn(task_id, all_tasks)
+        self.assertIn("전체 업무 4건", all_tasks)
+
+        review = out["review"]
+        self.assertIn("#3 [review]", review)
+        self.assertNotIn("#1", review)
+        self.assertNotIn("#2", review)
+
+        limit_one = out["limitOne"]
+        self.assertIn("#2 [done]", limit_one)
+        self.assertNotIn("#4", limit_one)
+        self.assertIn("… 외 1건 (limit 1)", limit_one)
+
+        bot_filtered = out["botFiltered"]
+        self.assertIn("#2 [done]", bot_filtered)
+        self.assertNotIn("#4", bot_filtered)
+
+        # Unknown model-supplied status degrades to the backward-compatible default.
+        self.assertEqual(out["unknownStatus"], active)
+        self.assertEqual(out["normalized"], ["done", "active"])
+        self.assertEqual(out["clamped"], [12, 50, 12])
+        self.assertEqual(
+            out["parsedDone"],
+            {"type": "list_tasks", "bot_id": None, "status": "done", "limit": 3},
+        )
+        self.assertEqual(
+            out["parsedDefault"],
+            {"type": "list_tasks", "bot_id": None, "status": "active", "limit": 12},
+        )
+        self.assertEqual(out["parsedHide"], {"type": "hide_task_room", "task_id": 2})
+        self.assertEqual(out["parsedHideDone"], {"type": "hide_done_task_rooms"})
+
+        gate = out["gate"]
+        self.assertEqual(gate["bulkStage"], "require_confirmation")
+        self.assertEqual(gate["bulkExec"], "allow")
+        self.assertEqual(gate["bulkNoGate"], "allow")
+        self.assertEqual(gate["doneExec"], "allow")
+        self.assertEqual(gate["activeDenied"], "deny")
+        self.assertEqual(gate["missingDenied"], "deny")
+
+    def test_list_tasks_done_history_default_and_all_over_http(self) -> None:
+        human = self.create_peer("Owner", "human")
+        bot = self.create_peer("HistoryBot")
+        done = self.create_task("완료된 문서 정리", [bot], status="done")
+        active = self.create_task("진행 중 배포 점검", [bot], status="in_progress")
+        mock = self._mock(
+            responses=[
+                _openai_tool_call("c1", "list_tasks", {}),
+                _openai_text("기본 목록입니다."),
+                _openai_tool_call("c2", "list_tasks", {"status": "done"}),
+                _openai_text("완료 목록입니다."),
+                _openai_tool_call("c3", "list_tasks", {"status": "all", "limit": 1}),
+                _openai_text("전체 목록입니다."),
+                _openai_tool_call("c4", "list_tasks", {"status": "done"}),
+                _openai_text("완료 목록입니다."),
+            ]
+        )
+        self._use_mock_llm(mock, confirm_before_action=False)
+
+        self.ask_hubbot(human, "업무 목록 보여줘", timeout=15.0)
+        self.ask_hubbot(human, "완료된 업무 이력 보여줘", timeout=15.0)
+        self.ask_hubbot(human, "전체 업무 보여줘", timeout=15.0)
+
+        # Default (`active`) stays 100% backward-compatible: done rooms are hidden.
+        default_tool = self._tool_result(mock, 1)
+        self.assertIn(active["title"], default_tool)
+        self.assertNotIn(done["title"], default_tool)
+
+        done_tool = self._tool_result(mock, 3)
+        self.assertIn("완료 업무", done_tool)
+        self.assertIn(done["title"], done_tool)
+        self.assertNotIn(active["title"], done_tool)
+
+        all_tool = self._tool_result(mock, 5)
+        self.assertIn("전체 업무 2건", all_tool)
+        self.assertIn("limit 1", all_tool)
+
+        # Hidden room annotation flows from the hub's room preferences into the listing.
+        status, payload = self.request(
+            "PUT",
+            "/api/rooms/hidden",
+            {"hidden_room_ids": [f"task:{done['id']}"]},
+        )
+        self.assertEqual(status, 200, payload)
+        self.ask_hubbot(human, "완료된 업무 이력 다시 보여줘", timeout=15.0)
+        annotated = self._tool_result(mock, 7)
+        self.assertIn(f"#{done['id']} [done] (숨김됨)", annotated)
+
+    def test_hide_task_room_requires_confirmation_then_hides_done_room(self) -> None:
+        human = self.create_peer("Owner", "human")
+        bot = self.create_peer("DoneBot")
+        done = self.create_task("완료된 배포 보고", [bot], status="done")
+        active = self.create_task("진행 중 작업", [bot], status="in_progress")
+        mock = self._mock(
+            responses=[
+                _openai_tool_call("c1", "hide_task_room", {"task_id": done["id"]}),
+            ]
+        )
+        self._use_mock_llm(mock, confirm_before_action=True)
+
+        preview = self.ask_hubbot(human, "완료된 업무방 숨겨줘", timeout=15.0)
+        self.assertIn("실행 전 확인", preview["text"])
+        self.assertIn("완료된 배포 보고", preview["text"])
+        self.assertIn(f"task:{done['id']}", preview["text"])
+        self.assertEqual(self._hidden_room_ids(), [])
+
+        confirmed = self.ask_hubbot(human, "✅ 확인 · 바로 실행", timeout=15.0)
+        self.assertIn("숨겼습니다", confirmed["text"])
+        hidden = self._hidden_room_ids()
+        self.assertEqual(hidden, [f"task:{done['id']}"])
+        self.assertNotIn(f"task:{active['id']}", hidden)
+
+        # Idempotent: hiding the same done room again still needs the gate and adds nothing.
+        mock.responses = [
+            _openai_tool_call("c2", "hide_task_room", {"task_id": done["id"]}),
+        ]
+        re_preview = self.ask_hubbot(human, "완료된 업무방 다시 숨겨줘", timeout=15.0)
+        self.assertIn("실행 전 확인", re_preview["text"])
+        again = self.ask_hubbot(human, "✅ 확인 · 바로 실행", timeout=15.0)
+        self.assertIn("이미 숨김 상태", again["text"])
+        self.assertEqual(self._hidden_room_ids(), [f"task:{done['id']}"])
+
+    def test_hide_task_room_refuses_unfinished_or_missing_task(self) -> None:
+        human = self.create_peer("Owner", "human")
+        bot = self.create_peer("ActiveBot")
+        active = self.create_task("아직 진행 중인 작업", [bot], status="in_progress")
+        mock = self._mock(
+            responses=[
+                _openai_tool_call("c1", "hide_task_room", {"task_id": active["id"]}),
+                _openai_text("숨길 수 없습니다."),
+                _openai_tool_call("c2", "hide_task_room", {"task_id": 999}),
+                _openai_text("업무를 찾을 수 없습니다."),
+            ]
+        )
+        self._use_mock_llm(mock, confirm_before_action=False)
+
+        self.ask_hubbot(human, "진행 중 업무방 숨겨줘", timeout=15.0)
+        unfinished_result = self._tool_result(mock, 1)
+        self.assertIn("완료(done) 상태가 아니어서", unfinished_result)
+        self.assertIn("in_progress", unfinished_result)
+        self.assertEqual(self._hidden_room_ids(), [])
+
+        self.ask_hubbot(human, "없는 업무방 숨겨줘", timeout=15.0)
+        missing_result = self._tool_result(mock, 3)
+        self.assertIn("찾을 수 없습니다", missing_result)
+        self.assertEqual(self._hidden_room_ids(), [])
+
+        status, payload = self.request("GET", "/api/tasks")
+        self.assertEqual(status, 200, payload)
+        self.assertIn(active["id"], {task["id"] for task in payload["tasks"]})
+
+    def test_hide_done_task_rooms_bulk_hides_only_completed_rooms(self) -> None:
+        human = self.create_peer("Owner", "human")
+        bot = self.create_peer("BulkBot")
+        done_a = self.create_task("완료 A", [bot], status="done")
+        done_b = self.create_task("완료 B", [bot], status="done")
+        active = self.create_task("진행 중 C", [bot], status="in_progress")
+        mock = self._mock(
+            responses=[
+                _openai_tool_call("c1", "hide_done_task_rooms", {}),
+                _openai_text("완료 업무방을 숨겼습니다."),
+                _openai_tool_call("c2", "hide_done_task_rooms", {}),
+                _openai_text("숨길 완료 업무방이 없습니다."),
+            ]
+        )
+        self._use_mock_llm(mock, confirm_before_action=False)
+
+        self.ask_hubbot(human, "완료된 업무방 전부 숨겨줘", timeout=15.0)
+        hidden = self._hidden_room_ids()
+        self.assertEqual(
+            sorted(hidden),
+            sorted([f"task:{done_a['id']}", f"task:{done_b['id']}"]),
+        )
+        self.assertNotIn(f"task:{active['id']}", hidden)
+
+        # Bulk hide is idempotent and never hides the active room.
+        self.ask_hubbot(human, "완료된 업무방 또 숨겨줘", timeout=15.0)
+        self.assertEqual(sorted(self._hidden_room_ids()), sorted(hidden))
+        second_tool = self._tool_result(mock, 3)
+        self.assertIn("새로 숨길 완료 업무방이 없습니다", second_tool)
+
+
 if __name__ == "__main__":
     unittest.main()

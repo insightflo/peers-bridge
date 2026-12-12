@@ -2247,6 +2247,17 @@ const hubBotHostObject: HubBotHost = {
       assignees: task.assignees ?? [],
     }));
   },
+  getHiddenTaskRoomIds() {
+    return [...readHiddenTaskRoomPrefs().hidden_room_ids];
+  },
+  hideTaskRooms(input) {
+    const next = mergeHiddenTaskRoomIds(input.task_ids.map((taskId) => `task:${taskId}`));
+    return { hidden_room_ids: next.hidden_room_ids, added_count: next.added_count };
+  },
+  hideDoneTaskRooms() {
+    const next = mergeHiddenTaskRoomIds(doneTaskRoomIds());
+    return { hidden_room_ids: next.hidden_room_ids, added_count: next.added_count };
+  },
   listPendingApprovals(limit = 50) {
     return listHumanApprovals(limit, "pending").map((approval) => ({
       id: approval.id,
@@ -4013,6 +4024,34 @@ function hiddenTaskRoomPrefsJsonResponse(body: unknown, init?: ResponseInit): Re
   return response;
 }
 
+/**
+ * Single merge point for hidden task-room preferences: appends missing
+ * `task:<id>` room ids (order-preserving, idempotent) and persists them.
+ * Shared by the HTTP route and the HubBot hide tools so storage logic never forks.
+ */
+function mergeHiddenTaskRoomIds(roomIds: string[]): HiddenTaskRoomPrefs & { added_count: number } {
+  const current = readHiddenTaskRoomPrefs();
+  const seen = new Set(current.hidden_room_ids);
+  const merged = [...current.hidden_room_ids];
+  let addedCount = 0;
+  for (const roomId of roomIds) {
+    if (seen.has(roomId)) continue;
+    seen.add(roomId);
+    merged.push(roomId);
+    addedCount += 1;
+  }
+  const next = writeHiddenTaskRoomPrefs({
+    hidden_room_ids: merged,
+    auto_hide_completed: current.auto_hide_completed,
+  });
+  return { ...next, added_count: addedCount };
+}
+
+function doneTaskRoomIds(): string[] {
+  const doneRows = db.query("SELECT id FROM tasks WHERE status = 'done' ORDER BY id").all() as { id: number }[];
+  return doneRows.map((row) => `task:${row.id}`);
+}
+
 async function hasTaskRoomPrefsAuth(req: Request): Promise<boolean> {
   return (HUB_TOKEN.length > 0 && validToken(bearerTokenFromRequest(req))) || Boolean(await verifyCloudflareAccess(req));
 }
@@ -4065,25 +4104,10 @@ async function handleHideCompletedTaskRooms(req: Request): Promise<Response> {
     return hiddenTaskRoomPrefsJsonResponse({ error: "unauthorized" }, { status: 401 });
   }
   await readOptionalJsonObject(req);
-  const current = readHiddenTaskRoomPrefs();
-  const doneRows = db.query("SELECT id FROM tasks WHERE status = 'done' ORDER BY id").all() as { id: number }[];
-  const seen = new Set(current.hidden_room_ids);
-  const merged = [...current.hidden_room_ids];
-  let addedCount = 0;
-  for (const row of doneRows) {
-    const roomId = `task:${row.id}`;
-    if (seen.has(roomId)) continue;
-    seen.add(roomId);
-    merged.push(roomId);
-    addedCount += 1;
-  }
-  const next = writeHiddenTaskRoomPrefs({
-    hidden_room_ids: merged,
-    auto_hide_completed: current.auto_hide_completed,
-  });
+  const next = mergeHiddenTaskRoomIds(doneTaskRoomIds());
   return hiddenTaskRoomPrefsJsonResponse({
     ok: true,
-    added_count: addedCount,
+    added_count: next.added_count,
     hidden_room_ids: next.hidden_room_ids,
     auto_hide_completed: next.auto_hide_completed,
   });
