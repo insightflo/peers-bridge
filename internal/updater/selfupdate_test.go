@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/insightflo/peers-bridge/internal/config"
@@ -212,5 +213,139 @@ func TestFetchURLHandlesDirectAndAPIBundlePrefixes(t *testing.T) {
 				t.Fatal("legacy /api/bundle fallback was not used")
 			}
 		})
+	}
+}
+
+// overrideRunningProcess pins the package hooks used by the stale-process check
+// and restores them when the test finishes.
+func overrideRunningProcess(t *testing.T, bootSHA, ver string) {
+	t.Helper()
+	origSHA, origVer := runningExeSHA, runningVersion
+	t.Cleanup(func() {
+		runningExeSHA = origSHA
+		runningVersion = origVer
+	})
+	runningExeSHA = func() string { return bootSHA }
+	runningVersion = func() string { return ver }
+}
+
+// sharedBinaryServer serves a manifest whose target checksum is the payload
+// already written to the shared binary path, and counts download attempts.
+func sharedBinaryServer(t *testing.T, payload []byte) (*httptest.Server, *int32) {
+	t.Helper()
+	asset := BinaryName()
+	sum := fmt.Sprintf("%x", sha256.Sum256(payload))
+	var downloads int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/bundle/manifest":
+			fmt.Fprintf(w, `{"version":"1","files":{%q:{"sha256":%q,"size":%d,"url":"/api/bundle/%s"}}}`, asset, sum, len(payload), asset)
+		case "/api/bundle/" + asset:
+			atomic.AddInt32(&downloads, 1)
+			_, _ = w.Write(payload)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	return ts, &downloads
+}
+
+func TestSelfUpdateRestartsStaleDaemonOnUpdatedDiskBinary(t *testing.T) {
+	payload := []byte("#!/bin/sh\necho peers-disk-already-updated\n")
+	ts, downloads := sharedBinaryServer(t, payload)
+	defer ts.Close()
+
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "peers")
+	if err := os.WriteFile(exe, payload, 0755); err != nil {
+		t.Fatal(err)
+	}
+	// Running process is the old binary: in-memory version and boot SHA both
+	// differ from what the shared path now contains.
+	overrideRunningProcess(t, strings.Repeat("11", 32), "0.0.1")
+
+	hc := hub.New(config.Config{BrokerURL: ts.URL, Name: "t", StateDir: dir})
+	res, err := selfUpdateTo(context.Background(), hc, exe, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Updated || !res.NeedsRestart {
+		t.Fatalf("res=%+v want Updated=false NeedsRestart=true", res)
+	}
+	if res.Detail != "binary on disk already updated; restarting" {
+		t.Fatalf("detail=%q", res.Detail)
+	}
+	if got := atomic.LoadInt32(downloads); got != 0 {
+		t.Fatalf("downloaded target asset %d times, want 0", got)
+	}
+	b, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != string(payload) {
+		t.Fatal("shared binary was modified by a no-op update path")
+	}
+}
+
+func TestSelfUpdateNoRestartWhenDiskAndProcessBothCurrent(t *testing.T) {
+	payload := []byte("#!/bin/sh\necho peers-current\n")
+	sum := fmt.Sprintf("%x", sha256.Sum256(payload))
+	ts, downloads := sharedBinaryServer(t, payload)
+	defer ts.Close()
+
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "peers")
+	if err := os.WriteFile(exe, payload, 0755); err != nil {
+		t.Fatal(err)
+	}
+	overrideRunningProcess(t, sum, "1")
+
+	hc := hub.New(config.Config{BrokerURL: ts.URL, Name: "t", StateDir: dir})
+	res, err := selfUpdateTo(context.Background(), hc, exe, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Updated || res.NeedsRestart {
+		t.Fatalf("res=%+v want Updated=false NeedsRestart=false", res)
+	}
+	if res.Detail != "already up to date" {
+		t.Fatalf("detail=%q", res.Detail)
+	}
+	if got := atomic.LoadInt32(downloads); got != 0 {
+		t.Fatalf("downloaded target asset %d times, want 0", got)
+	}
+}
+
+func TestSelfUpdateResolvesDeletedExecutablePath(t *testing.T) {
+	payload := []byte("#!/bin/sh\necho peers-deleted-path\n")
+	ts, downloads := sharedBinaryServer(t, payload)
+	defer ts.Close()
+
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "peers")
+	if err := os.WriteFile(exe, payload, 0755); err != nil {
+		t.Fatal(err)
+	}
+	overrideRunningProcess(t, strings.Repeat("22", 32), "1")
+
+	hc := hub.New(config.Config{BrokerURL: ts.URL, Name: "t", StateDir: dir})
+	res, err := selfUpdateTo(context.Background(), hc, exe+" (deleted)", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Updated || !res.NeedsRestart {
+		t.Fatalf("res=%+v want Updated=false NeedsRestart=true", res)
+	}
+	if got := atomic.LoadInt32(downloads); got != 0 {
+		t.Fatalf("downloaded target asset %d times, want 0", got)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.Name() != "peers" {
+			t.Fatalf("unexpected file created for deleted path: %q", entry.Name())
+		}
 	}
 }

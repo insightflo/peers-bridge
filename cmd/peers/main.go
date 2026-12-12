@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -27,6 +28,10 @@ import (
 )
 
 var errHelpShown = errors.New("help shown")
+
+// remoteSelfUpdateInFlight keeps duplicate self-update requests (e.g. a
+// heartbeat-triggered one racing a daemon-initiated one) from overlapping.
+var remoteSelfUpdateInFlight atomic.Bool
 
 var boolFlags = map[string]bool{
 	"version": true, "help": true, "h": true, "json": true, "peek": true, "no-download": true, "no-coalesce": true,
@@ -1139,14 +1144,26 @@ func runListenHook(command string, m hub.Message) {
 }
 
 func performRemoteSelfUpdate(hc *hub.Client) {
+	if !remoteSelfUpdateInFlight.CompareAndSwap(false, true) {
+		return
+	}
+	defer remoteSelfUpdateInFlight.Store(false)
+
 	_, _ = hc.Heartbeat(context.Background(), hc.PeerID(), "updating", "self-update requested")
 	res, err := updater.SelfUpdate(context.Background(), hc, false)
 	if err != nil {
 		_, _ = hc.Heartbeat(context.Background(), hc.PeerID(), "failed", err.Error())
 		return
 	}
-	if res.Updated {
-		_, _ = hc.Heartbeat(context.Background(), hc.PeerID(), "updated", "self-update complete")
+	if res.Updated || res.NeedsRestart {
+		detail := res.Detail
+		if res.Updated {
+			detail = "self-update complete"
+		}
+		_, _ = hc.Heartbeat(context.Background(), hc.PeerID(), "updated", detail)
+		// Restarting execs the binary on disk; a shared path may already have
+		// been replaced by another daemon, so the stale process must still
+		// restart even when nothing was downloaded.
 		updater.Restart()
 	} else {
 		_, _ = hc.Heartbeat(context.Background(), hc.PeerID(), "updated", res.Detail)

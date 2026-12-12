@@ -23,10 +23,54 @@ import (
 
 type Result struct {
 	Updated                        bool
+	NeedsRestart                   bool
 	Version, Asset, SHA256, Detail string
 }
 
 var selfUpdateMu sync.Mutex
+
+// Package hooks keep the stale-process comparison deterministic for unit tests.
+var (
+	runningExeSHA  = version.ExecutableSHA256
+	runningVersion = func() string { return version.Version }
+)
+
+// targetManifestVersion is the version the manifest advertises for the binary
+// payload, normalized to a plain "1.2.3" string.
+func targetManifestVersion(m *hub.BundleManifest) string {
+	if m == nil {
+		return ""
+	}
+	v := m.Version
+	if m.Binaries != nil && strings.TrimSpace(m.Binaries.Version) != "" {
+		v = m.Binaries.Version
+	}
+	v = strings.TrimSpace(v)
+	v = strings.TrimPrefix(v, "v")
+	return strings.TrimSpace(v)
+}
+
+func targetOrRunningVersion(m *hub.BundleManifest) string {
+	if v := targetManifestVersion(m); v != "" {
+		return v
+	}
+	return version.Version
+}
+
+// isRunningProcessStale reports whether the process in memory differs from the
+// binary the manifest points at, even when the file on disk already matches.
+func isRunningProcessStale(m *hub.BundleManifest, targetSHA string) bool {
+	targetVer := targetManifestVersion(m)
+	runningVer := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(runningVersion()), "v"))
+	if targetVer != "" && runningVer != "" && targetVer != runningVer {
+		return true
+	}
+	bootSHA := strings.TrimSpace(runningExeSHA())
+	if bootSHA != "" && targetSHA != "" && !strings.EqualFold(bootSHA, targetSHA) {
+		return true
+	}
+	return false
+}
 
 func BinaryName() string {
 	name := "peers-" + runtime.GOOS + "-" + runtime.GOARCH
@@ -185,6 +229,7 @@ func CheckUpdate(ctx context.Context, hc *hub.Client, releaseURLOpt ...string) (
 	if err != nil {
 		return Result{}, err
 	}
+	exe = version.CleanExecutablePath(exe)
 	m, err := hc.FetchBundleManifest(ctx)
 	if err != nil {
 		return Result{}, err
@@ -194,6 +239,9 @@ func CheckUpdate(ctx context.Context, hc *hub.Client, releaseURLOpt ...string) (
 		return Result{}, err
 	}
 	cur, _ := sha256File(exe)
+	if strings.EqualFold(cur, sha) && isRunningProcessStale(m, sha) {
+		return Result{Updated: false, NeedsRestart: true, Version: version.Version, Asset: BinaryName(), SHA256: sha, Detail: "restart required (binary on disk already updated)"}, nil
+	}
 	return Result{Updated: false, Version: version.Version, Asset: BinaryName(), SHA256: sha, Detail: map[bool]string{true: "update available", false: "already up to date"}[!strings.EqualFold(cur, sha)]}, nil
 }
 
@@ -202,13 +250,14 @@ func SelfUpdate(ctx context.Context, hc *hub.Client, force bool, releaseURLOpt .
 	if err != nil {
 		return Result{}, err
 	}
-	return selfUpdateTo(ctx, hc, exe, force, releaseURLOpt...)
+	return selfUpdateTo(ctx, hc, version.CleanExecutablePath(exe), force, releaseURLOpt...)
 }
 
 func selfUpdateTo(ctx context.Context, hc *hub.Client, exe string, force bool, releaseURLOpt ...string) (Result, error) {
 	selfUpdateMu.Lock()
 	defer selfUpdateMu.Unlock()
 
+	exe = version.CleanExecutablePath(exe)
 	asset := BinaryName()
 	m, err := hc.FetchBundleManifest(ctx)
 	if err != nil {
@@ -220,7 +269,10 @@ func selfUpdateTo(ctx context.Context, hc *hub.Client, exe string, force bool, r
 	}
 	cur, _ := sha256File(exe)
 	if strings.EqualFold(cur, sha) && !force {
-		return Result{Updated: false, Version: version.Version, Asset: asset, SHA256: sha, Detail: "already up to date"}, nil
+		if isRunningProcessStale(m, sha) {
+			return Result{Updated: false, NeedsRestart: true, Version: targetOrRunningVersion(m), Asset: asset, SHA256: sha, Detail: "binary on disk already updated; restarting"}, nil
+		}
+		return Result{Updated: false, NeedsRestart: false, Version: version.Version, Asset: asset, SHA256: sha, Detail: "already up to date"}, nil
 	}
 	b, err := fetchURL(ctx, hc, url)
 	if err != nil {
@@ -266,7 +318,7 @@ func selfUpdateTo(ctx context.Context, hc *hub.Client, exe string, force bool, r
 			return Result{}, err
 		}
 	}
-	return Result{Updated: true, Version: version.Version, Asset: asset, SHA256: sha, Detail: "updated"}, nil
+	return Result{Updated: true, NeedsRestart: true, Version: version.Version, Asset: asset, SHA256: sha, Detail: "updated"}, nil
 }
 
 func fetchURL(ctx context.Context, hc *hub.Client, url string) ([]byte, error) {
