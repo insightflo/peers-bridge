@@ -289,6 +289,47 @@ export function normalizeHubBotProviderId(id: string): string {
   const lower = raw.toLowerCase();
   return HUBBOT_PROVIDER_ALIASES[lower] ?? lower;
 }
+
+// ---------------------------------------------------------------------------
+// Decision model (2-tier router) config primitives
+// ---------------------------------------------------------------------------
+
+/**
+ * Canonical decision-model modes. `off` is the only default: a hub that never
+ * opted in must behave byte-identically to a hub without the feature.
+ */
+export const HUBBOT_DECISION_MODES = ["off", "shadow", "on"] as const;
+export type HubBotDecisionMode = (typeof HUBBOT_DECISION_MODES)[number];
+export const HUBBOT_DECISION_MODE_DEFAULT: HubBotDecisionMode = "off";
+export const HUBBOT_DECISION_CONFIDENCE_MIN = 0.4;
+export const HUBBOT_DECISION_CONFIDENCE_MAX = 0.95;
+export const HUBBOT_DECISION_CONFIDENCE_DEFAULT = 0.7;
+
+/** Never throws: unknown/empty values degrade to `"off"`. */
+export function normalizeDecisionMode(value: unknown): HubBotDecisionMode {
+  const raw = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return (HUBBOT_DECISION_MODES as readonly string[]).includes(raw)
+    ? (raw as HubBotDecisionMode)
+    : HUBBOT_DECISION_MODE_DEFAULT;
+}
+
+/** Clamps the code-side fast-path threshold into the canonical 0.40..0.95 band. */
+export function clampDecisionConfidenceThreshold(value: unknown): number {
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num)) return HUBBOT_DECISION_CONFIDENCE_DEFAULT;
+  const rounded = Math.round(num * 100) / 100;
+  return Math.min(HUBBOT_DECISION_CONFIDENCE_MAX, Math.max(HUBBOT_DECISION_CONFIDENCE_MIN, rounded));
+}
+
+/**
+ * Persistence-level slug for a decision provider id. Alias resolution lives in
+ * `hubbot_decision.ts` (the catalog owner) so this module never imports it.
+ */
+export function normalizeDecisionProviderSlug(value: unknown): string {
+  const raw = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return raw || "none";
+}
+
 export const HUBBOT_CONFIG_SETTING_KEY = "hubbot_config";
 export const HUBBOT_CREDENTIALS_FILENAME = "hubbot-credentials.json";
 export const HUBBOT_AUTH_FLOW_TTL_MS = 10 * 60_000;
@@ -347,6 +388,13 @@ export interface HubBotConfig {
   proactive_watchdog: boolean;
   stall_threshold_minutes: number;
   system_prompt_extra: string;
+  /** 2-tier decision model (additive; `off` by default). */
+  decision_mode: HubBotDecisionMode;
+  decision_provider: string;
+  decision_model: string;
+  decision_base_url: string;
+  decision_api_key: string;
+  decision_confidence_threshold: number;
 }
 
 export interface HubBotPublicConfig {
@@ -366,6 +414,15 @@ export interface HubBotPublicConfig {
   stall_threshold_minutes: number;
   system_prompt_extra: string;
   configured: boolean;
+  decision_mode: HubBotDecisionMode;
+  /** Always synchronized with `decision_mode !== "off"`. */
+  decision_enabled: boolean;
+  decision_provider: string;
+  decision_model: string;
+  decision_base_url: string;
+  has_decision_api_key: boolean;
+  decision_api_key_hint: string;
+  decision_confidence_threshold: number;
 }
 
 interface StoredHubBotConfig {
@@ -380,6 +437,12 @@ interface StoredHubBotConfig {
   proactive_watchdog?: boolean;
   stall_threshold_minutes?: number;
   system_prompt_extra?: string;
+  decision_mode?: string;
+  decision_provider?: string;
+  decision_model?: string;
+  decision_base_url?: string;
+  decision_api_key?: string;
+  decision_confidence_threshold?: number;
 }
 
 interface HubBotCredentialsFile {
@@ -589,12 +652,19 @@ export function loadHubBotConfig(host: HubBotSettingStore): HubBotConfig {
       stored.stall_threshold_minutes ?? env.HUBBOT_STALL_THRESHOLD_MINUTES,
     ),
     system_prompt_extra: asTrimmedString(stored.system_prompt_extra).slice(0, 4000),
+    decision_mode: normalizeDecisionMode(stored.decision_mode),
+    decision_provider: normalizeDecisionProviderSlug(stored.decision_provider),
+    decision_model: asTrimmedString(stored.decision_model).slice(0, 120),
+    decision_base_url: normalizeHubBotBaseUrl(asTrimmedString(stored.decision_base_url)),
+    decision_api_key: asTrimmedString(stored.decision_api_key),
+    decision_confidence_threshold: clampDecisionConfidenceThreshold(stored.decision_confidence_threshold),
   };
 }
 
 export function saveHubBotConfig(host: HubBotSettingStore, patch: Partial<HubBotConfig> & {
   clear_api_key?: boolean;
   clear_oauth_token?: boolean;
+  clear_decision_api_key?: boolean;
 }): HubBotConfig {
   const current = loadHubBotConfig(host);
   const next: HubBotConfig = {
@@ -613,7 +683,42 @@ export function saveHubBotConfig(host: HubBotSettingStore, patch: Partial<HubBot
     ...(typeof patch.system_prompt_extra === "string"
       ? { system_prompt_extra: patch.system_prompt_extra.trim().slice(0, 4000) }
       : {}),
+    // Additive 2-tier decision model fields (independent of the main brain).
+    ...(patch.decision_mode !== undefined ? { decision_mode: normalizeDecisionMode(patch.decision_mode) } : {}),
+    ...(typeof patch.decision_provider === "string"
+      ? { decision_provider: normalizeDecisionProviderSlug(patch.decision_provider) }
+      : {}),
+    ...(typeof patch.decision_model === "string" ? { decision_model: patch.decision_model.trim().slice(0, 120) } : {}),
+    ...(typeof patch.decision_base_url === "string"
+      ? { decision_base_url: normalizeHubBotBaseUrl(patch.decision_base_url) }
+      : {}),
+    ...(patch.decision_confidence_threshold !== undefined
+      ? { decision_confidence_threshold: clampDecisionConfidenceThreshold(patch.decision_confidence_threshold) }
+      : {}),
   };
+  if (typeof patch.decision_api_key === "string" && patch.decision_api_key.trim()) {
+    next.decision_api_key = patch.decision_api_key.trim();
+  }
+  if (patch.clear_decision_api_key) next.decision_api_key = "";
+  // Switching decision providers must never forward the previous provider's key
+  // (a stale cloud key sent to a local endpoint would be a credential leak).
+  const requestedDecisionProvider = typeof patch.decision_provider === "string"
+    ? normalizeDecisionProviderSlug(patch.decision_provider)
+    : "";
+  if (
+    requestedDecisionProvider
+    && requestedDecisionProvider !== current.decision_provider
+    && !(typeof patch.decision_api_key === "string" && patch.decision_api_key.trim())
+  ) {
+    next.decision_api_key = "";
+  }
+  if (next.decision_provider === "none") {
+    // A disabled decision tier keeps no stale model/base/key material.
+    next.decision_provider = "none";
+    next.decision_model = "";
+    next.decision_base_url = "";
+    next.decision_api_key = "";
+  }
   const spec = getHubBotProvider(next.provider);
   if (!spec || next.provider === "none") {
     next.provider = "none";
@@ -675,6 +780,12 @@ export function saveHubBotConfig(host: HubBotSettingStore, patch: Partial<HubBot
     proactive_watchdog: next.proactive_watchdog,
     stall_threshold_minutes: clampStallThresholdMinutes(next.stall_threshold_minutes),
     system_prompt_extra: next.system_prompt_extra,
+    decision_mode: normalizeDecisionMode(next.decision_mode),
+    decision_provider: normalizeDecisionProviderSlug(next.decision_provider),
+    decision_model: next.decision_model,
+    decision_base_url: normalizeHubBotBaseUrl(next.decision_base_url),
+    ...(next.decision_api_key ? { decision_api_key: next.decision_api_key } : {}),
+    decision_confidence_threshold: clampDecisionConfidenceThreshold(next.decision_confidence_threshold),
   };
   host.setSetting(HUBBOT_CONFIG_SETTING_KEY, JSON.stringify(stored));
   return next;
@@ -682,6 +793,8 @@ export function saveHubBotConfig(host: HubBotSettingStore, patch: Partial<HubBot
 
 export function deleteHubBotConfig(host: HubBotSettingStore): void {
   const current = loadHubBotConfig(host);
+  // Removing the config blob also clears the additive decision-model fields
+  // (mode/provider/model/base/key), so `DELETE` is a clean, fully reversible reset.
   host.deleteSetting(HUBBOT_CONFIG_SETTING_KEY);
   const store = hubBotCredentialStoreFor(host);
   if (current.provider && current.provider !== "none") store.deleteProvider(current.provider);
@@ -729,6 +842,14 @@ export function publicHubBotConfig(host: HubBotSettingStore): HubBotPublicConfig
     stall_threshold_minutes: config.stall_threshold_minutes,
     system_prompt_extra: config.system_prompt_extra,
     configured,
+    decision_mode: config.decision_mode,
+    decision_enabled: config.decision_mode !== "off",
+    decision_provider: config.decision_provider,
+    decision_model: config.decision_model,
+    decision_base_url: config.decision_base_url,
+    has_decision_api_key: Boolean(config.decision_api_key),
+    decision_api_key_hint: maskSecret(config.decision_api_key),
+    decision_confidence_threshold: config.decision_confidence_threshold,
   };
 }
 

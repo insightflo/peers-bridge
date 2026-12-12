@@ -35,10 +35,12 @@ import { dirname, join, posix, resolve } from "node:path";
 import {
   HubBotAuthController,
   HubBotStoreError,
+  clampDecisionConfidenceThreshold,
   deleteHubBotConfig,
   deriveHubBotMode,
   getHubBotProvider,
   loadHubBotConfig,
+  normalizeDecisionMode,
   normalizeHubBotBaseUrl,
   normalizeHubBotProviderId,
   publicHubBotConfig,
@@ -47,8 +49,24 @@ import {
   saveHubBotConfig,
   testHubBotConnection,
   validateHubBotUrl,
+  type HubBotConfig,
   type HubBotSettingStore,
 } from "./hubbot_auth";
+import {
+  HUBBOT_DECISION_TELEMETRY_RETENTION,
+  activeLocalDecisionInstall,
+  emptyHubBotDecisionStats,
+  getDecisionProvider,
+  normalizeDecisionProviderId,
+  probeHubBotDecision,
+  probeLocalOllama,
+  publicHubBotDecisionProviders,
+  recommendedLocalDecisionModels,
+  startLocalDecisionModelInstall,
+  type HubBotDecisionEventInput,
+  type HubBotDecisionOverride,
+  type HubBotDecisionStats,
+} from "./hubbot_decision";
 import {
   HUBBOT_DEFAULT_GUIDELINES,
   HUBBOT_ID,
@@ -2615,6 +2633,7 @@ const hubBotOpsHost: HubBotOpsHost = {
 };
 
 ensureHubBotOpsSchema(db);
+ensureHubBotDecisionSchema(db);
 ensureHubBotSkillsSchema(db);
 const hubBotOps = new HubBotOps(db, hubBotOpsHost);
 const hubBotSkills = new HubBotSkillsManager(db, hubBotSettingStore);
@@ -2742,6 +2761,9 @@ async function processHubBotTurn(input: { senderId: string; text: string; userMe
       mode,
       voiceCall,
       onProgress: (detail) => updateHubBotWorkDetail(detail),
+      // Decision telemetry is privacy-safe: the engine hands us a SHA-256
+      // input_hash, never the raw user text or an API key.
+      decision: { recordEvent: (event) => recordHubBotDecisionEvent(event) },
     });
     const replyText = (result.text ?? "").trim() || "요청을 처리했지만 표시할 내용이 없습니다. 다시 말씀해 주세요.";
     const replyId = insertMessageRow(
@@ -2797,6 +2819,75 @@ function seedHubBotWelcome(): { ok: true; seeded: boolean; message: { id: number
   return { ok: true, seeded: true, message: { id: row.id, from_id: row.from_id, text: row.text, created_at: row.sent_at } };
 }
 
+/**
+ * Validates + normalizes the additive 2-tier decision-model fields for
+ * `PUT /api/hubbot/config`. SSRF validation reuses `validateHubBotUrl` with the
+ * decision provider's `allow_private_http` capability (local Ollama / ocx).
+ */
+function resolveDecisionConfigPatch(
+  patch: Record<string, unknown>,
+  current: HubBotConfig,
+): Partial<HubBotConfig> & { clear_decision_api_key?: boolean } {
+  const decisionPatch: Partial<HubBotConfig> & { clear_decision_api_key?: boolean } = {};
+  if (patch.decision_mode !== undefined) {
+    if (typeof patch.decision_mode !== "string") throw new RequestValidationError("invalid decision_mode");
+    const raw = patch.decision_mode.trim().toLowerCase();
+    if (raw && !["off", "shadow", "on"].includes(raw)) {
+      throw new RequestValidationError("invalid decision_mode");
+    }
+    if (raw) decisionPatch.decision_mode = normalizeDecisionMode(raw);
+  }
+  if (typeof patch.decision_enabled === "boolean" && patch.decision_mode === undefined) {
+    // Backward-compatible alias: `decision_enabled` is derived, never stored apart.
+    decisionPatch.decision_mode = patch.decision_enabled ? "on" : "off";
+  }
+  let decisionProvider = current.decision_provider;
+  if (patch.decision_provider !== undefined) {
+    if (typeof patch.decision_provider !== "string") throw new RequestValidationError("invalid decision_provider");
+    const raw = patch.decision_provider.trim();
+    if (raw) {
+      const normalized = normalizeDecisionProviderId(raw);
+      if (normalized !== "none" && !getDecisionProvider(normalized)) {
+        throw new RequestValidationError("unknown decision provider");
+      }
+      decisionProvider = normalized;
+      decisionPatch.decision_provider = normalized;
+    }
+  }
+  if (patch.decision_base_url !== undefined) {
+    if (typeof patch.decision_base_url !== "string") throw new RequestValidationError("invalid decision_base_url");
+    const raw = patch.decision_base_url.trim();
+    if (raw) {
+      const spec = getDecisionProvider(decisionProvider);
+      const validation = validateHubBotUrl(raw, {
+        provider: decisionProvider,
+        allow_private_http: Boolean(spec?.allow_private_http),
+      });
+      if (!validation.ok) throw new RequestValidationError(`decision_base_url rejected: ${validation.error}`);
+      decisionPatch.decision_base_url = normalizeHubBotBaseUrl(raw);
+    } else {
+      decisionPatch.decision_base_url = "";
+    }
+  }
+  if (patch.decision_model !== undefined) {
+    if (typeof patch.decision_model !== "string") throw new RequestValidationError("invalid decision_model");
+    decisionPatch.decision_model = patch.decision_model.trim().slice(0, 120);
+  }
+  if (patch.decision_api_key !== undefined) {
+    if (typeof patch.decision_api_key !== "string") throw new RequestValidationError("invalid decision_api_key");
+    // Blank keys preserve the stored value; the key is never echoed back.
+    if (patch.decision_api_key.trim()) decisionPatch.decision_api_key = patch.decision_api_key.trim();
+  }
+  if (patch.clear_decision_api_key === true) decisionPatch.clear_decision_api_key = true;
+  if (patch.decision_confidence_threshold !== undefined) {
+    const value = patch.decision_confidence_threshold;
+    const numeric = typeof value === "number" ? value : (typeof value === "string" && value.trim() ? Number(value) : NaN);
+    if (!Number.isFinite(numeric)) throw new RequestValidationError("invalid decision_confidence_threshold");
+    decisionPatch.decision_confidence_threshold = clampDecisionConfidenceThreshold(numeric);
+  }
+  return decisionPatch;
+}
+
 async function hubBotConfigResponse(forceRefresh = false): Promise<Record<string, unknown>> {
   const status = await hubBotAuth.getAuthStatus(undefined, forceRefresh);
   const defaultGuidelines = HUBBOT_DEFAULT_GUIDELINES;
@@ -2814,11 +2905,236 @@ async function hubBotConfigResponse(forceRefresh = false): Promise<Record<string
     ok: true,
     config,
     providers: publicHubBotProviders(),
+    // Additive 2-tier decision model catalog + privacy-safe telemetry summary.
+    decision_providers: publicHubBotDecisionProviders(),
+    decision_stats: loadHubBotDecisionStats(),
     subscription_clis: status.subscription_clis,
     active_auth_flow: status.flow,
     default_guidelines: defaultGuidelines,
     default_system_prompt: defaultSystemPrompt,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Decision model telemetry (privacy-safe, isolated from hubbot_memories)
+// ---------------------------------------------------------------------------
+
+/**
+ * `hubbot_decision_events` is intentionally isolated from `hubbot_memories`:
+ * routing telemetry must never pollute long-term memory retrieval. It stores a
+ * SHA-256 `input_hash` instead of the user text, and never stores API keys.
+ */
+function ensureHubBotDecisionSchema(database: Database): void {
+  database.run(`
+    CREATE TABLE IF NOT EXISTS hubbot_decision_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      request_id TEXT NOT NULL,
+      mode TEXT NOT NULL,
+      provider TEXT NOT NULL,
+      model TEXT NOT NULL,
+      api_style TEXT NOT NULL,
+      intent TEXT NOT NULL,
+      verdict TEXT NOT NULL,
+      local_prob REAL NOT NULL,
+      confidence REAL NOT NULL,
+      latency_ms INTEGER NOT NULL,
+      estimated_tokens_saved INTEGER NOT NULL,
+      input_hash TEXT NOT NULL,
+      error_code TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL
+    )
+  `);
+  database.run("CREATE INDEX IF NOT EXISTS idx_hubbot_decision_events_created ON hubbot_decision_events(created_at)");
+  database.run("CREATE INDEX IF NOT EXISTS idx_hubbot_decision_events_verdict ON hubbot_decision_events(verdict, mode)");
+}
+
+function pruneHubBotDecisionEvents(): void {
+  try {
+    db.run(
+      "DELETE FROM hubbot_decision_events WHERE id NOT IN (SELECT id FROM hubbot_decision_events ORDER BY id DESC LIMIT ?)",
+      [HUBBOT_DECISION_TELEMETRY_RETENTION],
+    );
+  } catch { /* retention is best-effort */ }
+}
+
+function recordHubBotDecisionEvent(event: HubBotDecisionEventInput): void {
+  try {
+    db.run(
+      `INSERT INTO hubbot_decision_events (
+        request_id, mode, provider, model, api_style, intent, verdict,
+        local_prob, confidence, latency_ms, estimated_tokens_saved, input_hash, error_code, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        event.request_id,
+        event.mode,
+        event.provider,
+        event.model,
+        event.api_style,
+        event.intent,
+        event.verdict,
+        event.local_prob,
+        event.confidence,
+        event.latency_ms,
+        event.estimated_tokens_saved,
+        event.input_hash,
+        event.error_code,
+        Date.now(),
+      ],
+    );
+    const counted = db.query("SELECT COUNT(*) AS n FROM hubbot_decision_events").get() as { n: number } | null;
+    if ((counted?.n ?? 0) > HUBBOT_DECISION_TELEMETRY_RETENTION) pruneHubBotDecisionEvents();
+  } catch { /* telemetry must never break a HubBot turn */ }
+}
+
+interface HubBotDecisionStatsRow {
+  total_calls: number | null;
+  fast_path_hits: number | null;
+  compressed_llm_hits: number | null;
+  shadow_calls: number | null;
+  local_skips: number | null;
+  abstains: number | null;
+  fallbacks: number | null;
+  avg_latency_ms: number | null;
+  estimated_tokens_saved: number | null;
+}
+
+function loadHubBotDecisionStats(): HubBotDecisionStats {
+  const stats = emptyHubBotDecisionStats();
+  try {
+    const row = db.query(`
+      SELECT
+        COALESCE(SUM(CASE WHEN verdict != 'local_skip' THEN 1 ELSE 0 END), 0) AS total_calls,
+        COALESCE(SUM(CASE WHEN verdict = 'fast_path' AND mode = 'on' THEN 1 ELSE 0 END), 0) AS fast_path_hits,
+        COALESCE(SUM(CASE WHEN verdict = 'compressed_llm' AND mode = 'on' THEN 1 ELSE 0 END), 0) AS compressed_llm_hits,
+        COALESCE(SUM(CASE WHEN mode = 'shadow' AND verdict != 'local_skip' THEN 1 ELSE 0 END), 0) AS shadow_calls,
+        COALESCE(SUM(CASE WHEN verdict = 'local_skip' THEN 1 ELSE 0 END), 0) AS local_skips,
+        COALESCE(SUM(CASE WHEN verdict = 'abstain' THEN 1 ELSE 0 END), 0) AS abstains,
+        COALESCE(SUM(CASE WHEN verdict = 'fallback_error' THEN 1 ELSE 0 END), 0) AS fallbacks,
+        COALESCE(AVG(CASE WHEN verdict != 'local_skip' THEN latency_ms END), 0) AS avg_latency_ms,
+        COALESCE(SUM(CASE WHEN mode = 'on' AND verdict IN ('fast_path', 'compressed_llm') THEN estimated_tokens_saved ELSE 0 END), 0) AS estimated_tokens_saved
+      FROM hubbot_decision_events
+    `).get() as HubBotDecisionStatsRow | null;
+    if (!row) return stats;
+    return {
+      total_calls: Number(row.total_calls ?? 0) || 0,
+      fast_path_hits: Number(row.fast_path_hits ?? 0) || 0,
+      compressed_llm_hits: Number(row.compressed_llm_hits ?? 0) || 0,
+      shadow_calls: Number(row.shadow_calls ?? 0) || 0,
+      local_skips: Number(row.local_skips ?? 0) || 0,
+      abstains: Number(row.abstains ?? 0) || 0,
+      fallbacks: Number(row.fallbacks ?? 0) || 0,
+      avg_latency_ms: Math.round(Number(row.avg_latency_ms ?? 0) || 0),
+      estimated_tokens_saved: Math.round(Number(row.estimated_tokens_saved ?? 0) || 0),
+    };
+  } catch {
+    return stats;
+  }
+}
+
+/** Recent telemetry rows for the API. Never includes `input_hash` or user text. */
+function recentHubBotDecisionEvents(limit = 20): Array<Record<string, unknown>> {
+  try {
+    const rows = db.query(`
+      SELECT request_id, mode, provider, model, intent, verdict, local_prob, confidence,
+             latency_ms, estimated_tokens_saved, error_code, created_at
+      FROM hubbot_decision_events
+      ORDER BY id DESC
+      LIMIT ?
+    `).all(Math.max(1, Math.min(200, Math.round(limit)))) as Array<Record<string, unknown>>;
+    return rows.map((row) => ({
+      request_id: String(row.request_id ?? ""),
+      mode: String(row.mode ?? ""),
+      provider: String(row.provider ?? ""),
+      model: String(row.model ?? ""),
+      intent: String(row.intent ?? ""),
+      verdict: String(row.verdict ?? ""),
+      local_prob: Number(row.local_prob ?? 0) || 0,
+      confidence: Number(row.confidence ?? 0) || 0,
+      latency_ms: Number(row.latency_ms ?? 0) || 0,
+      estimated_tokens_saved: Number(row.estimated_tokens_saved ?? 0) || 0,
+      error_code: String(row.error_code ?? ""),
+      created_at: Number(row.created_at ?? 0) || 0,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+function hubBotDecisionRequestBody(body: Record<string, unknown>): HubBotDecisionOverride {
+  const override: HubBotDecisionOverride = {};
+  if (typeof body.decision_provider === "string" && body.decision_provider.trim()) {
+    override.decision_provider = normalizeDecisionProviderId(body.decision_provider);
+  }
+  if (typeof body.decision_model === "string" && body.decision_model.trim()) {
+    override.decision_model = body.decision_model.trim().slice(0, 120);
+  }
+  if (typeof body.decision_base_url === "string" && body.decision_base_url.trim()) {
+    override.decision_base_url = body.decision_base_url.trim();
+  }
+  if (typeof body.decision_api_key === "string" && body.decision_api_key.trim()) {
+    override.decision_api_key = body.decision_api_key.trim();
+  }
+  if (body.decision_confidence_threshold !== undefined) {
+    override.decision_confidence_threshold = clampDecisionConfidenceThreshold(body.decision_confidence_threshold);
+  }
+  return override;
+}
+
+async function handleHubBotDecisionRoute(req: Request, sub: string, method: string): Promise<Response> {
+  const noStore = { "Cache-Control": "no-store" };
+  if (method === "POST" && sub === "/decision/test") {
+    // Text-first body read: Cloudflare empty-chunked POSTs must never 500.
+    const body = await readOptionalJsonObject(req);
+    const current = loadHubBotConfig(hubBotSettingStore);
+    const override = hubBotDecisionRequestBody(body);
+    const activeProvider = override.decision_provider ?? current.decision_provider;
+    if (override.decision_provider && override.decision_provider !== "none" && !getDecisionProvider(override.decision_provider)) {
+      throw new RequestValidationError("unknown decision provider");
+    }
+    if (override.decision_base_url) {
+      const spec = getDecisionProvider(activeProvider);
+      const validation = validateHubBotUrl(override.decision_base_url, {
+        provider: activeProvider,
+        allow_private_http: Boolean(spec?.allow_private_http),
+      });
+      if (!validation.ok) throw new RequestValidationError(`decision_base_url rejected: ${validation.error}`);
+      override.decision_base_url = normalizeHubBotBaseUrl(override.decision_base_url);
+    }
+    return Response.json(
+      await probeHubBotDecision({
+        config: current,
+        override: Object.keys(override).length ? override : undefined,
+      }),
+      { headers: noStore },
+    );
+  }
+  if (method === "GET" && sub === "/decision/stats") {
+    return Response.json(
+      { ok: true, stats: loadHubBotDecisionStats(), recent: recentHubBotDecisionEvents(20) },
+      { headers: noStore },
+    );
+  }
+  if (method === "GET" && sub === "/decision/local-status") {
+    const status = await probeLocalOllama();
+    return Response.json(
+      {
+        ok: true,
+        ollama_installed: status.ollama_installed,
+        ollama_running: status.ollama_running,
+        installed_models: status.installed_models,
+        recommended_models: recommendedLocalDecisionModels(status.installed_models),
+        active_install: activeLocalDecisionInstall(),
+      },
+      { headers: noStore },
+    );
+  }
+  if (method === "POST" && sub === "/decision/local-install") {
+    const body = await readOptionalJsonObject(req);
+    // Fail-closed: `confirmed !== true` and non-allowlisted models never spawn.
+    const outcome = await startLocalDecisionModelInstall({ model: body.model, confirmed: body.confirmed });
+    return Response.json(outcome.body, { status: outcome.status });
+  }
+  return Response.json({ ok: false, error: "not_found" }, { status: 404 });
 }
 
 async function handleHubBotRoute(req: Request, url: URL, path: string, method: string): Promise<Response> {
@@ -2856,6 +3172,7 @@ async function handleHubBotRouteInner(req: Request, url: URL, path: string, meth
       const validation = validateHubBotUrl(patch.oauth_refresh_url, { provider });
       if (!validation.ok) throw new RequestValidationError(`oauth_refresh_url rejected: ${validation.error}`);
     }
+    const decisionPatch = resolveDecisionConfigPatch(patch, loadHubBotConfig(hubBotSettingStore));
     saveHubBotConfig(hubBotSettingStore, {
       ...(provider ? { provider } : {}),
       ...(typeof patch.model === "string" ? { model: patch.model } : {}),
@@ -2871,6 +3188,7 @@ async function handleHubBotRouteInner(req: Request, url: URL, path: string, meth
       ...(typeof patch.system_prompt_extra === "string" ? { system_prompt_extra: patch.system_prompt_extra } : {}),
       ...(patch.clear_api_key === true ? { clear_api_key: true } : {}),
       ...(patch.clear_oauth_token === true ? { clear_oauth_token: true } : {}),
+      ...decisionPatch,
     });
     broadcastSnapshot();
     return Response.json(await hubBotConfigResponse());
@@ -2879,6 +3197,9 @@ async function handleHubBotRouteInner(req: Request, url: URL, path: string, meth
     deleteHubBotConfig(hubBotSettingStore);
     broadcastSnapshot();
     return Response.json(await hubBotConfigResponse());
+  }
+  if (sub === "/decision/test" || sub === "/decision/stats" || sub === "/decision/local-status" || sub === "/decision/local-install") {
+    return await handleHubBotDecisionRoute(req, sub, method);
   }
   if (method === "POST" && sub === "/test") {
     const body = await readOptionalJsonObject(req);
@@ -13888,6 +14209,8 @@ async function route(req: Request, url: URL): Promise<Response> {
     ((method === "GET" || method === "POST") && path === "/hubbot/evolutions") ||
     (method === "POST" && /^\/hubbot\/evolutions\/\d+\/decide$/.test(path)) ||
     (method === "POST" && /^\/hubbot\/memories\/\d+\/supersede$/.test(path)) ||
+    (method === "GET" && (path === "/hubbot/decision/stats" || path === "/hubbot/decision/local-status")) ||
+    (method === "POST" && (path === "/hubbot/decision/test" || path === "/hubbot/decision/local-install")) ||
     (method === "POST" && (
       path === "/hubbot/test" ||
       path === "/hubbot/welcome" ||
@@ -13976,7 +14299,7 @@ async function route(req: Request, url: URL): Promise<Response> {
   const isTelephonyOptionalBodyPost = method === "POST" &&
     (path === "/api/telephony/config/reveal" || path === "/api/telephony/test");
   const isHubBotOptionalBodyPost = method === "POST" &&
-    /^\/api\/hubbot\/(?:welcome|test|auth\/start|auth\/submit-code|auth\/cancel|auth\/signout|watchdog\/scan|memories|memories\/seed-defaults|missions(?:\/\d+\/(?:launch|cancel))?|dream|neverstuck\/diagnose|evolutions|evolutions\/\d+\/decide|memories\/\d+\/supersede)$/.test(path);
+    /^\/api\/hubbot\/(?:welcome|test|auth\/start|auth\/submit-code|auth\/cancel|auth\/signout|watchdog\/scan|memories|memories\/seed-defaults|missions(?:\/\d+\/(?:launch|cancel))?|dream|neverstuck\/diagnose|evolutions|evolutions\/\d+\/decide|memories\/\d+\/supersede|decision\/test|decision\/local-install)$/.test(path);
   const isHiddenTaskRoomsOptionalBodyPost = method === "POST" && path === "/api/rooms/hide-completed";
   const contentType = req.headers.get("Content-Type")?.toLowerCase() ?? "";
   if (api && !isUpload && !isVoiceTranscribe && (method === "POST" || method === "PATCH" || method === "PUT") &&
