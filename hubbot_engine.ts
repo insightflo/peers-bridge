@@ -11,6 +11,8 @@
  */
 
 import {
+  HUBBOT_LLM_TIMEOUT_DEFAULT_MS,
+  HUBBOT_VOICE_LLM_TIMEOUT_MS,
   callHubBotLLM,
   deriveHubBotMode,
   type HubBotConfig,
@@ -790,12 +792,19 @@ export function buildHubBotSystemPrompt(input: HubBotSystemPromptInput): string 
     "도구를 사용해 실제 브로커 상태를 확인하고, 업무 배정/재배치/재연결/미응답 정리를 실행할 수 있습니다.",
     "읽기 도구는 즉시 실행하세요. 변경 도구는 반드시 실제 도구 호출로 실행하고, 확인이 필요한 경우 시스템이 자동으로 미리보기를 반환합니다.",
     "2대 이상의 봇 또는 전체 봇에게 같은 내용을 보낼 때는 send_message_to_bot을 반복하지 말고 broadcast_message를 1회만 호출하세요 (target: online_bots/all_bots/room_all, 특정 봇은 bot_ids). 서버·호스트와 사람은 자동 제외됩니다.",
-    "장식용 이모지는 최소화하세요. 업무 분배·함대 현황·트리아지 리포트 같은 구조화된 운영 요약은 ```hubbot-card 코드블록에 title·subtitle·items·callout·actions JSON으로 담아 보내고, 짧은 대화형 답변은 간결한 한국어 텍스트로 답하세요.",
-    "봇 자신(hubbot)을 대상으로 하는 작업은 절대 시도하지 마세요. 봇끼리의 무한 핑퐁도 만들지 마세요.",
-    "답변 끝에 후속 선택지가 자연스러우면 '[선택지]' 헤더와 한 줄 선택지 2~4개를 추가하세요.",
     ...(voiceCall
-      ? ["음성 통화 중입니다: 마크다운·표·코드블록·특수기호 없이 1~3문장의 자연스러운 한국어 구어체로 짧고 즉시 답하세요. 오래 걸리는 작업은 적합한 봇이나 미션에 바로 위임한 뒤 구두로 간결히 안내하세요."]
-      : []),
+      ? [
+        "지금은 음성 통화 중입니다. 핵심 답을 먼저 1~3문장의 자연스러운 한국어 구어체로 말하세요.",
+        "음성 통화 중에는 ```hubbot-card 코드블록, '[선택지]' 메뉴, 마크다운 표, 굵게(**), 제목(#), 코드펜스(```)를 절대 쓰지 마세요. 장식용 이모지도 쓰지 마세요.",
+        "오래 걸리는 작업은 적합한 봇이나 미션에 바로 위임한 뒤 구두로 간결히 안내하세요.",
+      ]
+      : [
+        "장식용 이모지는 최소화하세요. 업무 분배·함대 현황·트리아지 리포트 같은 구조화된 운영 요약은 ```hubbot-card 코드블록에 title·subtitle·items·callout·actions JSON으로 담아 보내고, 짧은 대화형 답변은 간결한 한국어 텍스트로 답하세요.",
+        "답변 끝에 후속 선택지가 자연스러우면 '[선택지]' 헤더와 한 줄 선택지 2~4개를 추가하세요.",
+        "```hubbot-card 블록은 오직 하나의 펜스로만 출력하고, 절대 바깥 ``` 펜스로 감싸지 마세요. items는 반드시 {id, title, meta, badge, tone} 객체 배열, callout은 반드시 {tone, title, body} 객체로 출력하세요.",
+      ]),
+    "봇 자신(hubbot)을 대상으로 하는 작업은 절대 시도하지 마세요. 봇끼리의 무한 핑퐁도 만들지 마세요.",
+    "내부 스킬·프레임워크 이름(NeverStuck, 경쟁 가설 A/B/C, 반증 실험, pstack, deepdream, rrsi, mistology)을 사용자에게 그대로 나열하지 마세요. 사용자가 직접 물어본 경우가 아니면 발견한 내용을 평범하고 자연스러운 한국어로만 설명하세요.",
     "",
     buildHubBotCoreOpsPrompt(),
     "",
@@ -1217,7 +1226,7 @@ export function coalesceHubBotToolActions(actions: HubBotAction[]): HubBotAction
 // -- Structured report card (` ```hubbot-card ` JSON) ------------------------
 
 export type HubBotCardItemTone = "info" | "review" | "neutral" | "success" | "warn" | "danger";
-export type HubBotCardCalloutTone = "warn" | "info" | "danger" | "success";
+export type HubBotCardCalloutTone = "warn" | "warning" | "info" | "danger" | "success";
 export type HubBotCardActionKind = "send" | "expand";
 
 export interface HubBotCardItem {
@@ -1262,10 +1271,27 @@ const HUBBOT_CARD_ITEM_TONES: readonly HubBotCardItemTone[] = Object.freeze([
 ]);
 const HUBBOT_CARD_CALLOUT_TONES: readonly HubBotCardCalloutTone[] = Object.freeze([
   "warn",
+  "warning",
   "info",
   "danger",
   "success",
 ]);
+
+/** Infer an item tone from a plain-string item the LLM emitted. */
+function inferHubBotCardItemTone(text: string): HubBotCardItemTone | undefined {
+  const value = (text ?? "").trim();
+  if (!value) return undefined;
+  if (/^🚨|긴급|장애|실패|오류|에러|중단|중지/.test(value)) return "danger";
+  if (/^⚠️|주의|경고|위험|지연/.test(value)) return "warn";
+  if (/^✅|완료|성공|정상/.test(value)) return "success";
+  if (/^⏳|진행\s*중|진행|대기|예정|리뷰/.test(value)) return "review";
+  return undefined;
+}
+
+function inferHubBotCardItemBadge(text: string): string | undefined {
+  const match = /^([\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]+)/u.exec((text ?? "").trim());
+  return match?.[1]?.trim() || undefined;
+}
 
 function cardText(value: unknown, max = 240): string {
   if (typeof value !== "string") return "";
@@ -1292,6 +1318,19 @@ export function normalizeHubBotCardSpec(value: unknown): HubBotCardSpec | null {
   if (Array.isArray(raw.items)) {
     const items: HubBotCardItem[] = [];
     for (const entry of raw.items) {
+      // LLMs regularly emit a plain string list instead of objects. Promote a
+      // non-empty string to a full item so the card still renders.
+      if (typeof entry === "string") {
+        const itemTitle = cardText(entry, 160);
+        if (!itemTitle) continue;
+        const item: HubBotCardItem = { title: itemTitle };
+        const tone = inferHubBotCardItemTone(itemTitle);
+        if (tone) item.tone = tone;
+        const badge = inferHubBotCardItemBadge(itemTitle);
+        if (badge) item.badge = badge;
+        items.push(item);
+        continue;
+      }
       if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
       const row = entry as Record<string, unknown>;
       const itemTitle = cardText(row.title, 160);
@@ -1310,7 +1349,12 @@ export function normalizeHubBotCardSpec(value: unknown): HubBotCardSpec | null {
     if (items.length) spec.items = items;
   }
   const rawCallout = raw.callout;
-  if (rawCallout && typeof rawCallout === "object" && !Array.isArray(rawCallout)) {
+  if (typeof rawCallout === "string") {
+    const calloutBody = cardText(rawCallout, 400);
+    if (calloutBody) {
+      spec.callout = { tone: "warning", title: "요약", body: calloutBody };
+    }
+  } else if (rawCallout && typeof rawCallout === "object" && !Array.isArray(rawCallout)) {
     const calloutRow = rawCallout as Record<string, unknown>;
     const calloutTitle = cardText(calloutRow.title, 120);
     const calloutBody = cardText(calloutRow.body, 400);
@@ -1359,24 +1403,87 @@ export function formatHubBotCardBlock(spec: HubBotCardSpec): string {
  *
  * Never throws: malformed JSON yields `{ card: null }` and the broken block is
  * stripped from `remainingText` so clients can fall back to crisp plain text
- * without ever echoing raw JSON to a human.
+ * without ever echoing raw JSON to a human. Handles both a bare card fence and
+ * the `LLM wrapped the card in an outer ``` fence` case.
  */
-export function parseHubBotCardBlock(text: string): { card: HubBotCardSpec | null; remainingText: string } {
+export function extractHubBotCard(text: string): { card: HubBotCardSpec | null; remainingText: string } {
   const source = typeof text === "string" ? text : "";
   if (!source) return { card: null, remainingText: "" };
-  const fence = new RegExp("```" + HUBBOT_CARD_FENCE + "[^\\n]*\\n([\\s\\S]*?)```");
-  const match = fence.exec(source);
-  if (!match) return { card: null, remainingText: source };
-  let card: HubBotCardSpec | null = null;
-  try {
-    card = normalizeHubBotCardSpec(JSON.parse(match[1].trim()));
-  } catch {
-    card = null;
+  const patterns = [
+    // Nested: outer ``` fence wrapping a ```hubbot-card fence.
+    /```[ \t]*\n[ \t]*```hubbot-card[^\n]*\n([\s\S]*?)```[ \t]*\n?[ \t]*```/,
+    // Standard single fence.
+    /```hubbot-card[^\n]*\n([\s\S]*?)```/,
+  ];
+  for (const fence of patterns) {
+    const match = fence.exec(source);
+    if (!match) continue;
+    const payload = match[1]
+      .replace(/^\s*```hubbot-card[^\n]*\n/i, "")
+      .replace(/\n\s*```\s*$/, "");
+    let card: HubBotCardSpec | null = null;
+    try {
+      card = normalizeHubBotCardSpec(JSON.parse(payload.trim()));
+    } catch {
+      card = null;
+    }
+    const remainingText = (source.slice(0, match.index) + source.slice(match.index + match[0].length))
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    return { card, remainingText };
   }
-  const remainingText = (source.slice(0, match.index) + source.slice(match.index + match[0].length))
-    .replace(/\n{3,}/g, "\n\n")
+  return { card: null, remainingText: source };
+}
+
+/** Backward-compatible alias for `extractHubBotCard`. */
+export function parseHubBotCardBlock(text: string): { card: HubBotCardSpec | null; remainingText: string } {
+  return extractHubBotCard(text);
+}
+
+/**
+ * Deterministic last-mile cleanup for voice-call replies.
+ *
+ * Voice output must sound spoken: no card JSON, no `[선택지]` menus, no
+ * markdown syntax. A response that was only a card falls back to the card's
+ * title + subtitle + callout so the operator still hears the content.
+ */
+export function sanitizeHubBotVoiceReply(text: string): string {
+  const source = typeof text === "string" ? text : "";
+  if (!source.trim()) return "";
+  const fallbackParts: string[] = [];
+  const captureCard = (payload: string) => {
+    try {
+      const spec = normalizeHubBotCardSpec(JSON.parse(payload.trim()));
+      if (!spec) return;
+      const parts = [spec.title, spec.subtitle ?? ""];
+      if (spec.callout) parts.push(`${spec.callout.title}: ${spec.callout.body}`);
+      const rendered = parts.filter(Boolean).join(". ").trim();
+      if (rendered) fallbackParts.push(rendered);
+    } catch { /* malformed card: still strip it below */ }
+  };
+  let working = source
+    .replace(/```[ \t]*\n[ \t]*```hubbot-card[^\n]*\n([\s\S]*?)```[ \t]*\n?[ \t]*```/g, (_full, payload: string) => {
+      captureCard(payload);
+      return " ";
+    })
+    .replace(/```hubbot-card[^\n]*\n([\s\S]*?)```/g, (_full, payload: string) => {
+      captureCard(payload);
+      return " ";
+    });
+  let cleaned = working
+    .replace(/\[(?:선택지|Choices|CHOICES)\][\s\S]*/i, " ")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/```/g, " ")
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]*/gm, "")
+    .replace(/\*\*/g, "")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/`/g, "")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\s*\n\s*/g, " ")
+    .replace(/\s{2,}/g, " ")
     .trim();
-  return { card, remainingText };
+  if (!cleaned) cleaned = fallbackParts.join(" ").replace(/\s+/g, " ").trim();
+  return cleaned;
 }
 
 export interface HubBotWatchdogBackgroundVerdict {
@@ -1576,6 +1683,10 @@ export interface HubBotTurnInput {
   mode: "autonomous" | "builtin_stage1";
   /** True while a voice call is active; switches replies to spoken Korean. */
   voiceCall?: boolean;
+  /** Per-turn cancellation: a superseded turn aborts its in-flight LLM call. */
+  signal?: AbortSignal;
+  /** Optional per-turn LLM timeout override (voice turns use a brisk 30s). */
+  timeoutMs?: number;
   /** Optional granular progress callback for live "working" presence labels. */
   onProgress?: (detail: string) => void;
   /**
@@ -2179,7 +2290,7 @@ export class HubBotEngine {
         if (!this.host.runDreamCycle) return { ok: false, message: "Dreaming 스킬을 사용할 수 없습니다." };
         return await this.host.runDreamCycle({ dry_run: action.dry_run });
       case "diagnose_stuck_task":
-        if (!this.host.diagnoseStuckTask) return { ok: false, message: "NeverStuck 스킬을 사용할 수 없습니다." };
+        if (!this.host.diagnoseStuckTask) return { ok: false, message: "멈춘 작업 진단 기능을 사용할 수 없습니다." };
         return await this.host.diagnoseStuckTask({
           task_id: action.task_id,
           bot_id: action.bot_id,
@@ -2494,7 +2605,7 @@ export class HubBotEngine {
       return this.host.runDreamCycle({ dry_run: !/적용|실행|merge|병합/i.test(value) }).then((result) => ({ text: result.message }));
     }
     if (/막힌\s*(?:작업|업무)\s*진단|멈춘\s*(?:작업|업무)\s*진단|neverstuck|stuck\s*(?:diagnos|task)/i.test(value)) {
-      if (!this.host.diagnoseStuckTask) return { text: "NeverStuck 스킬을 사용할 수 없습니다." };
+      if (!this.host.diagnoseStuckTask) return { text: "멈춘 작업 진단 기능을 사용할 수 없습니다." };
       return this.host.diagnoseStuckTask({ query: value }).then((result) => ({ text: result.message }));
     }
     if (/자기\s*개선\s*(?:이력|목록|현황)|(?:rrsi|evolution)\s*(?:list|이력|목록|현황)/i.test(value)) {
@@ -2650,10 +2761,17 @@ export class HubBotEngine {
       ...this.historyMessages(16),
       { role: "user", content: input.text },
     ];
+    const voiceCall = input.voiceCall === true;
+    const timeoutMs = input.timeoutMs
+      ?? (voiceCall ? HUBBOT_VOICE_LLM_TIMEOUT_MS : HUBBOT_LLM_TIMEOUT_DEFAULT_MS);
     let lastError = "";
     for (let round = 0; round < 5; round += 1) {
+      if (input.signal?.aborted) throw new Error("LLM request aborted: superseded");
       input.onProgress?.(round === 0 ? "답변을 작성하고 있어요…" : "결과를 정리하고 있어요…");
-      const result = await callHubBotLLM(input.config, messages, [...HUBBOT_TOOLS]);
+      const result = await callHubBotLLM(input.config, messages, [...HUBBOT_TOOLS], {
+        timeoutMs,
+        signal: input.signal,
+      });
       if (!result.ok) {
         lastError = result.error ?? "LLM call failed";
         throw new Error(lastError);
@@ -2769,6 +2887,7 @@ export class HubBotEngine {
     const runtime = input.decision ?? null;
     const mode = resolveEffectiveDecisionMode(input.config);
     if (mode === "off") return null;
+    if (input.signal?.aborted) return null;
     // Voice calls keep their spoken-Korean contract completely untouched.
     if (input.voiceCall === true) return null;
     const requestId = newDecisionRequestId();
@@ -2797,6 +2916,7 @@ export class HubBotEngine {
         userText: input.text,
         config: input.config,
         requestId,
+        signal: input.signal,
       });
       const guards = tier0.hardGuards;
       const verdict = computeHubBotDecisionVerdict(result, input.config.decision_confidence_threshold, guards);
@@ -2870,6 +2990,14 @@ export class HubBotEngine {
   }
 
   async handleMessage(input: HubBotTurnInput): Promise<HubBotTurnResult> {
+    const result = await this.handleTurn(input);
+    if (input.voiceCall === true) {
+      return { ...result, text: sanitizeHubBotVoiceReply(result.text) };
+    }
+    return result;
+  }
+
+  private async handleTurn(input: HubBotTurnInput): Promise<HubBotTurnResult> {
     const pendingResult = await this.handlePending(input.sender_id, input.text, input.config);
     if (pendingResult) return pendingResult;
     const decisionTurn = await this.runDecisionTier(input);
@@ -2881,6 +3009,9 @@ export class HubBotEngine {
       try {
         return await this.runAutonomous(turnInput);
       } catch (error) {
+        // A superseded turn must exit silently: never run the Stage-1 fallback
+        // and never surface a stale timeout notice.
+        if (turnInput.signal?.aborted) throw error;
         const redacted = redactSecrets(error instanceof Error ? error.message : String(error), [
           turnInput.config.api_key,
           turnInput.config.oauth_token,

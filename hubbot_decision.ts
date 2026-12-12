@@ -497,6 +497,8 @@ export interface HubBotDecisionOverride {
 
 export interface HubBotDecisionStats {
   total_calls: number;
+  /** Turns routed while the decision model was in active `on` mode. */
+  on_calls: number;
   fast_path_hits: number;
   compressed_llm_hits: number;
   shadow_calls: number;
@@ -510,6 +512,7 @@ export interface HubBotDecisionStats {
 export function emptyHubBotDecisionStats(): HubBotDecisionStats {
   return {
     total_calls: 0,
+    on_calls: 0,
     fast_path_hits: 0,
     compressed_llm_hits: 0,
     shadow_calls: 0,
@@ -1116,6 +1119,8 @@ export interface HubBotDecisionRunInput {
   override?: HubBotDecisionOverride;
   timeoutMs?: number;
   requestId?: string;
+  /** Per-turn cancellation so a superseded HubBot turn aborts immediately. */
+  signal?: AbortSignal;
 }
 
 interface ResolvedDecisionTarget {
@@ -1203,6 +1208,13 @@ export async function runHubBotDecision(input: HubBotDecisionRunInput): Promise<
   const excerpt = (input.userText ?? "").slice(0, HUBBOT_DECISION_EXCERPT_MAX_CHARS);
   const timeoutMs = clampDecisionTimeout(input.timeoutMs ?? HUBBOT_DECISION_TIMEOUT_DEFAULT_MS);
   const controller = new AbortController();
+  const onExternalAbort = () => {
+    try { controller.abort("superseded"); } catch { /* already aborted */ }
+  };
+  if (input.signal) {
+    if (input.signal.aborted) onExternalAbort();
+    else input.signal.addEventListener("abort", onExternalAbort, { once: true });
+  }
   const timer = setTimeout(() => {
     try { controller.abort(); } catch { /* already aborted */ }
   }, timeoutMs);
@@ -1295,6 +1307,7 @@ export async function runHubBotDecision(input: HubBotDecisionRunInput): Promise<
     );
   } finally {
     clearTimeout(timer);
+    input.signal?.removeEventListener("abort", onExternalAbort);
   }
 }
 

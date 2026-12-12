@@ -1941,6 +1941,7 @@ interface SendMessageRequest {
   reply_to_id?: number;
   attachments?: string[];
   proactive?: boolean;
+  voice_call?: boolean;
   from_pid?: number;
 }
 
@@ -2085,6 +2086,35 @@ let hubBotActivityUpdatedAt: number | null = null;
 // turn-mode replies can switch to spoken-Korean style without extra client flags.
 let hubBotVoiceCallUntil = 0;
 const HUB_BOT_VOICE_CALL_TTL_MS = 30 * 60_000;
+// Per-room single-flight turn tracker. A newer human turn aborts the previous
+// LLM call for that room, and a superseded turn never posts anything.
+let hubBotTurnSeq = 0;
+const hubBotActiveTurns = new Map<string, { seq: number; controller: AbortController }>();
+
+function beginHubBotTurn(roomId: string): {
+  seq: number;
+  controller: AbortController;
+  signal: AbortSignal;
+  superseded: () => boolean;
+  release: () => void;
+} {
+  const previous = hubBotActiveTurns.get(roomId);
+  if (previous) {
+    try { previous.controller.abort("superseded"); } catch { /* already aborted */ }
+  }
+  const seq = ++hubBotTurnSeq;
+  const controller = new AbortController();
+  hubBotActiveTurns.set(roomId, { seq, controller });
+  return {
+    seq,
+    controller,
+    signal: controller.signal,
+    superseded: () => controller.signal.aborted || hubBotActiveTurns.get(roomId)?.seq !== seq,
+    release: () => {
+      if (hubBotActiveTurns.get(roomId)?.seq === seq) hubBotActiveTurns.delete(roomId);
+    },
+  };
+}
 // Ref-counted active HubBot work so nested/concurrent tasks never flip the
 // snapshot back to idle while another task is still running.
 let hubBotWorkDepth = 0;
@@ -3000,16 +3030,24 @@ function handleHubBotSendMessage(input: {
   attachments: AttachmentRef[];
   reply_to_id: number | null;
   voice_call?: boolean;
-}): { ok: boolean; error?: string; message_id?: number; to_id?: string; to_alias?: string; room_id?: string } {
+}): {
+  ok: boolean;
+  error?: string;
+  message_id?: number;
+  to_id?: string;
+  to_alias?: string;
+  room_id?: string;
+  accepted_as?: string;
+} {
   if (input.from_id === HUBBOT_ID) {
     return { ok: false, error: "hubbot_virtual_peer: HubBot cannot message itself" };
   }
   const human = input.from_id === "dashboard" || (input.from_role ?? "").toLowerCase() === "human";
-  if (!human) {
-    return { ok: false, error: "hubbot_human_only: only human operators can message HubBot (bot-to-bot ping-pong is blocked)" };
-  }
   const text = (input.text ?? "").trim();
   if (!text) return { ok: false, error: "text must not be empty" };
+  if (!human) {
+    return handleHubBotBotReport(input, text);
+  }
   const id = insertMessageRow(
     input.from_id,
     HUBBOT_ID,
@@ -3024,13 +3062,131 @@ function handleHubBotSendMessage(input: {
   broadcastDashboardMessage(id);
   broadcastSnapshot();
   const senderId = input.from_id;
-  void processHubBotTurn({ senderId, text, userMessageId: id, voiceCall: input.voice_call === true });
+  // undefined means "fall back to the 30-min voice-call TTL"; an explicit
+  // boolean from /send-message always wins.
+  void processHubBotTurn({ senderId, text, userMessageId: id, voiceCall: input.voice_call });
   return { ok: true, message_id: id, to_id: HUBBOT_ID, to_alias: HUBBOT_NAME, room_id: HUBBOT_ROOM_ID };
 }
 
+const HUBBOT_BOT_REPLY_WINDOW_MS = 60 * 60_000;
+const HUBBOT_BOT_REPLY_MAX_PER_OUTREACH = 2;
+const HUBBOT_BOT_REPLY_FALLBACK_WINDOW_MS = 10 * 60_000;
+
+/**
+ * Bounded bot → HubBot reply intake.
+ *
+ * A bot may only answer HubBot when HubBot actually reached out to it, and at
+ * most twice per outreach. Everything else keeps the historical
+ * `hubbot_human_only` rejection so bot-to-bot ping-pong is impossible.
+ */
+function handleHubBotBotReport(input: {
+  from_id: string;
+  from_alias: string | null;
+  from_role: string | null;
+  text: string;
+  attachments: AttachmentRef[];
+  reply_to_id: number | null;
+}, text: string): {
+  ok: boolean;
+  error?: string;
+  message_id?: number;
+  to_id?: string;
+  to_alias?: string;
+  room_id?: string;
+  accepted_as?: string;
+} {
+  const outreach = resolveHubBotOutreach(input.from_id, input.reply_to_id);
+  if (!outreach) {
+    return { ok: false, error: "hubbot_human_only: only human operators can message HubBot (bot-to-bot ping-pong is blocked)" };
+  }
+  const cutoff = outreach.sent_at
+    || new Date(Date.now() - HUBBOT_BOT_REPLY_FALLBACK_WINDOW_MS).toISOString();
+  const counted = db.query(
+    `SELECT COUNT(*) AS n FROM messages
+     WHERE from_id = ? AND to_id = ? AND sent_at >= ?`,
+  ).get(input.from_id, HUBBOT_ID, cutoff) as { n: number } | null;
+  if ((Number(counted?.n ?? 0) || 0) >= HUBBOT_BOT_REPLY_MAX_PER_OUTREACH) {
+    return { ok: false, error: "hubbot_human_only: only human operators can message HubBot (bot-to-bot ping-pong is blocked)" };
+  }
+  // Keep raw bot chatter in the bot's own direct room; the CEO only receives the
+  // concise relayed report in `direct:hubbot`.
+  const id = insertMessageRow(
+    input.from_id,
+    HUBBOT_ID,
+    text,
+    input.from_alias,
+    "peer",
+    input.attachments,
+    `direct:${input.from_id}`,
+    input.reply_to_id ?? outreach.id,
+  );
+  db.run("UPDATE messages SET delivered = 1 WHERE id = ?", [id]);
+  if (outreach.id) {
+    db.run("UPDATE messages SET replied_at = ? WHERE id = ? AND replied_at IS NULL", [new Date().toISOString(), outreach.id]);
+  }
+  broadcastDashboardMessage(id);
+  broadcastSnapshot();
+  const botName = hubBotPeerLabel(input.from_id) || input.from_alias || input.from_id;
+  processHubBotBotReport({ botId: input.from_id, botName, text, reportMessageId: id });
+  return {
+    ok: true,
+    message_id: id,
+    to_id: HUBBOT_ID,
+    to_alias: HUBBOT_NAME,
+    room_id: HUBBOT_ROOM_ID,
+    accepted_as: "bot_report",
+  };
+}
+
+function resolveHubBotOutreach(botId: string, replyToId: number | null): { id: number; sent_at: string } | null {
+  const directRoom = `direct:${botId}`;
+  if (replyToId != null) {
+    const target = db.query(
+      `SELECT id, sent_at FROM messages
+       WHERE id = ? AND from_id = ? AND (to_id = ? OR room_id = ?)`,
+    ).get(replyToId, HUBBOT_ID, botId, directRoom) as { id: number; sent_at: string } | null;
+    if (target) return target;
+  }
+  const cutoff = new Date(Date.now() - HUBBOT_BOT_REPLY_WINDOW_MS).toISOString();
+  return db.query(
+    `SELECT id, sent_at FROM messages
+     WHERE from_id = ? AND (to_id = ? OR room_id = ?) AND sent_at >= ?
+     ORDER BY id DESC LIMIT 1`,
+  ).get(HUBBOT_ID, botId, directRoom, cutoff) as { id: number; sent_at: string } | null;
+}
+
+/**
+ * Zero-loop bot report relay: HubBot NEVER answers the bot. It only posts a
+ * concise, fact-preserving CEO update in `direct:hubbot` (which also becomes
+ * conversation history HubBot immediately sees on the next human turn).
+ */
+function processHubBotBotReport(input: {
+  botId: string;
+  botName: string;
+  text: string;
+  reportMessageId: number;
+}): void {
+  try {
+    const report = (input.text ?? "").trim();
+    if (!report) return;
+    const recipient = resolvePrimaryHumanRecipient();
+    if (recipient.id === input.botId) return;
+    const name = (input.botName || hubBotPeerLabel(input.botId) || input.botId).trim();
+    const body = report.length > 1200 ? `${report.slice(0, 1199)}…` : report;
+    const text = `📩 **${name} 보고 도착**\n${body}`;
+    const id = insertMessageRow(HUBBOT_ID, recipient.id, text, HUBBOT_NAME, "peer", [], HUBBOT_ROOM_ID, null);
+    db.run("UPDATE messages SET delivered = 1 WHERE id = ?", [id]);
+    broadcastDashboardMessage(id);
+    broadcastSnapshot();
+  } catch { /* a relay failure must never break the bot's message path */ }
+}
+
 async function processHubBotTurn(input: { senderId: string; text: string; userMessageId: number; voiceCall?: boolean }): Promise<void> {
+  const voiceCall = input.voiceCall !== undefined
+    ? input.voiceCall === true
+    : hubBotVoiceCallUntil > Date.now();
+  const turn = beginHubBotTurn(HUBBOT_ROOM_ID);
   const done = beginHubBotWork("요청을 분석하고 있어요…");
-  const voiceCall = input.voiceCall === true || hubBotVoiceCallUntil > Date.now();
   try {
     const config = loadHubBotConfig(hubBotSettingStore);
     const mode = deriveHubBotMode(config);
@@ -3041,11 +3197,14 @@ async function processHubBotTurn(input: { senderId: string; text: string; userMe
       config,
       mode,
       voiceCall,
+      signal: turn.signal,
       onProgress: (detail) => updateHubBotWorkDetail(detail),
       // Decision telemetry is privacy-safe: the engine hands us a SHA-256
       // input_hash, never the raw user text or an API key.
       decision: { recordEvent: (event) => recordHubBotDecisionEvent(event) },
     });
+    // A superseded/aborted turn must exit silently: no stale reply.
+    if (turn.superseded()) return;
     const replyText = (result.text ?? "").trim() || "요청을 처리했지만 표시할 내용이 없습니다. 다시 말씀해 주세요.";
     const replyId = insertMessageRow(
       HUBBOT_ID,
@@ -3060,6 +3219,8 @@ async function processHubBotTurn(input: { senderId: string; text: string; userMe
     db.run("UPDATE messages SET delivered = 1 WHERE id = ?", [replyId]);
     broadcastDashboardMessage(replyId);
   } catch (error) {
+    // Never post a stale reply OR a stale timeout fallback for a dead turn.
+    if (turn.superseded()) return;
     const message = redactSecrets(error instanceof Error ? error.message : String(error));
     try {
       const replyId = insertMessageRow(
@@ -3076,6 +3237,7 @@ async function processHubBotTurn(input: { senderId: string; text: string; userMe
       broadcastDashboardMessage(replyId);
     } catch { /* never break the broker on HubBot failures */ }
   } finally {
+    turn.release();
     done();
   }
 }
@@ -3269,6 +3431,7 @@ function recordHubBotDecisionEvent(event: HubBotDecisionEventInput): void {
 
 interface HubBotDecisionStatsRow {
   total_calls: number | null;
+  on_calls: number | null;
   fast_path_hits: number | null;
   compressed_llm_hits: number | null;
   shadow_calls: number | null;
@@ -3285,6 +3448,7 @@ function loadHubBotDecisionStats(): HubBotDecisionStats {
     const row = db.query(`
       SELECT
         COALESCE(SUM(CASE WHEN verdict != 'local_skip' THEN 1 ELSE 0 END), 0) AS total_calls,
+        COALESCE(SUM(CASE WHEN mode = 'on' AND verdict != 'local_skip' THEN 1 ELSE 0 END), 0) AS on_calls,
         COALESCE(SUM(CASE WHEN verdict = 'fast_path' AND mode = 'on' THEN 1 ELSE 0 END), 0) AS fast_path_hits,
         COALESCE(SUM(CASE WHEN verdict = 'compressed_llm' AND mode = 'on' THEN 1 ELSE 0 END), 0) AS compressed_llm_hits,
         COALESCE(SUM(CASE WHEN mode = 'shadow' AND verdict != 'local_skip' THEN 1 ELSE 0 END), 0) AS shadow_calls,
@@ -3298,6 +3462,7 @@ function loadHubBotDecisionStats(): HubBotDecisionStats {
     if (!row) return stats;
     return {
       total_calls: Number(row.total_calls ?? 0) || 0,
+      on_calls: Number(row.on_calls ?? 0) || 0,
       fast_path_hits: Number(row.fast_path_hits ?? 0) || 0,
       compressed_llm_hits: Number(row.compressed_llm_hits ?? 0) || 0,
       shadow_calls: Number(row.shadow_calls ?? 0) || 0,
@@ -9265,7 +9430,7 @@ function handleListPeers(body: ListPeersRequest): PeerWithAlias[] {
 
 function handleSendMessage(
   body: SendMessageRequest,
-): { ok: boolean; error?: string; message_id?: number; to_id?: string; to_alias?: string | null; room_id?: string | null } {
+): { ok: boolean; error?: string; message_id?: number; to_id?: string; to_alias?: string | null; room_id?: string | null; accepted_as?: string } {
   const sender = db.query("SELECT id, alias, kind, role, status, host_id FROM peers WHERE id = ?").get(body.from_id) as {
     id: string;
     alias: string | null;
@@ -9284,7 +9449,7 @@ function handleSendMessage(
       text: body.text,
       attachments: resolveAttachmentIds(body.attachments),
       reply_to_id: normalizeReplyToId(rawBody.reply_to_id),
-      voice_call: rawBody.voice_call === true,
+      voice_call: typeof rawBody.voice_call === "boolean" ? rawBody.voice_call : undefined,
     });
   }
   let roomId = normalizeRoomId(rawBody.room_id);
@@ -15224,7 +15389,7 @@ async function route(req: Request, url: URL): Promise<Response> {
                 text: typeof body.text === "string" ? body.text : "",
                 attachments,
                 reply_to_id: replyToId,
-                voice_call: body.voice_call === true,
+                voice_call: typeof body.voice_call === "boolean" ? body.voice_call : undefined,
               });
               if (!hubBotResult.ok) {
                 return Response.json({ error: hubBotResult.error }, { status: 400 });
@@ -15238,6 +15403,7 @@ async function route(req: Request, url: URL): Promise<Response> {
                 to_alias: HUBBOT_NAME,
                 room_id: HUBBOT_ROOM_ID,
                 reply_to_id: replyToId,
+                ...(hubBotResult.accepted_as ? { accepted_as: hubBotResult.accepted_as } : {}),
               }, { status: 201 });
             }
           }
