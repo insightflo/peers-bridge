@@ -552,6 +552,121 @@ func TestHerdrBgWatch_TimeoutStillWorkingFallbackRelaysOnce(t *testing.T) {
 	}
 }
 
+func TestHerdrWaitTimedOutClassification(t *testing.T) {
+	now := time.Now()
+	caseErr := fmt.Errorf("hc wait timed out after 30s")
+	tests := []struct {
+		name     string
+		waitErr  error
+		deadline time.Time
+		want     bool
+	}{
+		{name: "clean wait before deadline", waitErr: nil, deadline: now.Add(5 * time.Second), want: false},
+		{name: "clean wait after deadline", waitErr: nil, deadline: now.Add(-time.Millisecond), want: true},
+		{name: "context deadline exceeded", waitErr: context.DeadlineExceeded, deadline: now.Add(5 * time.Second), want: true},
+		{name: "wrapped context deadline exceeded", waitErr: fmt.Errorf("wait: %w", context.DeadlineExceeded), deadline: now.Add(5 * time.Second), want: true},
+		{name: "hc wait timeout string", waitErr: caseErr, deadline: now.Add(5 * time.Second), want: true},
+		{name: "genuine cli failure before deadline", waitErr: fmt.Errorf("hc wait failed"), deadline: now.Add(5 * time.Second), want: false},
+		{name: "genuine cli failure after deadline", waitErr: fmt.Errorf("hc wait failed"), deadline: now.Add(-time.Millisecond), want: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := herdrWaitTimedOut(tc.waitErr, tc.deadline); got != tc.want {
+				t.Fatalf("herdrWaitTimedOut(%v, closed=%v) = %v, want %v", tc.waitErr, tc.deadline.Before(now), got, tc.want)
+			}
+		})
+	}
+}
+
+// TestHerdrBgWatch_WaitTimeoutErrorArmsBgWatch deterministically covers the CI
+// race where `hc wait` returns its timeout error while the local deadline has
+// not elapsed yet: the outcome must stay a timeout fallback (⏳ + bgWatch) and
+// never degrade into a ⚠️ hard failure.
+func TestHerdrBgWatch_WaitTimeoutErrorArmsBgWatch(t *testing.T) {
+	fx := newAgyBgTestFixture(t, "cid-timeout-error-arm")
+	fx.agent.ReplyWait = 2 * time.Second
+	fx.agent.ReplyPollInterval = 5 * time.Millisecond
+	fx.runner.onWait = func(_ context.Context, _ string, _ time.Duration) error {
+		return context.DeadlineExceeded
+	}
+	fx.runner.onSend = func(_ context.Context, _, prompt string) error {
+		fx.appendEvents(
+			map[string]any{"step_index": 1, "type": "USER_INPUT", "content": "<USER_REQUEST>\n" + prompt + "\n</USER_REQUEST>"},
+			map[string]any{"step_index": 2, "type": "PLANNER_RESPONSE", "tool_calls": []any{map[string]any{"name": "run_command", "arguments": map[string]any{"CommandLine": "sleep 10"}}}},
+		)
+		return nil
+	}
+
+	msg := hub.Message{ID: 311, FromID: "user-t2", FromAlias: "CEO", FromRole: "human", RoomID: "room-t2", Text: "타임아웃 오류 작업"}
+	if err := fx.agent.HandleMessages(context.Background(), []hub.Message{msg}); err != nil {
+		t.Fatalf("HandleMessages: %v", err)
+	}
+
+	sent := fx.hub.messages()
+	if len(sent) != 1 {
+		t.Fatalf("expected exactly one fallback status, got %+v", sent)
+	}
+	if strings.Contains(sent[0].Text, "⚠️") || strings.Contains(sent[0].Text, "응답 대기 실패") {
+		t.Fatalf("wait timeout must not surface as a hard failure, got %q", sent[0].Text)
+	}
+	if !strings.Contains(sent[0].Text, "완료되면 바로 답변 보낼게요") {
+		t.Fatalf("expected still-working timeout notice, got %q", sent[0].Text)
+	}
+	if !fx.agent.HasBackgroundWatch() {
+		t.Fatal("expected bgWatch to be armed when hc wait returns a timeout error")
+	}
+
+	fx.appendEvents(
+		map[string]any{"step_index": 3, "type": "TOOL_RESULT", "content": "done"},
+		map[string]any{"step_index": 4, "type": "PLANNER_RESPONSE", "content": "타임아웃 오류 이후 실제 최종 결과"},
+	)
+	if !fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("expected PollBackgroundFollowup to relay the real reply")
+	}
+	if fx.agent.PollBackgroundFollowup(context.Background()) {
+		t.Fatal("second PollBackgroundFollowup must not double-send")
+	}
+	sent = fx.hub.messages()
+	if len(sent) != 2 || sent[1].Text != "타임아웃 오류 이후 실제 최종 결과" {
+		t.Fatalf("unexpected delayed relay: %+v", sent)
+	}
+}
+
+// TestHerdrWaitForLiveReplyNonTimeoutErrorStaysHardFailure guards the other
+// side of the classification: a genuine `hc wait` failure observed before the
+// deadline must stay a hard failure (waitErr set, timedOut false) so callers
+// keep surfacing ⚠️ instead of a ⏳ timeout status.
+func TestHerdrWaitForLiveReplyNonTimeoutErrorStaysHardFailure(t *testing.T) {
+	runner := &bgScriptedRunner{terminal: HcTerminal{Address: "t-hard", Status: "idle", State: "live"}}
+	runner.onWait = func(_ context.Context, _ string, _ time.Duration) error {
+		return fmt.Errorf("hc wait failed: terminal exploded")
+	}
+	ag := &HerdrAgent{
+		Runner:            runner,
+		Terminal:          "t-hard",
+		Alias:             "AgyHard",
+		CLI:               "agy",
+		ReplyWait:         2 * time.Second,
+		ReplyPollInterval: 5 * time.Millisecond,
+		ScreenActivityFn:  func(string) bool { return false },
+		LiveStatusFn:      func(string) string { return "" },
+	}
+
+	out, err := ag.waitForLiveReply(context.Background(), "t-hard", "", "prompt", "marker", 0, nil)
+	if err != nil {
+		t.Fatalf("waitForLiveReply: %v", err)
+	}
+	if out.timedOut {
+		t.Fatal("genuine non-timeout wait error must not be classified as a timeout")
+	}
+	if out.waitErr == nil || !strings.Contains(out.waitErr.Error(), "terminal exploded") {
+		t.Fatalf("hard wait error must be preserved, got %v", out.waitErr)
+	}
+	if out.timedOutStillWorking {
+		t.Fatal("hard wait error must not degrade into the timeout fallback contract")
+	}
+}
+
 func TestHerdrBgWatch_PrivacyGuardLocalUserInputDisarms(t *testing.T) {
 	fx := newAgyBgTestFixture(t, "cid-priv-local")
 	fx.runner.onSend = func(_ context.Context, _, prompt string) error {

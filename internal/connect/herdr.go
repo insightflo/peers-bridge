@@ -1361,6 +1361,31 @@ func pinHerdrTranscriptCursorPath(tracker HerdrTranscriptTracker, cursor any, pa
 	return cursor
 }
 
+// herdrWaitTimedOut reports whether a reply wait ended because the wait window
+// elapsed rather than because of a genuine `hc` failure. `hc wait` can surface
+// the timeout as context.DeadlineExceeded (caller deadline) or as a process
+// timeout string ("hc wait timed out after 30s"), and under CI scheduling
+// jitter the local deadline can elapse at the same instant that `hc wait`
+// returns. Both shapes must classify as a timeout so the ⏳ timeout/still-working
+// fallback (and the bgWatch arming contract) never depends on which side of the
+// race lands first; genuine non-timeout errors still fall through as hard
+// failures.
+func herdrWaitTimedOut(waitErr error, deadline time.Time) bool {
+	if !time.Now().Before(deadline) {
+		return true
+	}
+	if waitErr == nil {
+		return false
+	}
+	if errors.Is(waitErr, context.DeadlineExceeded) {
+		return true
+	}
+	msg := strings.ToLower(waitErr.Error())
+	return strings.Contains(msg, "deadline exceeded") ||
+		strings.Contains(msg, "timed out") ||
+		strings.Contains(msg, "timeout")
+}
+
 func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, prompt, marker string, turnGen int64, txCursor any) (herdrWaitOutcome, error) {
 	wait := a.ReplyWait
 	if wait <= 0 {
@@ -1563,12 +1588,20 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 				if isInterrupted() {
 					return decorateOutcome(herdrWaitOutcome{interrupted: true, lastScreen: lastScreen, nextCursor: txCursor}), nil
 				}
+				// Normalize the wait result once: a timeout-shaped error (or an
+				// already-elapsed local deadline) is a timeout fallback, not a hard
+				// failure, so waitHardErr stays nil for every timeout outcome below.
+				waitTimedOut := herdrWaitTimedOut(waitErr, deadline)
+				waitHardErr := waitErr
+				if waitTimedOut {
+					waitHardErr = nil
+				}
 				if st, ok := pollTranscript(); ok {
 					lastTx, hasLastTx = st, true
 					if st.LocalUserInput {
 						return decorateOutcome(herdrWaitOutcome{
-							timedOut:   waitErr == nil,
-							waitErr:    waitErr,
+							timedOut:   waitTimedOut,
+							waitErr:    waitHardErr,
 							lastScreen: lastScreen,
 							nextCursor: a.Transcripts.AdvanceCursor(txCursor, st),
 						}), nil
@@ -1594,7 +1627,7 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 				} else if a.LiveStatusFn != nil {
 					liveDetail = a.LiveStatusFn(lastScreen)
 				}
-				if waitErr == nil && time.Until(deadline) > 0 {
+				if waitErr == nil && !waitTimedOut {
 					waitDone = nil
 					postWaitMode = true
 					postWaitTranscriptPolls = 0
@@ -1607,10 +1640,10 @@ func (a *HerdrAgent) waitForLiveReply(ctx context.Context, terminal, before, pro
 					continue
 				}
 				return decorateOutcome(herdrWaitOutcome{
-					timedOut:     waitErr == nil,
+					timedOut:     waitTimedOut,
 					stillWorking: stillWorking,
 					liveDetail:   liveDetail,
-					waitErr:      waitErr,
+					waitErr:      waitHardErr,
 					lastScreen:   lastScreen,
 					nextCursor:   txCursor,
 				}), nil

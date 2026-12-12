@@ -42,6 +42,36 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Set up Gradle (dependency cache)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          build-root-directory: apps/mobile
+
+      - name: Configure Gradle Maven Central mirror
+        shell: bash
+        run: |
+          # Cold Gradle resolves occasionally hit HTTP 429 on
+          # repo.maven.apache.org, which Gradle's max.retries does not retry.
+          # Prefer the Google-hosted Maven Central mirror for both plugin
+          # resolution and dependency resolution (Flutter SDK builds included).
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/maven-mirror.gradle" <<'GRADLE'
+          // Auto-installed by .github/workflows/mobile-build.yml.
+          settingsEvaluated { settings ->
+              settings.pluginManagement.repositories {
+                  maven { url = "https://maven-central.storage-download.googleapis.com/maven2" }
+              }
+          }
+
+          gradle.projectsLoaded {
+              gradle.rootProject.allprojects { project ->
+                  project.repositories {
+                      maven { url = "https://maven-central.storage-download.googleapis.com/maven2" }
+                  }
+              }
+          }
+          GRADLE
+
       - name: Install dependencies
         run: flutter pub get
 
@@ -62,13 +92,31 @@ jobs:
           fi
 
       - name: Build Android APK
+        shell: bash
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -uo pipefail
           APP_VER="$(tr -d '[:space:]' < ../../VERSION)"
-          flutter build apk --release --target-platform android-arm64,android-x64 --dart-define="APP_VERSION=${APP_VER}"
+          build_apk() {
+            flutter build apk --release --target-platform android-arm64,android-x64 --dart-define="APP_VERSION=${APP_VER}"
+          }
+          for attempt in 1 2 3; do
+            echo "flutter build apk (attempt ${attempt}/3)"
+            if build_apk; then
+              echo "APK build succeeded on attempt ${attempt}"
+              break
+            fi
+            if [ "${attempt}" -ge 3 ]; then
+              echo "::error::flutter build apk failed after 3 attempts"
+              exit 1
+            fi
+            BACKOFF=$((attempt * 15))
+            echo "::warning::flutter build apk failed on attempt ${attempt}/3; retrying in ${BACKOFF}s"
+            sleep "${BACKOFF}"
+          done
 
       - name: Verify APK size below 200 MB
         shell: bash
@@ -135,6 +183,34 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Set up Gradle (dependency cache)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          build-root-directory: apps/mobile
+
+      - name: Configure Gradle Maven Central mirror
+        shell: bash
+        run: |
+          # Mirror Maven Central through Google's HTTPS mirror so transient 429
+          # responses from repo.maven.apache.org cannot break a cold Play build.
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/maven-mirror.gradle" <<'GRADLE'
+          // Auto-installed by .github/workflows/mobile-build.yml.
+          settingsEvaluated { settings ->
+              settings.pluginManagement.repositories {
+                  maven { url = "https://maven-central.storage-download.googleapis.com/maven2" }
+              }
+          }
+
+          gradle.projectsLoaded {
+              gradle.rootProject.allprojects { project ->
+                  project.repositories {
+                      maven { url = "https://maven-central.storage-download.googleapis.com/maven2" }
+                  }
+              }
+          }
+          GRADLE
+
       - name: Install dependencies
         run: flutter pub get
 
@@ -165,13 +241,32 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          set -uo pipefail
           APP_VER="$(tr -d '[:space:]' < ../../VERSION)"
-          if [ "${HAS_RELEASE_KEYSTORE}" = "true" ]; then
-            REQUIRE_RELEASE_SIGNING=true flutter build appbundle --release --target-platform android-arm64,android-x64 --dart-define=DISTRIBUTION=play --dart-define="APP_VERSION=${APP_VER}"
+          if [ "${HAS_RELEASE_KEYSTORE:-false}" = "true" ]; then
+            build_aab() {
+              REQUIRE_RELEASE_SIGNING=true flutter build appbundle --release --target-platform android-arm64,android-x64 --dart-define=DISTRIBUTION=play --dart-define="APP_VERSION=${APP_VER}"
+            }
           else
             echo "::notice::Building unsigned Play Store AAB on PR (no keystore secret available)."
-            flutter build appbundle --release --target-platform android-arm64,android-x64 --dart-define=DISTRIBUTION=play --dart-define="APP_VERSION=${APP_VER}"
+            build_aab() {
+              flutter build appbundle --release --target-platform android-arm64,android-x64 --dart-define=DISTRIBUTION=play --dart-define="APP_VERSION=${APP_VER}"
+            }
           fi
+          for attempt in 1 2 3; do
+            echo "flutter build appbundle (attempt ${attempt}/3)"
+            if build_aab; then
+              echo "AAB build succeeded on attempt ${attempt}"
+              break
+            fi
+            if [ "${attempt}" -ge 3 ]; then
+              echo "::error::flutter build appbundle failed after 3 attempts"
+              exit 1
+            fi
+            BACKOFF=$((attempt * 15))
+            echo "::warning::flutter build appbundle failed on attempt ${attempt}/3; retrying in ${BACKOFF}s"
+            sleep "${BACKOFF}"
+          done
           cp build/app/outputs/bundle/release/app-release.aab build/app/outputs/bundle/release/peers-bridge-android-play.aab
 
       - name: Verify 16 KB ELF page-size alignment
